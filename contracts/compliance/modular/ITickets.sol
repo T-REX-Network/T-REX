@@ -780,9 +780,7 @@ interface ITickets {
     /// A half whose send failed inside its receipt's delivery never left, and is sent under its own number. The halves
     /// of a cancel `cancelHold` started are sent here: an owed bring home on the receiver for what its uncounted credit
     /// covers, zero included, never while a later hold carries this one's credit (`LaterHoldStillCarries`), and the
-    /// move out back to the sender. A home receiver's mint that waited while the sender's chain was blocked, after a
-    /// receipt that broke its terms, is made here with no message; its `wallet` is the receiver read off
-    /// `TicketWritten`.
+    /// move out back to the sender.
     ///
     /// Otherwise the latest half is sent again, byte for byte, as an ask for its receipt: the away token answers with
     /// its stored receipt or a zero receipt. At most `MAX_SENDS_PER_HALF` sends per half, at fixed times: the second
@@ -802,9 +800,8 @@ interface ITickets {
     /// - A new half only below `MAX_NEW_HALVES`; otherwise reverts with `NoNewHalfLeft`.
     /// - A send again only to the half's pinned peer; otherwise the token reverts with `PeerChanged`.
     ///
-    /// Emits `SecondHalfSent`, then the token's `HalfPinned` for a new half and `ProtocolMessageSent`; a home
-    /// receiver's mint emits what a receipt's mint at home emits. The halves taken so far are
-    /// `ticketOf(ticketId).newHalves`.
+    /// Emits `SecondHalfSent`, then the token's `HalfPinned` for a new half and `ProtocolMessageSent`. The halves
+    /// taken so far are `ticketOf(ticketId).newHalves`.
     /// @param ticketId The ticket whose money is on hold.
     /// @param wallet ERC-7930 interoperable address of the wallet the half mints to.
     function sendSecondHalf(bytes32 ticketId, bytes calldata wallet) external;

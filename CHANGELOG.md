@@ -70,9 +70,6 @@ All notable changes to this project will be documented in this file.
     for approval: it has no ask, and a holder that spent or froze the tokens left it unsendable.
     A bring home's burn receipt above the away wallet's away balance waits (`ReceiptWaiting`), as a ticket's receipt
     does, instead of reverting its delivery; anyone applies it with `applyWaitingReceipt` once the balance covers it.
-    A first-half receipt that breaks its terms blocks its chain before it is applied, so nothing leaves on its word:
-    its second half, or a home receiver's mint, stays owed (`SecondHalfNotSent`) until the block is lifted, and
-    `sendSecondHalf(ticketId, wallet)` then sends it, or makes the home mint with no message.
     Unbinding the compliance from its token reverts `ValidationsPending` while the reserved total is above zero, as
     before, and also before `latestStopWaitingAt`, the latest `stopWaitingAt` of any ticket.
   - *Interfaces.* `ITransferValidation` is replaced by `ITickets` (the `TransferValidation` contract by `Tickets`),

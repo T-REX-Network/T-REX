@@ -419,9 +419,7 @@ contract ApprovalTicketsTest is InteropSuiteTest {
         assertTrue(boundCompliance.isAwayChainBlocked(polygon));
     }
 
-    /// @notice The same toward another away chain: the chain is blocked first, the 2 the away token burned go on hold,
-    ///         and the move out the approver never allowed stays owed instead of leaving in the delivery. Once the
-    ///         block is lifted, anyone sends it.
+    /// @notice The same toward another away chain: the 2 the away token burned go on hold, and the chain is blocked.
     function test_receiveReceipt_blocksTheChain_whenAnApprovalBoundTicketToAnotherChainComesBackOnAnotherBlock()
         public
     {
@@ -431,58 +429,15 @@ contract ApprovalTicketsTest is InteropSuiteTest {
         uint256 index = receiptBridge.queueLength();
         _liteSettles(receiptBridge, token, _receiptUnderACopyHomeNeverSent(ticketId, bobOnOptimism, 2));
 
-        _relayTheReceiptThatBreaksItsTerms(ticketId, index);
+        vm.expectEmit(true, true, false, true, address(boundCompliance));
+        emit EventsLib.ReceiptOnOlderTerms(ticketId, polygon, 2);
+        receiptBridge.relay(index);
 
         ITickets.Ticket memory held = boundCompliance.ticketOf(ticketId);
         assertEq(uint8(held.status), uint8(ITickets.TicketStatus.OnHold));
         assertEq(held.moved, 2, "on hold as it happened");
-        assertTrue(held.secondHalfOwed, "the move out waits for the block to be lifted");
         assertTrue(boundCompliance.isAwayChainBlocked(polygon));
         assertFalse(boundCompliance.isAwayChainBlocked(optimism), "the receiving chain is not blocked");
-
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.AwayChainBlocked.selector, polygon));
-        vm.prank(stranger);
-        boundCompliance.sendSecondHalf(ticketId, bobOnOptimism);
-
-        vm.prank(agent);
-        boundCompliance.unblockAwayChain(polygon);
-        vm.expectEmit(true, true, false, false, address(boundCompliance));
-        emit EventsLib.SecondHalfSent(ticketId, 1, optimism, bobOnOptimism, 2, 0);
-        vm.prank(stranger);
-        boundCompliance.sendSecondHalf(ticketId, bobOnOptimism);
-    }
-
-    /// @notice The same toward a home wallet: the chain is blocked first, and Bob's mint waits as an owed half
-    ///         instead of being made inside the delivery. Once the block is lifted, anyone makes it, with no message.
-    function test_receiveReceipt_leavesTheHomeMintOwed_whenAnApprovalBoundTicketToHomeComesBackOnAnotherBlock() public {
-        bytes memory bobAtHome = InteroperableAddress.formatEvmV1(block.chainid, bob);
-        bytes32 ticketId = _ask(bobAtHome, 1, 2);
-        _approve(ticketId, 1);
-        boundCompliance.sendTicket(ticketId, bobAtHome, "");
-        uint256 index = receiptBridge.queueLength();
-        _liteSettles(receiptBridge, token, _receiptUnderACopyHomeNeverSent(ticketId, bobAtHome, 2));
-
-        _relayTheReceiptThatBreaksItsTerms(ticketId, index);
-
-        ITickets.Ticket memory held = boundCompliance.ticketOf(ticketId);
-        assertEq(uint8(held.status), uint8(ITickets.TicketStatus.OnHold), "nothing minted inside the delivery");
-        assertEq(held.moved, 2, "on hold as it happened");
-        assertTrue(held.secondHalfOwed, "the mint waits for the block to be lifted");
-        assertEq(token.balanceOf(bob), 0, "Bob is not minted while the chain is blocked");
-
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.AwayChainBlocked.selector, polygon));
-        vm.prank(stranger);
-        boundCompliance.sendSecondHalf(ticketId, bobAtHome);
-
-        vm.prank(agent);
-        boundCompliance.unblockAwayChain(polygon);
-        vm.recordLogs();
-        vm.prank(stranger);
-        boundCompliance.sendSecondHalf(ticketId, bobAtHome);
-
-        _assertNothingSent(vm.getRecordedLogs());
-        assertEq(token.balanceOf(bob), 2, "minted once the block is lifted");
-        assertEq(uint8(boundCompliance.statusOf(ticketId)), uint8(ITickets.TicketStatus.Done));
     }
 
     /// @notice An approval-bound ticket travels at full finality, so a home reorg drops the ask, the answer and the
@@ -633,22 +588,6 @@ contract ApprovalTicketsTest is InteropSuiteTest {
     {
         receipt = _settlementUnder(ticketId, aliceSat, to, seenMax, keccak256("a copy home never sent"));
         receipt.seenMax = seenMax;
-    }
-
-    /// @dev Relays a receipt on a copy home never sent of an approval-bound ticket to another chain: the chain is
-    ///  blocked before the money goes on hold, so its second half is not sent inside the delivery.
-    function _relayTheReceiptThatBreaksItsTerms(bytes32 ticketId, uint256 index) private {
-        vm.expectEmit(true, true, false, true, address(boundCompliance));
-        emit EventsLib.ReceiptOnOlderTerms(ticketId, polygon, 2);
-        vm.expectEmit(true, false, false, true, address(boundCompliance));
-        emit EventsLib.AwayChainBlockSet(polygon, true);
-        vm.expectEmit(true, true, false, true, address(boundCompliance));
-        emit EventsLib.ReceiptApplied(ticketId, polygon, 2);
-        vm.expectEmit(true, false, false, true, address(boundCompliance));
-        emit EventsLib.SecondHalfNotSent(ticketId, 1);
-        vm.recordLogs();
-        receiptBridge.relay(index);
-        _assertNothingSent(vm.getRecordedLogs());
     }
 
     function _relayAReceiptHomeNeverSentATicketFor(bytes32 ticketId, uint256 amount) private {

@@ -120,9 +120,7 @@ interface IReceiptHandler {
     ///   `MOVE_OUT`, is sent to the receiver, or back to the sender when the rules refuse it, inside this delivery
     ///   (`SecondHalfSent`). With less gas left than the send needs, the whole delivery reverts and stays
     ///   deliverable (`NotEnoughGasForTheSecondHalf`); a send that fails is caught (`SecondHalfNotSent`) and the
-    ///   half stays owed. A receipt that breaks its terms blocks its chain before it is applied, so nothing leaves
-    ///   on its word: the second half, or a home receiver's mint, stays owed (`SecondHalfNotSent`) until the block
-    ///   is lifted.
+    ///   half stays owed.
     /// - A receipt equal to the latest second half: the money on hold lands on its wallet and the ticket ends
     ///   `Done`. The positions move and the trackers are told once, here, on a move to the receiver only.
     /// A revert, from a tracker module for instance, leaves the message deliverable again.

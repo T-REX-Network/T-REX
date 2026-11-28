@@ -533,8 +533,9 @@ library ReceiptLib {
 
     /// @dev Applies a good receipt as it happened. A half of the cancel of money on hold with no ticket is
     ///  {HoldLib}'s, any other second half's receipt, a bring home's included, {SecondHalfLib}'s. A first-half receipt
-    ///  for a ticket that was sent, open or cancelled, blocks its away chain when it breaks its terms, before it is
-    ///  applied. A zero receipt ends the ticket with nothing moved and is never a bad receipt, whatever terms it echoes. Any other receipt is checked against the copy it echoes: home's own, or an older one
+    ///  for a ticket that was sent, open or cancelled, blocks its away chain
+    ///  when it breaks its terms. A zero receipt ends the ticket with nothing moved and is never a bad receipt,
+    ///  whatever terms it echoes. Any other receipt is checked against the copy it echoes: home's own, or an older one
     ///  from a home block a reorg dropped. A move inside one away chain is then done; a move to another chain goes on
     ///  hold for its second half.
     function _apply(
@@ -557,10 +558,7 @@ library ReceiptLib {
             return;
         }
 
-        // The chain is blocked before the money moves, so nothing leaves on the word of a receipt that broke its
-        // terms: its second half stays owed and waits while the block lasts.
         bool breaksItsTerms = _breaksItsTerms(ticket, originChainKey, receipt);
-        if (breaksItsTerms) TicketLib.blockAwayChain(originChainKey);
 
         bool insideOneAwayChain = ticket.toChainKey == ticket.fromChainKey;
         if (insideOneAwayChain) {
@@ -568,6 +566,8 @@ library ReceiptLib {
         } else {
             SecondHalfLib.takeOntoHold(receipt.ticketId, originChainKey, receipt, token);
         }
+
+        if (breaksItsTerms) TicketLib.blockAwayChain(originChainKey);
     }
 
     /// @dev Whether a receipt that moved something breaks the terms of the ticket home wrote: home's own copy's, or a
