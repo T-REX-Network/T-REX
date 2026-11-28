@@ -281,7 +281,8 @@ interface ITickets {
         uint64 seenValidUntil;
         /// `validUntil` plus four waiting times, fixed at the ask: home stops waiting for this ticket then.
         uint64 stopWaitingAt;
-        /// When the ticket last left home: its first send, then each ask for its receipt.
+        /// When the ticket last left home: its first send, then each send again, a resend before valid until or an
+        /// ask for its receipt.
         uint64 lastSentAt;
         /// The asks for the receipt that stand; a still open answer that moves valid until gives one back.
         uint8 asksForReceipt;
@@ -299,7 +300,8 @@ interface ITickets {
         /// The latest second half is dead, answered zero after its valid until, or its send failed: anyone sends the
         /// next one with `sendSecondHalf`.
         bool secondHalfOwed;
-        /// How many second halves this money on hold has had, at most `MAX_NEW_HALVES`.
+        /// How many new halves this money on hold has had toward its current wallet, at most `MAX_NEW_HALVES`; the
+        /// count starts again when the money turns back toward the sender or the away wallet.
         uint8 newHalves;
 
         /* ----- What the ticket is for; last for the layout's sake ----- */
@@ -776,7 +778,8 @@ interface ITickets {
     /// `wallet` is the one envelope the record does not keep; it is read off `SecondHalfSent`.
     ///
     /// An owed half, one that died answered zero after its valid until, is sent as a new half, with a fresh valid
-    /// until: the send time plus the waiting time of its chain. At most `MAX_NEW_HALVES` halves per money on hold.
+    /// until: the send time plus the waiting time of its chain. At most `MAX_NEW_HALVES` new halves per destination of
+    /// the money on hold.
     /// A half whose send failed inside its receipt's delivery never left, and is sent under its own number. The halves
     /// of a cancel `cancelHold` started are sent here: an owed bring home on the receiver for what its uncounted credit
     /// covers, zero included, never while a later hold carries this one's credit (`LaterHoldStillCarries`), and the
@@ -802,7 +805,7 @@ interface ITickets {
     ///   through the current route while that peer is still the chain's; otherwise the token reverts with `PeerChanged`.
     ///
     /// Emits `SecondHalfSent`, then the token's `HalfPinned` for a new half and `ProtocolMessageSent`. The halves
-    /// taken so far are `ticketOf(ticketId).newHalves`.
+    /// taken toward the current wallet are `ticketOf(ticketId).newHalves`.
     /// @param ticketId The ticket whose money is on hold.
     /// @param wallet ERC-7930 interoperable address of the wallet the half mints to.
     function sendSecondHalf(bytes32 ticketId, bytes calldata wallet) external;
