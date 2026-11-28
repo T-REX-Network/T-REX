@@ -129,7 +129,6 @@ contract ComplianceLibrariesAbiUnitTest is Test {
         assertEq(ITickets.TooManyOpenTickets.selector, ErrorsLib.TooManyOpenTickets.selector);
         assertEq(ITickets.BelowMinimumAmount.selector, ErrorsLib.BelowMinimumAmount.selector);
         assertEq(ITickets.RequestAboveBalance.selector, ErrorsLib.RequestAboveBalance.selector);
-        assertEq(ITickets.ZeroDuration.selector, ErrorsLib.ZeroDuration.selector);
         assertEq(ITickets.ChainNotOpen.selector, ErrorsLib.ChainNotOpen.selector);
         assertEq(ITickets.UnknownTicket.selector, ErrorsLib.UnknownTicket.selector);
         assertEq(

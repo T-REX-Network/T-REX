@@ -155,7 +155,6 @@ interface ITickets {
     error TooManyOpenTickets(address identity);
     error BelowMinimumAmount(uint256 requestedMax, uint256 smallestAmount);
     error RequestAboveBalance(bytes wallet, uint256 free, uint256 requestedMax);
-    error ZeroDuration();
     error ChainNotOpen(bytes32 chainKey);
     error UnknownTicket(bytes32 ticketId);
     error NonCanonicalInteroperableAddress(bytes envelope);
@@ -614,7 +613,6 @@ interface ITickets {
     ///
     /// Requirements:
     /// - The caller must hold the role bound to this selector by the AccessManager.
-    /// - `limits.askWindow` must not be zero; otherwise reverts with `ZeroDuration`.
     ///
     /// Emits `AskLimitsSet`.
     /// @param limits The limits.

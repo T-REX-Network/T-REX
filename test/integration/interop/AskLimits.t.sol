@@ -128,14 +128,22 @@ contract AskLimitsTest is InteropSuiteTest {
         boundCompliance.askToMove(aliceSat, charlieSat, 1, 10, "", _salt());
     }
 
-    /// @notice An ask window of zero would count nothing: refused.
-    function test_setAskLimits_reverts_when_theAskWindowIsZero() public {
+    /// @notice The limits are stored as set: the window's length is the compliance manager's, so a window of zero is
+    ///         stored and announced like any other.
+    function test_setAskLimits_storesAZeroAskWindow() public {
         ITickets.AskLimits memory limits = _askLimits();
         limits.askWindow = 0;
 
+        vm.expectEmit(false, false, false, true, address(boundCompliance));
+        emit EventsLib.AskLimitsSet(limits);
         vm.prank(deployer);
-        vm.expectRevert(ErrorsLib.ZeroDuration.selector);
         boundCompliance.setAskLimits(limits);
+
+        ITickets.AskLimits memory stored = boundCompliance.askLimits();
+        assertEq(stored.askWindow, 0, "a zero window is stored");
+        assertEq(stored.asksPerIdentityPerWindow, limits.asksPerIdentityPerWindow, "the other limits as set");
+        assertEq(stored.openTicketsPerIdentity, limits.openTicketsPerIdentity);
+        assertEq(stored.smallestAmount, limits.smallestAmount);
     }
 
     /* ----- The smallest amount ----- */

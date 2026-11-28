@@ -198,7 +198,6 @@ abstract contract Tickets is ITickets, ComplianceLedger {
     }
 
     function _setAskLimits(AskLimits calldata limits) internal {
-        require(limits.askWindow != 0, ErrorsLib.ZeroDuration());
         _validationStorage().askLimits = limits;
         emit EventsLib.AskLimitsSet(limits);
     }
