@@ -803,6 +803,36 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
         _assertHomeAgreesWithPolygon();
     }
 
+    /// @notice Two dropped asks of Alice pay Bob 2 then 3, both booked, and Bob's dropped spend of 3 on Charlie is
+    ///         lost. The cancel of the first hold burns all 2 it asks on Bob and gives no credit back, so Bob's credit
+    ///         of 3 is still all the second hold's: Bob's receipt sent again is booked carrying it, not put on wait.
+    function test_receiveReceipt_carriesFromTheOtherHold_afterACancelsBringHomeBurnedEverything() public {
+        uint256 firstAmount = 2;
+        uint256 secondAmount = 3;
+        (bytes32 firstId,, uint256 firstReceipt) = _droppedAsk(aliceOnPolygon, aliceSat, bobSat, firstAmount);
+        (bytes32 secondId,, uint256 secondReceipt) = _droppedAsk(aliceOnPolygon, aliceSat, bobSat, secondAmount);
+        (bytes32 bobId,, uint256 bobsReceipt) = _droppedAsk(bobOnPolygon, bobSat, charlieSat, secondAmount);
+        polygonGateway.relay(firstReceipt);
+        polygonGateway.relay(secondReceipt);
+        polygonGateway.drop(bobsReceipt);
+
+        vm.warp(boundCompliance.ticketOf(firstId).stopWaitingAt);
+        _cancelHold(firstId, bobSat);
+        _relayAll(polygonGateway);
+        _assertStatus(firstId, ITickets.TicketStatus.Done, "the first hold is over");
+        assertEq(token.uncountedCreditOf(WalletKeyLib.canonicalKey(bobSat)), secondAmount, "the second hold's credit");
+
+        polygonLite.resendReceipt(uint8(MessageTypesLib.Message.TICKET), bobId);
+        _relayAll(polygonGateway);
+
+        ITickets.Ticket memory bobsHold = boundCompliance.ticketOf(bobId);
+        _assertStatus(bobId, ITickets.TicketStatus.OnHold, "bob's receipt is booked");
+        assertEq(bobsHold.carriedFrom, secondId, "carrying the second hold's credit");
+        assertEq(bobsHold.carriedAmount, secondAmount);
+        assertEq(token.uncountedCreditOf(WalletKeyLib.canonicalKey(bobSat)), 0, "bob's credit is carried");
+        assertEq(token.uncountedCreditOf(WalletKeyLib.canonicalKey(charlieSat)), secondAmount);
+    }
+
     function test_cancelHold_returnsThePartBurned_andKeepsTheRestShort() public {
         (bytes32 aliceId,) = _bookAliceAndLetBobSpend(1);
 

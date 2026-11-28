@@ -614,7 +614,9 @@ library HoldLib {
         SecondHalfLib.sendTheLatestHalf(ticket, ticketId, ticket.fromWallet, token);
     }
 
-    /// @dev The answer to the cancel's bring home. What it did not burn is the receiver's uncounted credit again. A
+    /// @dev The answer to the cancel's bring home. What it did not burn is the receiver's uncounted credit again, and
+    ///  only then does that credit come from this hold: one that burned everything leaves the receiver's credit with
+    ///  the hold it came from, which a later receipt still carries from. A
     ///  bring home that expired unexecuted is dead: {SecondHalfLib-sendSecondHalf} sends the next one. One that burned less than the
     ///  money on hold is a short cancel: the rest stays on hold, announced, and is not sent again. What it burned goes
     ///  back to the sender by a move out inside this delivery.
@@ -627,8 +629,11 @@ library HoldLib {
         TicketLib.ValidationStorage storage store = TicketLib.layout();
         uint256 burned = receipt.amount;
         bytes32 receiverKey = ticket.toKey;
-        _addUncountedCredit(token, receiverKey, ticket.amountMax - burned);
-        store.uncountedCreditFrom[receiverKey] = ticketId;
+        uint256 creditBack = ticket.amountMax - burned;
+        if (creditBack != 0) {
+            _addUncountedCredit(token, receiverKey, creditBack);
+            store.uncountedCreditFrom[receiverKey] = ticketId;
+        }
 
         bool expiredUnexecuted = receipt.answer == MessageTypesLib.ReceiptAnswer.Expired;
         if (expiredUnexecuted) {
