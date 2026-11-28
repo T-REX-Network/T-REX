@@ -242,6 +242,7 @@ contract NamespaceFieldsTest is Test {
         messagingStorage.inboundPaused[KEY] = true;
         messagingStorage.pins[KEY].bridge = address(0x3);
         messagingStorage.pins[KEY].peerKey = bytes32(uint256(0x4));
+        messagingStorage.pins[KEY].peer = hex"0b";
         messagingStorage.ticketRoutes[KEY] = address(0x5);
         messagingStorage.awayReceiptBridges[KEY][ALICE].chainSelector = 0x6;
         messagingStorage.awayReceiptBridges[KEY][ALICE].bridge = hex"07";
@@ -266,6 +267,7 @@ contract NamespaceFieldsTest is Test {
         bytes32 pin = _entry(_field(base, 9), KEY);
         assertEq(_word(_field(pin, 0)), 0x3, "pins.bridge");
         assertEq(_word(_field(pin, 1)), 0x4, "pins.peerKey");
+        assertEq(_slot(_field(pin, 2)), _shortBytes(0x0b), "pins.peer");
         bytes32 awaySide = _entry(_entry(_field(base, 10), KEY), _key(ALICE));
         assertEq(_word(_field(awaySide, 0)), 0x6, "awayReceiptBridges.chainSelector");
         assertEq(_slot(_field(awaySide, 1)), _shortBytes(0x07), "awayReceiptBridges.bridge");

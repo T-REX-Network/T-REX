@@ -369,17 +369,21 @@ contract BringHomeTicketTest is SecondHalvesSuiteTest {
         assertEq(token.reservedOf(aliceOnA), 0);
     }
 
-    /// @notice A hostile replacement keeps no former pair: once the freeze is over, the pinned bring home is still
-    ///         never sent to the new peer, which does not hold it.
-    function test_sendSecondHalf_reverts_when_theBringHomesPeerWasReplacedAsHostile() public {
+    /// @notice A hostile replacement keeps no former pair, but the old peer keeps authority over the halves pinned to
+    ///         it while its bridge is trusted: once the freeze is over, the pinned bring home goes to it again, never to
+    ///         the new peer, which does not hold it.
+    function test_sendSecondHalf_sendsTheBringHomeToThePinnedPeer_afterAHostilePeerChange() public {
         bytes32 id = _bringHome(BROUGHT);
+        bytes memory pinnedPeer = token.peerFor(polygon);
         vm.prank(deployer);
         token.setPeer(polygon, InteroperableAddress.formatEvmV1(POLYGON, makeAddr("replacementPeer")), true);
         vm.warp(token.hostileChangeEndsAt(polygon) + 1);
 
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.PeerChanged.selector, polygon));
         boundCompliance.sendSecondHalf(id, aliceOnA);
+
         assertEq(boundCompliance.ticketOf(id).half, 1, "no new half");
+        uint256 lastIndex = polygonGateway.queueLength() - 1;
+        assertEq(polygonGateway.queuedMessage(lastIndex).recipient, pinnedPeer, "to the pinned peer");
     }
 
     /// @notice The bridge the half was pinned to is distrusted: its receipt is refused, and once due the same half

@@ -798,7 +798,8 @@ interface ITickets {
     ///   with `TokenPaused` or `AwayChainBlocked`. A hostile change does not stop a half: it goes to its pinned peer.
     /// - A send again only at or after its fixed time; otherwise reverts with `SendNotDue`.
     /// - A new half only below `MAX_NEW_HALVES`; otherwise reverts with `NoNewHalfLeft`.
-    /// - A send again only to the half's pinned peer; otherwise the token reverts with `PeerChanged`.
+    /// - A send again only to the half's pinned peer, through its pinned bridge while that is a receipt bridge, else
+    ///   through the current route while that peer is still the chain's; otherwise the token reverts with `PeerChanged`.
     ///
     /// Emits `SecondHalfSent`, then the token's `HalfPinned` for a new half and `ProtocolMessageSent`. The halves
     /// taken so far are `ticketOf(ticketId).newHalves`.

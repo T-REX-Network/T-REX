@@ -245,7 +245,7 @@ Nothing is written off; a lost message is sent again.
 | Lost | Who retries | How |
 |---|---|---|
 | ticket (a resend, or an ask for its receipt) | anyone | `sendTicket(ticketId, to, spender)`: while `Open`, before `validUntil` a resend of a lost ticket that counts as no ask, and from one waiting time after the later of `validUntil` and `seenValidUntil` an ask, three asks at most; one send per waiting time either way; sent to the sender's chain read from the record; rebuilt from the record, `to` and `spender` checked against the ones asked with, and the recorded ask block hash sent again; goes out on the route chosen at the ask (the ticket route falls back to the receipt route when its bridge is no longer trusted), to the pinned pair while it is the current pair or the former pair inside its window, and to the current pair otherwise; refused while that away chain is blocked, under a hostile change, or the token is paused, and for a receiver on another away chain while that chain is blocked, not while it is closed or under a hostile change; the Lite answers this later copy with its stored receipt, a zero receipt (`Expired`) or a still open answer |
-| move out (a second half) | anyone | `sendSecondHalf(ticketId, wallet)`, `wallet` read off `SecondHalfSent`: an owed half (answered `Expired`, or its send failed inside the receipt's delivery) is sent as a new half with a fresh valid until, at most four halves per money on hold (`NoNewHalfLeft`); every half of a cancel `cancelHold` started is sent here too, its first one included; otherwise the latest half is sent again byte for byte, three sends at most, at fixed times: one waiting time of its chain after its valid until, then two more. A half sent again goes only to its pinned peer: through the former pair inside the window of a planned change, or the current route while that peer is still the chain's (`PeerChanged` otherwise) |
+| move out (a second half) | anyone | `sendSecondHalf(ticketId, wallet)`, `wallet` read off `SecondHalfSent`: an owed half (answered `Expired`, or its send failed inside the receipt's delivery) is sent as a new half with a fresh valid until, at most four halves per money on hold (`NoNewHalfLeft`); every half of a cancel `cancelHold` started is sent here too, its first one included; otherwise the latest half is sent again byte for byte, three sends at most, at fixed times: one waiting time of its chain after its valid until, then two more. A half sent again goes only to its pinned peer: through its pinned bridge for as long as that is a receipt bridge, whatever planned or hostile change came since, or else through the current route while that peer is still the chain's (`PeerChanged` otherwise) |
 | bring home, or its receipt | anyone | `sendSecondHalf(ticketId, awayWallet)` while the bring home is open, at the same fixed times as a move out; the Lite answers with its stored receipt or a zero receipt (`Expired`), which ends the bring home with nothing moved. Sent again only to its pinned peer, as a move out is |
 | a receipt, when home no longer asks for it | the reconciler (anyone may) | `resendReceipt(type, halfKey)` on the Lite, rule 7. An off-chain reconciler compares home's records with every Lite's stored receipts, read over RPC (`storedReceipt`), and has a stored receipt sent again when home cancelled that ticket or has no record of its id (a ticket from a home block a reorg dropped, whose receipt was lost). Home then handles it by its own rules: a late receipt for a cancelled ticket is applied as it happened (a move inside one away chain) or taken onto hold and decided (a move to another chain), and one for an id it has no record of is booked on hold (`ReceiptWithoutTicket`). Each resend is paid from the Lite's fee account, within its quota per half |
 
@@ -253,11 +253,12 @@ The reconciler reaches back only as far as the stored receipts and the events th
 never deletes a stored receipt, and its operator keeps the Lite's events and the execution inputs of failed
 deliveries archived for as long as a ticket of that chain can still be open, on hold or closed by hand.
 
-A half sent again never retargets: it goes to the peer it was pinned to, which holds it, and the token refuses it
-(`PeerChanged`) once that peer is gone. A new half is taken only after a zero answer or a failed send, never because a
-route or a peer changed: the old half may still mint, and a new half would mint the same money twice. A half whose peer
-was replaced as hostile keeps no former pair, so it is ended by closing its chain by hand. The old away token must stay
-alive until every half pinned to it is answered.
+A half sent again never retargets: it goes to the peer it was pinned to, which holds it, through the bridge it was
+pinned to for as long as the owed half lasts and that bridge is a receipt bridge, after the former pair's window too.
+The token refuses it (`PeerChanged`) only once that pair can no longer be reached: its bridge is no longer a receipt
+bridge and the chain's current peer is another. A new half is taken only after a zero answer or a failed send, never
+because a route or a peer changed: the old half may still mint, and a new half would mint the same money twice. So the
+old away token stays alive and funded until every half pinned to it is answered.
 A ticket's receipt is taken from the bridge and the peer it was pinned to, so after a route switch or a peer change an
 ask for its receipt still goes to the pinned pair while that pair is the former one inside its window (the away token
 holding the ticket is the one that answers), and to the current pair after. Its reservation comes back through a
@@ -269,7 +270,7 @@ cancel once an ask for its receipt went unanswered. A bring home is never cancel
 Home bounds what it sends for one money on hold: three sends per half and four halves (`newHalves` on `ticketOf`
 reads the halves taken, and `NoNewHalfLeft` refuses a fifth). Three cases leave the money on hold with nothing more to send: the
 fourth half dies too (answered `Expired`), a half goes unanswered after its three sends, or an open bring home goes
-unanswered after its three sends. So does a half whose pinned peer was replaced as hostile (`PeerChanged`). Nothing on
+unanswered after its three sends. So does a half whose pinned pair can no longer be reached (`PeerChanged`). Nothing on
 home's clock ends them: the away chain may still have minted or burned. The operator's exit:
 
 1. Find why the away chain does not answer (its away token, its bridge, the fee balance) and fix it if it can be
@@ -339,7 +340,9 @@ no ticket send, no ask for a receipt and no cancel runs for it (`HostileChangeNo
 receiver on it is refused too, but a ticket already asked from the other chain is sent again, asked about and
 cancelled there, since its copy and its receipt never reach the frozen chain. Receipts still land, halves still go
 out (`sendSecondHalf`), bring homes are still written and sent, and every other close by hand runs. Halves pinned to
-the hostile peer keep their receipt from it: for full containment the operator also distrusts its bridge.
+the hostile peer are still sent to it and keep their receipt from it while its bridge is trusted: for full containment
+the operator also distrusts its bridge, and those halves are then refused (`PeerChanged`), see "When a half is never
+answered".
 
 Closing a receipt route that is already closed changes nothing and emits `ReceiptRouteClosed` again.
 

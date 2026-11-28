@@ -107,7 +107,8 @@ library ErrorsLib {
     error WalletsNotLinked(address nativeWallet, bytes wallet);
     /// @dev The away wallet already has a bring home open; one at a time.
     error BringHomeAlreadyOpen(bytes32 walletKey, bytes32 ticketId);
-    /// @dev The chain's peer or receipt route changed since the half was first sent; a send never retargets.
+    /// @dev The pair the half was first sent through can no longer be reached: its bridge is no longer a receipt
+    ///  bridge and the chain's peer is another. A send never retargets.
     error PeerChanged(bytes32 chainKey);
     /// @dev The ticket already holds money on hold; a move puts its money on hold once.
     error TransitAlreadyHeld(bytes32 ticketId);

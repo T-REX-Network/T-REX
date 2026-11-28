@@ -279,7 +279,7 @@ library SecondHalfLib {
         require(block.timestamp >= dueAt, ErrorsLib.SendNotDue(ticketId, dueAt));
 
         // The same half again, never a new one: only a zero answer or a failed send makes a new half owed. The token
-        // sends it to the peer it was pinned to, and refuses with `PeerChanged` once that peer is gone.
+        // sends it to the peer it was pinned to, and refuses with `PeerChanged` once that pair can no longer be reached.
         ticket.secondHalfSends += 1;
         _send(ticket, ticketId, chainKey, wallet, token);
     }

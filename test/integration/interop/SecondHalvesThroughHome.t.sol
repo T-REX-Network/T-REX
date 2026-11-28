@@ -509,28 +509,56 @@ contract SecondHalvesThroughHomeTest is SecondHalvesSuiteTest {
         assertFalse(boundCompliance.isAwayChainBlocked(optimism), "the honest chain is not blocked");
     }
 
-    /// @notice After a planned peer change the former peer is asked only inside its window of four waiting times;
-    ///         the send due after it ends is refused rather than sent to the new peer, which does not hold the half.
-    function test_sendSecondHalf_reverts_when_theFormerPeersWindowEnded() public {
+    /// @notice After a planned peer change the half stays owed to the former peer, which holds it, after the former
+    ///         pair's window of four waiting times ended: the third send still goes to it through the pinned bridge,
+    ///         never to the new peer, and its receipt ends the move.
+    function test_sendSecondHalf_sendsTheSameHalfToThePinnedPeer_afterTheFormerPeersWindowEnded() public {
         bytes32 id = _firstHalfLanded(MOVED);
+        bytes memory formerPeer = token.peerFor(optimism);
         vm.prank(deployer);
         token.setPeer(optimism, InteroperableAddress.formatEvmV1(OPTIMISM, makeAddr("newOptimismPeer")), false);
         vm.warp(_secondSendDueAt(id));
         boundCompliance.sendSecondHalf(id, bobOnB);
-
         uint64 thirdSendDueAt = boundCompliance.ticketOf(id).secondHalfValidUntil + 3 * OPTIMISM_WINDOW;
         vm.warp(thirdSendDueAt);
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.PeerChanged.selector, optimism));
+        uint256 queuedBefore = optimismGateway.queueLength();
+
         boundCompliance.sendSecondHalf(id, bobOnB);
-        assertEq(boundCompliance.ticketOf(id).half, 1, "no new half");
+
+        ITickets.Ticket memory ticket = boundCompliance.ticketOf(id);
+        assertEq(ticket.half, 1, "no new half");
+        assertEq(ticket.secondHalfSends, 3, "sent a third time");
+        assertEq(optimismGateway.queueLength(), queuedBefore + 1, "through the pinned bridge");
+        assertEq(optimismGateway.queuedMessage(_lastIndex(optimismGateway)).recipient, formerPeer, "to the pinned peer");
+        _deliver(optimismGateway, _minted(id, 1, bobOnB, MOVED));
+        _assertStatus(id, ITickets.TicketStatus.Done);
+        assertEq(token.awayBalanceOf(bobOnB), MOVED, "minted once");
+        assertFalse(boundCompliance.isAwayChainBlocked(optimism));
     }
 
-    /// @notice The peer half 1 was pinned to was replaced as hostile: home keeps no former pair, so the half is never
-    ///         sent to the new peer, which does not hold it. Its exit is closing the chain by hand.
-    function test_sendSecondHalf_reverts_when_thePinnedPeerWasReplacedAsHostile() public {
+    /// @notice The peer half 1 was pinned to was replaced as hostile while its bridge is still trusted: the old peer
+    ///         keeps authority over the halves pinned to it, so the due send goes to it, never to the new peer.
+    function test_sendSecondHalf_sendsTheSameHalfToThePinnedPeer_afterAHostilePeerChange() public {
+        bytes32 id = _firstHalfLanded(MOVED);
+        bytes memory pinnedPeer = token.peerFor(optimism);
+        vm.prank(deployer);
+        token.setPeer(optimism, InteroperableAddress.formatEvmV1(OPTIMISM, makeAddr("replacementPeer")), true);
+        vm.warp(token.hostileChangeEndsAt(optimism) + 1);
+
+        boundCompliance.sendSecondHalf(id, bobOnB);
+
+        assertEq(boundCompliance.ticketOf(id).half, 1, "no new half");
+        assertEq(optimismGateway.queuedMessage(_lastIndex(optimismGateway)).recipient, pinnedPeer, "to the pinned peer");
+    }
+
+    /// @notice For full containment the hostile peer's bridge is distrusted and a new route set: the pinned pair can no
+    ///         longer be reached, and the half is never sent to the new peer, which does not hold it.
+    function test_sendSecondHalf_reverts_when_thePinnedPeerWasReplacedAsHostileAndItsBridgeDistrusted() public {
         bytes32 id = _firstHalfLanded(MOVED);
         vm.prank(deployer);
         token.setPeer(optimism, InteroperableAddress.formatEvmV1(OPTIMISM, makeAddr("replacementPeer")), true);
+        trustedGatewayRegistry.setTrustedGateway(address(optimismGateway), false, 0);
+        _openEvmChain(token, OPTIMISM, address(_newReceiptBridge(OPTIMISM)));
         vm.warp(token.hostileChangeEndsAt(optimism) + 1);
 
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.PeerChanged.selector, optimism));
@@ -786,10 +814,12 @@ contract SecondHalvesThroughHomeTest is SecondHalvesSuiteTest {
         token.sendOnReceiptRoute(optimism, keccak256("half"), MessageTypesLib.Message.MOVE_OUT, "");
     }
 
-    function test_sendOnReceiptRoute_reverts_when_aPinnedHalfIsSentAfterAHostilePeerChange() public {
+    function test_sendOnReceiptRoute_reverts_when_thePinnedBridgeIsDistrustedAfterAHostilePeerChange() public {
         bytes32 id = _firstHalfLanded(MOVED);
         vm.prank(deployer);
         token.setPeer(optimism, InteroperableAddress.formatEvmV1(OPTIMISM, makeAddr("newOptimismPeer")), true);
+        trustedGatewayRegistry.setTrustedGateway(address(optimismGateway), false, 0);
+        _openEvmChain(token, OPTIMISM, address(_newReceiptBridge(OPTIMISM)));
 
         vm.prank(address(boundCompliance));
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.PeerChanged.selector, optimism));

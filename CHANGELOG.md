@@ -48,6 +48,9 @@ All notable changes to this project will be documented in this file.
     token does not check. A hostile replacement (`true`) keeps no former pair and freezes asks, ticket sends, asks for
     receipts and cancels for that chain for four waiting times (`hostileChangeEndsAt`); receipts land, halves and
     bring homes go out, and every close by hand but the cancel of an open move or of one waiting for approval runs.
+    After either change, a half that is not a ticket goes again only to the peer it was pinned to, through its pinned
+    bridge for as long as the half is owed and that bridge is a receipt bridge, then through the current route while
+    that peer is still the chain's (`PeerChanged` otherwise).
     `closeReceiptRoute` on a closed route emits again. `cancelHold(ticketId)` only starts the cancel; `sendSecondHalf(ticketId, wallet)` sends every
     half of it, the first one included, and the cancel's `BRING_HOME` goes out even when the receiver's uncounted
     credit is zero. The `Ticket` that `ticketOf` returns ends with `cancelReturnsToTheSender`, the cancel's stage:
@@ -157,7 +160,8 @@ All notable changes to this project will be documented in this file.
     `openBringHome`, `uncountedCreditFrom`, `ticketRouteVolumes` and `asksPausedOn`.
     `erc3643.storage.TREXMessaging` (the token) keeps every field at its slot and appends the new ones: `routes`
     is read as `receiptRoutes` and `fastRoutes` as `ticketRoutes`, `pinnedRoutes`, `pinnedPeers` and
-    `inboundPaused` stay in slots 5 to 7 unused, and `pins` (one pin per half), `awayReceiptBridges`,
+    `inboundPaused` stay in slots 5 to 7 unused, and `pins` (one pin per half: its bridge, its peer's key, then
+    the peer itself), `awayReceiptBridges`,
     `formerReceiptRoutes` and `hostileChangedAt` follow from slot 9.
     `erc3643.storage.TREXToken` (the token) keeps `decimals` at slot 0, `bridgedBalance` as `awayBalance` at slot 1,
     `inTransit` at slot 3 (now keyed by ticket id), `totalInTransit` as `totalOnHold` at slot 4 and

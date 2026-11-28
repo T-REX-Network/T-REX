@@ -98,10 +98,12 @@ library TREXMessagingLib {
     }
 
     /// @dev The receipt route and the peer one half left through. A receipt for that half is taken from this
-    ///  pair or from the away chain's current one.
+    ///  pair or from the away chain's current one. The peer is kept whole, appended after its key, so a half still
+    ///  owed can be sent to it again after the chain's peer changed.
     struct Pin {
         address bridge;
         bytes32 peerKey;
+        bytes peer;
     }
 
     /// @dev The away chain's side of a receipt route: its CCIP selector and the bridge there that sends the
@@ -315,7 +317,7 @@ library TREXMessagingLib {
     /* ----- Outbound ----- */
 
     /// @dev Sends a ticket the compliance put on the ticket route to this token's peer on `chainKey`, through the
-    /// chain's ticket route, and pins the half to the receipt route and the peer, see {_halfPairOf}. A ticket bridge
+    /// chain's ticket route, and pins the half to the receipt route and the peer, see {_ticketPairOf}. A ticket bridge
     /// the registry distrusted since falls back to the receipt route rather than stranding an ask: that only ever
     /// adds finality. A ticket the compliance put on the receipt route goes through {sendOnReceiptRoute}.
     function sendComplianceValidation(bytes32 chainKey, bytes32 ticketId, bytes memory body)
@@ -324,7 +326,7 @@ library TREXMessagingLib {
     {
         MessagingStorage storage messagingStorage = layout();
         (address receiptRoute, bytes memory peer) =
-            _halfPairOf(messagingStorage, chainKey, MessageTypesLib.halfKeyOf(ticketId, 0));
+            _ticketPairOf(messagingStorage, chainKey, MessageTypesLib.halfKeyOf(ticketId, 0));
 
         // A ticket moves nothing on its own: sending it ahead of finality risks a ticket the away token executes
         // and this chain then loses to a reorg; the ask mined again takes the same id, and its receipt is applied
@@ -337,10 +339,8 @@ library TREXMessagingLib {
     }
 
     /// @dev Sends a message for one half of a move on the chain's receipt route, at full finality, and pins the half
-    /// to that route and peer at its first send. A ticket goes where {_halfPairOf} says. A second half sent again
-    /// goes only to the peer it was pinned to, which holds it: through the former pair inside the window of a planned
-    /// change, see {_halfPairOf}, or through the current route while that peer is still the chain's. Any other peer
-    /// would take it as a half it never saw and move the money a second time, so the send is refused instead.
+    /// to that route and peer at its first send. A ticket goes where {_ticketPairOf} says, every other message where
+    /// {_owedHalfPairOf} says: only to the peer the half was pinned to, which holds it.
     /// The bridge's declared finality is read on every send: the registry depth is only a label, and a bridge that
     /// requests less than full finality would carry money out of a home block a reorg can still drop.
     function sendOnReceiptRoute(
@@ -350,10 +350,14 @@ library TREXMessagingLib {
         bytes memory body
     ) external returns (bytes32 sendId) {
         MessagingStorage storage messagingStorage = layout();
-        (address receiptRoute, bytes memory peer) = _halfPairOf(messagingStorage, chainKey, halfKey);
         bool aTicket = messageType == MessageTypesLib.Message.TICKET;
-        bool toThePinnedPeer = messagingStorage.pins[halfKey].peerKey == keccak256(peer);
-        require(aTicket || toThePinnedPeer, ErrorsLib.PeerChanged(chainKey));
+        address receiptRoute;
+        bytes memory peer;
+        if (aTicket) {
+            (receiptRoute, peer) = _ticketPairOf(messagingStorage, chainKey, halfKey);
+        } else {
+            (receiptRoute, peer) = _owedHalfPairOf(messagingStorage, chainKey, halfKey);
+        }
         bool sendsAtFullFinality = IRequestedFinality(receiptRoute).requestedFinality() == FULL_FINALITY;
         require(sendsAtFullFinality, ErrorsLib.WrongFinality(receiptRoute, chainKey));
 
@@ -502,13 +506,13 @@ library TREXMessagingLib {
         emit EventsLib.ProtocolMessageSent(messageType, chainKey, sendId);
     }
 
-    /// @dev The receipt route and the peer a half goes to. The chain must be open on its receipt route
-    /// either way, since that is the route the receipt comes back through: the first send of the half records the
+    /// @dev The receipt route and the peer a ticket goes to. The chain must be open on its receipt route
+    /// either way, since that is the route the receipt comes back through: the first send of the ticket records the
     /// receipt route and the peer, and its receipt is then taken from that pair, the chain's current one, or its
     /// former one inside the window of a planned change, so a later route or peer change does not strand it. An ask
     /// for the receipt goes out through the pinned pair while that pair is the current one or the former one inside
     /// its window, and through the current pair otherwise.
-    function _halfPairOf(MessagingStorage storage messagingStorage, bytes32 chainKey, bytes32 halfKey)
+    function _ticketPairOf(MessagingStorage storage messagingStorage, bytes32 chainKey, bytes32 halfKey)
         private
         returns (address receiptRoute, bytes memory peer)
     {
@@ -516,16 +520,49 @@ library TREXMessagingLib {
 
         Pin storage pin = messagingStorage.pins[halfKey];
         if (pin.bridge == address(0)) {
-            pin.bridge = receiptRoute;
-            pin.peerKey = keccak256(peer);
-
-            emit EventsLib.HalfPinned(halfKey, chainKey, receiptRoute);
+            _pinTheHalf(pin, halfKey, chainKey, receiptRoute, peer);
         } else if (_isTheFormerPairToAsk(messagingStorage, chainKey, pin)) {
             // The away token that holds the ticket is the one that answers the ask: until the away side switches,
             // that is the former peer, and its answer comes back on the former pair.
             receiptRoute = pin.bridge;
             peer = messagingStorage.formerReceiptRoutes[chainKey].peer;
         }
+    }
+
+    /// @dev The receipt route and the peer a half that is not a ticket goes to. The chain must be open on its receipt
+    ///  route, as for {_ticketPairOf}. A half never sent is pinned to the current pair. A pinned half goes again only to
+    ///  its pinned peer, which holds it: any other peer would take it as a half it never saw and move the money a
+    ///  second time. It goes through its pinned bridge for as long as that is a receipt bridge, so a planned change
+    ///  strands nothing, and through the current route while its peer is still the chain's; otherwise it is refused.
+    function _owedHalfPairOf(MessagingStorage storage messagingStorage, bytes32 chainKey, bytes32 halfKey)
+        private
+        returns (address receiptRoute, bytes memory peer)
+    {
+        (receiptRoute, peer) = _openRoute(messagingStorage, chainKey);
+
+        Pin storage pin = messagingStorage.pins[halfKey];
+        bool neverSent = pin.bridge == address(0);
+        if (neverSent) {
+            _pinTheHalf(pin, halfKey, chainKey, receiptRoute, peer);
+            return (receiptRoute, peer);
+        }
+
+        bool pinnedBridgeStillCarries = isReceiptBridge(pin.bridge);
+        if (pinnedBridgeStillCarries) return (pin.bridge, pin.peer);
+
+        bool toThePinnedPeer = pin.peerKey == keccak256(peer);
+        require(toThePinnedPeer, ErrorsLib.PeerChanged(chainKey));
+    }
+
+    /// @dev Records the pair a half first leaves through. Never rewritten: there is no repin.
+    function _pinTheHalf(Pin storage pin, bytes32 halfKey, bytes32 chainKey, address receiptRoute, bytes memory peer)
+        private
+    {
+        pin.bridge = receiptRoute;
+        pin.peerKey = keccak256(peer);
+        pin.peer = peer;
+
+        emit EventsLib.HalfPinned(halfKey, chainKey, receiptRoute);
     }
 
     /// @dev The receipt route and the peer of `chainKey`, which must be open.
