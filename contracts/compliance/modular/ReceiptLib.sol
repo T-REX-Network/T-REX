@@ -438,7 +438,8 @@ library ReceiptLib {
     /// @dev Whether a receipt answers a half home sent for a bring home, or for the cancel of money on hold with no
     ///  ticket, whose halves burn from the receiver, then return what burned. Half 0 is never such an answer. A
     ///  receipt naming no sender answers the move out that returns what was burned, and exists only once that move
-    ///  out is due. Any other must come from the burned wallet's chain, name that wallet and no receiver, and either
+    ///  out is due; its zero answer that it expired unexecuted stays honest once close by hand returned the money. Any
+    ///  other must come from the burned wallet's chain, name that wallet and no receiver, and either
     ///  burn at most the half's amount for its latest half while it is out, or be a zero answer that a half it sent
     ///  expired unexecuted, the latest included once close by hand ended it. A burn for an older half would be a
     ///  second burn.
@@ -450,13 +451,15 @@ library ReceiptLib {
         MessageTypesLib.ReceiptMessage calldata receipt
     ) private view returns (bool answers, ITickets.ReceiptRefusal reason) {
         if (receipt.half == 0) return (false, ITickets.ReceiptRefusal.HalfNotSent);
+        bool expiredUnexecuted = receipt.answer == MessageTypesLib.ReceiptAnswer.Expired && receipt.amount == 0;
         bool namesTheBurnedWallet = receipt.from.length != 0;
         if (!namesTheBurnedWallet) {
             // A bring home's two wallets differ, so its wallet says where its half goes; a cancel's may be one wallet.
             bool returnsToTheSender = ticket.cancelReturnsToTheSender;
             if (ticket.written) returnsToTheSender = ticket.secondHalfToKey == ticket.fromKey;
             bool returnsWhatWasBurned = ticket.status == ITickets.TicketStatus.OnHold && returnsToTheSender;
-            if (!returnsWhatWasBurned) return (false, ITickets.ReceiptRefusal.WrongMoveOut);
+            bool mayAnswerAMoveOut = returnsWhatWasBurned || expiredUnexecuted;
+            if (!mayAnswerAMoveOut) return (false, ITickets.ReceiptRefusal.WrongMoveOut);
             return _answersASecondHalf(ticket, originChainKey, receipt, ticket.fromKey);
         }
         // A bring home burns from its away wallet; the cancel of money on hold, from the receiver on the same chain.
@@ -474,7 +477,6 @@ library ReceiptLib {
         bool answersTheLatestHalf = TicketLib.aBringHomeIsOut(ticket) && receipt.half == ticket.half;
         bool executed = receipt.answer == MessageTypesLib.ReceiptAnswer.Executed;
         bool burnedAtMostItsAmount = executed && receipt.amount <= ticket.amountMax;
-        bool expiredUnexecuted = receipt.answer == MessageTypesLib.ReceiptAnswer.Expired && receipt.amount == 0;
         bool burnedForTheLatestHalf = answersTheLatestHalf && burnedAtMostItsAmount;
         bool answersAHalfRightly = burnedForTheLatestHalf || expiredUnexecuted;
         return (answersAHalfRightly, ITickets.ReceiptRefusal.AboveTheBringHome);

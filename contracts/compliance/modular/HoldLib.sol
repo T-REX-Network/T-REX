@@ -376,7 +376,9 @@ library HoldLib {
             if (TicketLib.aBringHomeIsOut(ticket)) _applyTheBringHomeAnswer(ticket, ticketId, receipt, token);
             return;
         }
-        _applyTheMoveOutAnswer(ticket, ticketId, receipt, token);
+        // Once close by hand returned the money, the late zero answer to its move out changes nothing.
+        bool returnsToTheSender = ticket.status == ITickets.TicketStatus.OnHold && ticket.cancelReturnsToTheSender;
+        if (returnsToTheSender) _applyTheMoveOutAnswer(ticket, ticketId, receipt, token);
     }
 
     /* ----- Private: booking ----- */

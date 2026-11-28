@@ -1084,6 +1084,116 @@ contract CloseByHandTest is HoldsSuiteTest {
         _assertPositionsAreTheSupply();
     }
 
+    /* ----- A late zero answer to a move out back to the sender, once the route is set again ----- */
+
+    /// @notice Polygon only looked dead: after close by hand minted the money on hold to alice's identity contract,
+    ///         the cancel's move out back to alice reaches polygon late. Polygon refuses it past its valid until, and
+    ///         once its route is set again, its zero answer changes nothing at home and blocks nobody.
+    function test_closeByHand_isSafe_whenTheHoldsReturnToTheSenderArrivesLate() public {
+        (bytes32 ticketId,, uint256 receiptIndex) = _droppedAsk(aliceOnPolygon, aliceSat, bobOptimismSat, FOUR);
+        polygonGateway.relay(receiptIndex);
+        vm.warp(boundCompliance.ticketOf(ticketId).stopWaitingAt);
+        _cancelHold(ticketId, aliceSat);
+        uint256 lateReturn = polygonGateway.queueLength() - 1;
+        _closeEvmChain(token, POLYGON);
+        uint64 returnValidUntil = boundCompliance.ticketOf(ticketId).secondHalfValidUntil;
+        _closeByHand(ticketId, bobOptimismSat, _reading(returnValidUntil));
+
+        vm.warp(returnValidUntil);
+        polygonGateway.relay(lateReturn);
+        assertEq(polygonLite.balanceOf(aliceSat), ALICE_AWAY_BALANCE - FOUR, "refused past its valid until");
+
+        _openEvmChain(token, POLYGON, address(polygonGateway));
+        _relayAll(polygonGateway);
+
+        _assertStatus(ticketId, ITickets.TicketStatus.Done, "still returned");
+        assertEq(token.balanceOf(address(aliceIdentity)), FOUR, "minted to alice's identity contract once");
+        assertFalse(boundCompliance.isAwayChainBlocked(polygon), "the honest late answer blocks nobody");
+        _assertPositionsAreTheSupply();
+    }
+
+    /// @notice The same for the move out of what a cancel's bring home burned inside polygon: after close by hand
+    ///         minted those 4 to alice's identity contract, the late zero answer changes nothing and blocks nobody.
+    function test_closeByHand_isSafe_whenTheReturnOfWhatTheCancelBurnedArrivesLate() public {
+        (bytes32 ticketId,, uint256 receiptIndex) = _droppedAsk(aliceOnPolygon, aliceSat, bobSat, FOUR);
+        polygonGateway.relay(receiptIndex);
+        vm.warp(boundCompliance.ticketOf(ticketId).stopWaitingAt);
+        _cancelHold(ticketId, bobSat);
+        _relayNext(polygonGateway); // polygon burns 4 from bob
+        _relayNext(polygonGateway); // its receipt lands; the move out of 4 back to alice is queued, undelivered
+        uint256 lateReturn = _nextUndelivered(polygonGateway);
+        _closeEvmChain(token, POLYGON);
+        uint64 returnValidUntil = boundCompliance.ticketOf(ticketId).secondHalfValidUntil;
+        _closeByHand(ticketId, bobSat, _reading(returnValidUntil));
+
+        vm.warp(returnValidUntil);
+        polygonGateway.relay(lateReturn);
+        assertEq(polygonLite.balanceOf(aliceSat), ALICE_AWAY_BALANCE - FOUR, "refused past its valid until");
+
+        _openEvmChain(token, POLYGON, address(polygonGateway));
+        _relayAll(polygonGateway);
+
+        _assertStatus(ticketId, ITickets.TicketStatus.Done, "still returned");
+        assertEq(token.balanceOf(address(aliceIdentity)), FOUR, "minted to alice's identity contract once");
+        assertFalse(boundCompliance.isAwayChainBlocked(polygon), "the honest late answer blocks nobody");
+        _assertHomeAgreesWithPolygon();
+        _assertPositionsAreTheSupply();
+    }
+
+    /// @notice The cancel burned 1 of 2 from bob, and close by hand minted that 1 to alice's identity contract,
+    ///         keeping the rest on hold, short. The late zero answer to the move out of that 1 owes no new half: the
+    ///         rest waits for what bob still holds as uncounted credit.
+    function test_closeByHand_keepsTheRestShort_whenTheReturnOfWhatTheCancelBurnedArrivesLate() public {
+        (bytes32 aliceId,) = _bookAliceAndLetBobSpend(1);
+        vm.warp(boundCompliance.ticketOf(aliceId).stopWaitingAt);
+        _cancelHold(aliceId, bobSat);
+        _relayNext(polygonGateway); // polygon burns the 1 bob still holds
+        _relayNext(polygonGateway); // its receipt lands; the move out of 1 back to alice is queued, undelivered
+        uint256 lateReturn = _nextUndelivered(polygonGateway);
+        _closeEvmChain(token, POLYGON);
+        uint64 returnValidUntil = boundCompliance.ticketOf(aliceId).secondHalfValidUntil;
+        _closeByHand(aliceId, bobSat, _reading(returnValidUntil));
+
+        vm.warp(returnValidUntil);
+        polygonGateway.relay(lateReturn);
+        _openEvmChain(token, POLYGON, address(polygonGateway));
+        _relayAll(polygonGateway);
+
+        _assertStatus(aliceId, ITickets.TicketStatus.OnHold, "the rest stays on hold");
+        assertEq(token.onHoldOf(aliceId), 1, "1 left on hold");
+        assertFalse(boundCompliance.ticketOf(aliceId).secondHalfOwed, "no new half is owed");
+        assertEq(token.balanceOf(address(aliceIdentity)), 1, "only what burned is minted to alice's identity contract");
+        assertFalse(boundCompliance.isAwayChainBlocked(polygon), "the honest late answer blocks nobody");
+    }
+
+    /// @notice A bring home burned 3 on alice's polygon wallet, but her home wallet is no longer hers, so the 3 go
+    ///         back to that wallet by a move out. Close by hand mints them to alice's identity contract; the late
+    ///         zero answer to that move out changes nothing and blocks nobody.
+    function test_closeByHand_isSafe_whenABringHomesReturnToTheAwayWalletArrivesLate() public {
+        uint256 broughtHome = 3;
+        vm.prank(agent);
+        bytes32 ticketId = boundCompliance.bringHome(aliceSat, broughtHome, alice, _salt());
+        _revokeWallet(aliceIdentity, aliceHome);
+        _relayNext(polygonGateway); // polygon burns 3 on alice
+        _relayNext(polygonGateway); // its receipt lands; the move out of 3 back to alice's polygon wallet is queued
+        uint256 lateReturn = _nextUndelivered(polygonGateway);
+        _closeEvmChain(token, POLYGON);
+        uint64 returnValidUntil = boundCompliance.ticketOf(ticketId).secondHalfValidUntil;
+        _closeByHand(ticketId, aliceHome, _reading(returnValidUntil));
+        _assertStatus(ticketId, ITickets.TicketStatus.Done, "returned");
+
+        vm.warp(returnValidUntil);
+        polygonGateway.relay(lateReturn);
+        assertEq(polygonLite.balanceOf(aliceSat), ALICE_AWAY_BALANCE - broughtHome, "refused past its valid until");
+
+        _openEvmChain(token, POLYGON, address(polygonGateway));
+        _relayAll(polygonGateway);
+
+        _assertStatus(ticketId, ITickets.TicketStatus.Done, "still returned");
+        assertEq(token.balanceOf(address(aliceIdentity)), broughtHome, "minted to alice's identity contract once");
+        assertFalse(boundCompliance.isAwayChainBlocked(polygon), "the honest late answer blocks nobody");
+    }
+
     /* ----- Helpers ----- */
 
     function _ids(bytes32 ticketId) private pure returns (bytes32[] memory ids) {
