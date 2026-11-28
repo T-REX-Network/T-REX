@@ -78,10 +78,9 @@ import { IModule } from "./modules/IModule.sol";
  * the compliance's. Asking the modules, which every transfer does, is internal here: it is compiled into the
  * compliance itself, and into the validation libraries that ask the same modules about a cross-chain movement.
  *
- * Nothing here checks a caller: the compliance's entry points do, before they reach this. Modules do not change
- * under open tickets: binding, removing, filing again and configuring a module wait until nothing is reserved for
- * a ticket, and an approval module is bound or removed only while asks are paused. Only a forced removal skips the
- * first wait, so a module that reverts everywhere cannot hold the token.
+ * Nothing here checks a caller: the compliance's entry points do, before they reach this. Modules may change
+ * while tickets are open, since a ticket keeps what was decided at its ask; an approval module is bound or removed
+ * only while asks are paused.
  */
 library ModuleSetLib {
 

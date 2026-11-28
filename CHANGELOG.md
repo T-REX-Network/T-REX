@@ -131,7 +131,8 @@ All notable changes to this project will be documented in this file.
     token, a hostile peer's replacement included, and closes by hand on the compliance. The interop manager trusts and
     distrusts bridges.
     Asking for a receipt, cancelling a ticket, sending a second half again, cancelling money on hold and applying a
-    waiting receipt are open to anyone.
+    waiting receipt are open to anyone. `VALIDATION_KEEPER` is deleted from `RolesLib.Role` and from the access
+    manager: cancelling is open to anyone.
   - *Settings, with OpenZeppelin's values for Base.* Measured times per away chain (`setMeasuredTimes`): clock lead
     30 s, full finality delivery 1,148 s, reorg slot shift 60 s. On chain, a waiting time must be at least one hour
     and above the full finality delivery plus the clock lead; a validity window at most one day, the ceiling
