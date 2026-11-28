@@ -270,7 +270,8 @@ contract SeedInterop is Script {
             compliance.setWaitingTime(chainKey, 95 minutes);
             console.log("Waiting time set to 95 minutes");
         }
-        if (compliance.askLimits().askWindow == 0) {
+        // A zero ask window is a setting; limits allowing no open ticket were never set, since no ask passes them.
+        if (compliance.askLimits().openTicketsPerIdentity == 0) {
             compliance.setAskLimits(
                 ITickets.AskLimits({
                     openTicketsPerIdentity: 10, asksPerIdentityPerWindow: 20, askWindow: 1 days, smallestAmount: UNIT
