@@ -59,6 +59,8 @@
 
 pragma solidity 0.8.30;
 
+import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
+
 import { ITREXMessaging } from "../../interop/ITREXMessaging.sol";
 import { ErrorsLib } from "../../libraries/ErrorsLib.sol";
 import { EventsLib } from "../../libraries/EventsLib.sol";
@@ -890,9 +892,10 @@ library ReceiptLib {
     }
 
     /// @dev The away chain a close by hand reads, once it is known: the chain of the ticket's latest half, or the
-    ///  stored receipt's sender's for an id with no record. It must deliver no receipt, and nothing is decided under
-    ///  a stop. A block is checked per case: an open move is cancelled on a closed route even while its chain is
-    ///  blocked. A hostile change freezes only that cancel, see {_cancelOnTheClosedRoute}.
+    ///  stored receipt's sender's for an id with no record. It must be an away chain whose receipt route a human
+    ///  closed: home has none, and a home wallet's ticket ends through {cancelTickets} at its valid until. Nothing is
+    ///  decided under a stop. A block is checked per case: an open move is cancelled on a closed route even while its
+    ///  chain is blocked. A hostile change freezes only that cancel, see {_cancelOnTheClosedRoute}.
     /// @return chainKey the away chain read
     function _requireTheChainIsClosed(bytes32 ticketId, ITickets.AwayChainReading calldata reading, address token)
         private
@@ -906,6 +909,8 @@ library ReceiptLib {
 
         if (recorded) chainKey = _chainOfTheLatestHalf(store.validations[ticketId]);
         if (!recorded) chainKey = _chainKeyOf(reading.storedReceipt.from);
+        bool readsAnAwayChain = chainKey != keccak256(InteroperableAddress.formatEvmV1(block.chainid));
+        require(readsAnAwayChain, ErrorsLib.ReceiptRouteNotClosed(chainKey));
         bool routeClosed = ITREXMessaging(token).receiptRouteFor(chainKey) == address(0);
         require(routeClosed, ErrorsLib.ReceiptRouteNotClosed(chainKey));
         TicketLib.requireTokenRunning(token);

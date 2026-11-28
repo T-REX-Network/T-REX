@@ -2,6 +2,7 @@
 pragma solidity 0.8.30;
 
 import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 
 import { ITickets } from "contracts/compliance/modular/ITickets.sol";
 import { AsyncApprovalModule } from "contracts/compliance/modular/modules/AsyncApprovalModule.sol";
@@ -215,6 +216,43 @@ contract HomeWalletAsksWithApprovalTest is SecondHalvesSuiteTest {
         assertEq(token.balanceOf(alice), MINTED - ALICE_ON_A, "nothing burned");
     }
 
+    /// @notice Close by hand reads only an away chain whose receipt route a human closed. A home wallet's move
+    ///         waiting for approval reads home, which has no receipt route, so a reading whose clock claims its valid
+    ///         until passed cancels nothing, and the approver still answers it.
+    function test_closeByHand_reverts_when_theTicketIsAHomeWalletsMoveWaitingForApproval() public {
+        vm.prank(alice);
+        bytes32 id = boundCompliance.askToMove(aliceHome, bobOnB, MOVED, MOVED, "", _salt());
+        bytes32 homeChainKey = keccak256(InteroperableAddress.formatEvmV1(block.chainid));
+        ITickets.AwayChainReading memory readingPastItsValidUntil = _readingAt(boundCompliance.ticketOf(id).validUntil);
+
+        vm.prank(deployer);
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ReceiptRouteNotClosed.selector, homeChainKey));
+        boundCompliance.closeByHand(id, bobOnB, readingPastItsValidUntil);
+
+        _assertStatus(id, ITickets.TicketStatus.WaitingForApproval);
+        _approve(id, MOVED);
+        _assertStatus(id, ITickets.TicketStatus.Open);
+    }
+
+    /// @notice The same for a home wallet's move the approver opened and nobody sent: close by hand refuses it, and
+    ///         the first send still burns the tokens onto hold and sends the move out.
+    function test_closeByHand_reverts_when_theTicketIsAHomeWalletsApprovedMoveNeverSent() public {
+        vm.prank(alice);
+        bytes32 id = boundCompliance.askToMove(aliceHome, bobOnB, MOVED, MOVED, "", _salt());
+        _approve(id, MOVED);
+        bytes32 homeChainKey = keccak256(InteroperableAddress.formatEvmV1(block.chainid));
+        ITickets.AwayChainReading memory readingPastItsValidUntil = _readingAt(boundCompliance.ticketOf(id).validUntil);
+
+        vm.prank(deployer);
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ReceiptRouteNotClosed.selector, homeChainKey));
+        boundCompliance.closeByHand(id, bobOnB, readingPastItsValidUntil);
+
+        _assertStatus(id, ITickets.TicketStatus.Open);
+        boundCompliance.sendTicket(id, bobOnB, "");
+        _assertStatus(id, ITickets.TicketStatus.OnHold);
+        assertEq(token.onHoldOf(id), MOVED, "the first send burned the move onto hold");
+    }
+
     /// @notice A ticket waiting for approval reserves its maximum on the away wallet. A bring home asked meanwhile
     ///         is bounded by what is free, so it is refused for even one token; once approved, the ticket executes
     ///         the whole amount and no bring home ever burns those tokens.
@@ -241,6 +279,12 @@ contract HomeWalletAsksWithApprovalTest is SecondHalvesSuiteTest {
         vm.prank(approver);
         module.approveValidation(address(boundCompliance), id, amountMax);
         module.finalize(address(boundCompliance), id);
+    }
+
+    /// @dev A read of a final block whose clock is `awayClockTime`, with no receipt and no ticket copy stored.
+    function _readingAt(uint64 awayClockTime) private view returns (ITickets.AwayChainReading memory reading) {
+        reading.blockNumber = uint64(block.number);
+        reading.awayClockTime = awayClockTime;
     }
 
 }

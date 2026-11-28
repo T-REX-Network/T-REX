@@ -55,7 +55,9 @@ All notable changes to this project will be documented in this file.
     sender's identity contract, after the carried part of an earlier hold. For money on hold with no ticket that moved
     inside the closed chain, once its cancel's bring home burned some of it and the `MOVE_OUT` of that part back to
     the sender is past its valid until on that chain's clock, or never left, `closeByHand` mints only what burned to
-    the sender's identity contract and keeps the rest on hold, short. With no stored receipt in the read, a receipt
+    the sender's identity contract and keeps the rest on hold, short. `closeByHand` reads only an away chain: a
+    home wallet's ticket reads home, which has no receipt route, and reverts `ReceiptRouteNotClosed`; it ends through
+    `cancelTickets` at its valid until. With no stored receipt in the read, a receipt
     waiting at home on the closed route no longer holds `closeByHand` (no `ApplyWaitingReceiptFirst` there): the away
     chain's own clock decides. `askToMove` is refused while asks are
     paused on the sender's or the receiver's chain (`setAsksPaused(chainKey, ...)` covers both), checks that the chain

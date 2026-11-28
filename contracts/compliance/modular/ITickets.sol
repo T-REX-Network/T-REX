@@ -898,8 +898,9 @@ interface ITickets {
     /// Requirements:
     /// - The caller must hold the role bound to this selector by the AccessManager.
     /// - `ticketId` recorded, or a stored receipt above zero read for it; otherwise reverts with `UnknownTicket`.
-    /// - The away chain of the latest half, or of the stored receipt's sender for an id with no record, has its
-    ///   receipt route closed; otherwise reverts with `ReceiptRouteNotClosed`.
+    /// - The chain of the latest half, or of the stored receipt's sender for an id with no record, is an away chain
+    ///   whose receipt route is closed; otherwise reverts with `ReceiptRouteNotClosed`. Home has no receipt route: a
+    ///   home wallet's move, waiting for approval or opened and never sent, ends through `cancelTickets`.
     /// - The token not paused; otherwise reverts with `TokenPaused`.
     /// - A stored receipt for `ticketId`, which home applies, with that chain not blocked; otherwise reverts with
     ///   `ValidationBodyMismatch` (a receipt home would refuse as bad, or keep waiting, is never taken from a read) or
