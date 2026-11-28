@@ -197,16 +197,16 @@ contract ValidationSettlementTest is InteropSuiteTest {
 
     // ==== mismatch Tests: the leg is consumed, nothing moves, and the chain that executed it is paused ====
 
-    /// @notice A receipt outside the bounds of home's own copy breaks its terms: it is applied as it happened,
-    ///         because the away token's balances already moved, and the chain that executed it is blocked.
+    /// @notice A receipt outside the bounds of home's own copy breaks its terms: the chain that executed it is
+    ///         blocked, and it is applied as it happened, because the away token's balances already moved.
     function test_handleSettlement_AppliesAndBlocks_WhenTheAmountIsOutsideTheBounds() public {
         bytes32 id = _issue(aliceSat, bobSat, 90, 100);
         uint256 below = _liteSettles(polygonGateway, token, _settlement(id, aliceSat, bobSat, 80));
 
-        vm.expectEmit(true, true, false, true, address(boundCompliance));
-        emit EventsLib.ReceiptApplied(id, polygon, 80);
         vm.expectEmit(true, false, false, true, address(boundCompliance));
         emit EventsLib.AwayChainBlockSet(polygon, true);
+        vm.expectEmit(true, true, false, true, address(boundCompliance));
+        emit EventsLib.ReceiptApplied(id, polygon, 80);
         polygonGateway.relay(below);
 
         assertTrue(boundCompliance.isAwayChainBlocked(polygon), "the chain that broke the terms is blocked");

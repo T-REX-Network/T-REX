@@ -84,7 +84,9 @@ import { IModule } from "./modules/IModule.sol";
  *
  * When the first half's receipt lands, the money goes on hold at home. In the same transaction home asks the rules
  * again for the receiver and decides where it goes: to the receiver, minted at once when it is a home wallet, or
- * back to the sender when the rules refuse it; a return never asks the rules. A home wallet that moves out is the
+ * back to the sender when the rules refuse it; a return never asks the rules. While the sender's chain is blocked,
+ * by a receipt that broke its terms, nothing leaves: the half, a home receiver's mint too, stays owed until the block
+ * is lifted. A home wallet that moves out is the
  * same move with no first half: its tokens are burned at home and go on hold in the ask itself.
  *
  * A second half has its own valid until and its own pin. Its receipt, equal to it, ends the move `Done`, and only
@@ -139,9 +141,11 @@ library SecondHalfLib {
         // Step 2: forward to the receiver when it may take the money now, back to the sender otherwise.
         bool forward = _chooseWhereItGoes(ticket, receipt.to, token);
 
-        // Step 3: a home receiver is minted now; any other wallet gets its move out inside this delivery.
+        // Step 3: a home receiver is minted now; any other wallet gets its move out inside this delivery. While the
+        // sender's chain is blocked nothing leaves on its receipt: a home receiver's mint waits as an owed half too.
         (bool receiverAtHome,) = WalletKeyLib.isReferenceChain(receipt.to);
-        if (forward && receiverAtHome) {
+        bool senderChainBlocked = TicketLib.layout().blockedAwayChains[ticket.fromChainKey];
+        if (forward && receiverAtHome && !senderChainBlocked) {
             _finish(ticket, ticketId, receipt.to, token);
             return;
         }
@@ -267,6 +271,12 @@ library SecondHalfLib {
             return;
         }
         if (ticket.secondHalfOwed) {
+            // A home receiver's mint that waited for its sender's chain is made here: a home wallet needs no message.
+            (bool walletAtHome,) = WalletKeyLib.isReferenceChain(wallet);
+            if (walletAtHome) {
+                _finish(ticket, ticketId, wallet, token);
+                return;
+            }
             // A half whose send failed never left: it goes under its own number. A dead half is replaced.
             bool latestHalfLeft = ticket.secondHalfSends != 0;
             if (latestHalfLeft) takeANewHalf(ticket, ticketId);

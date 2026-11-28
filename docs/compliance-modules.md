@@ -203,7 +203,8 @@ frozen the tokens, and the first send would then never go out.
 A receipt for a ticket that was never sent (still waiting, approved and not sent, refused or
 unanswered) answers no copy home sent: it is put on hold with no destination and reversed, never applied as the
 ticket's move. Home's own copy is the only honest one of an approved ticket: a first-half receipt on any other ask
-block hash breaks its terms and blocks its away chain. Neither stops the token.
+block hash breaks its terms and blocks its away chain before the money moves, so the receiver's half, a home
+receiver's mint included, stays owed until the block is lifted. Neither stops the token.
 
 Because the request reserves while it waits, two waiting requests cannot jointly break a rule that reads the
 ledger: the second one sees the first one's pending amount, as it would see an issued validation's.

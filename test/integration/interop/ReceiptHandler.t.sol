@@ -163,19 +163,19 @@ contract ReceiptHandlerTest is InteropSuiteTest {
 
     /* ----- Broken terms ----- */
 
-    /// @notice A receipt on home's own ask block hash that moved more than the copy allowed is applied as it
-    ///         happened, because the away token's balances already moved, and then its away chain is blocked.
-    function test_receiveReceipt_appliesTheBadReceiptAsItHappened_thenBlocksTheAwayChain() public {
+    /// @notice A receipt on home's own ask block hash that moved more than the copy allowed blocks its away chain
+    ///         first, then is applied as it happened, because the away token's balances already moved.
+    function test_receiveReceipt_blocksTheAwayChain_thenAppliesTheBadReceiptAsItHappened() public {
         bytes32 ticketId = _ask(aliceOnPolygon, bobOnPolygon, 90, 100);
         uint256 movedAboveTheTicket = 120;
         uint256 index = _liteSettles(
             polygonBridge, token, _settlement(ticketId, aliceOnPolygon, bobOnPolygon, movedAboveTheTicket)
         );
 
-        vm.expectEmit(true, true, false, true, address(boundCompliance));
-        emit EventsLib.ReceiptApplied(ticketId, polygon, movedAboveTheTicket);
         vm.expectEmit(true, false, false, true, address(boundCompliance));
         emit EventsLib.AwayChainBlockSet(polygon, true);
+        vm.expectEmit(true, true, false, true, address(boundCompliance));
+        emit EventsLib.ReceiptApplied(ticketId, polygon, movedAboveTheTicket);
         polygonBridge.relay(index);
 
         assertEq(token.awayBalanceOf(bobOnPolygon), movedAboveTheTicket, "applied as it happened");
