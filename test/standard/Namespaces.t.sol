@@ -49,38 +49,40 @@ import { Utils } from "../unit/helpers/Utils.sol";
 ///  checked by the storage-layout tests named there.
 contract DomainsTest is Test {
 
+    /// @dev The token and the four registries below use OpenZeppelin's namespaces, so the swap to its
+    ///  upgradeable contracts reads live state in place.
     function test_tokenDomain() public pure {
         assertEq(
-            Utils.erc7201("erc3643.storage.ERC3643Token"),
-            0x1c6ea0581535d63a38daa138246885c0e308b5f6335af4548c056841c5c18f00
+            Utils.erc7201("openzeppelin.storage.ERC3643"),
+            0x7e536efc6dd2d0823d680b1aa49ca7a3b2331bcd18b4356feafc451a8239fe00
         );
     }
 
     function test_identityRegistryDomain() public pure {
         assertEq(
-            Utils.erc7201("erc3643.storage.IdentityRegistry"),
-            0x7677ac510b853691f250873636359d7d7673c26ecc94050f9c8f5810c4b61e00
+            Utils.erc7201("openzeppelin.storage.ERC3643IdentityRegistry"),
+            0xe4f0f1b199db74b020e09a694a262055c0f56863acc04566eeae8a562c00fe00
         );
     }
 
     function test_identityRegistryStorageDomain() public pure {
         assertEq(
-            Utils.erc7201("erc3643.storage.IdentityRegistryStorage"),
-            0x8e8aa323647c3f2580137bf922482bdf62534082dec9617ddb5e7739bad03900
+            Utils.erc7201("openzeppelin.storage.ERC3643IdentityRegistryStorage"),
+            0xb0e2138ac37656a111a1c2b7ffab00f2e94062481b3435dccb8899e794d20400
         );
     }
 
     function test_trustedIssuersRegistryDomain() public pure {
         assertEq(
-            Utils.erc7201("erc3643.storage.TrustedIssuersRegistry"),
-            0x58a7ad278b8ace1eb0e9c3892258e09577cfdd8d75b47f8418fdf561b2770b00
+            Utils.erc7201("openzeppelin.storage.ERC3643TrustedIssuersRegistry"),
+            0xab0bc1dc958279c35baccc01b8bf9aff4ecab8d7b819575d5ea72539e92ecc00
         );
     }
 
     function test_claimTopicsRegistryDomain() public pure {
         assertEq(
-            Utils.erc7201("erc3643.storage.ClaimTopicsRegistry"),
-            0xf733c3a0e1c477ac68147f80e659cc05e7e57f7c461b47d14f8d9811f4c72700
+            Utils.erc7201("openzeppelin.storage.ERC3643ClaimTopicsRegistry"),
+            0x157be163ccf5f30df6fb16a1ca654ed162a466bf78801b574ee9c391108f8600
         );
     }
 
@@ -123,7 +125,7 @@ contract DomainsTest is Test {
     }
 
     /// @dev The namespaces the cross-chain layer adds on top of the suite. Both follow the same
-    ///  lowercase `erc3643.storage.` rule as everything above.
+    ///  lowercase `erc3643.storage.` rule as every T-REX namespace above.
     function test_transferValidationNamespace() public pure {
         assertEq(
             Utils.erc7201("erc3643.storage.TransferValidation"),
