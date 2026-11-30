@@ -24,9 +24,9 @@ Second, identity bindings are sticky, see below.
 3. Run `forge test --match-path "test/standard/*"` against the new base. This suite exercises the
    standard surface only, so it is the regression net that turns the swap into a diff.
 4. Run the full suite. Failures here are T-REX behavior that the new base changed.
-5. Re-check OpenZeppelin's released struct against the table below. `ERC3643Token` already uses
-   OpenZeppelin's namespace and field order, so the token needs no storage migration as long as the
-   released struct still matches.
+5. Re-check OpenZeppelin's released structs against the table below. `ERC3643Token` and the four
+   registries already use OpenZeppelin's namespaces and field order, so they need no storage migration as
+   long as the released structs still match.
 
 ## Namespace status
 
@@ -37,11 +37,11 @@ live state, removes the problem entirely.
 | Contract | Namespace today | OpenZeppelin's | Status |
 |---|---|---|---|
 | `ERC3643Token` | `openzeppelin.storage.ERC3643` | `openzeppelin.storage.ERC3643`, slot `0x7e536efc6dd2d0823d680b1aa49ca7a3b2331bcd18b4356feafc451a8239fe00` | Adopted (#237). Same fields in the same order: `frozen`, `frozenTokens`, `identityRegistry`, `compliance`, `onchainId`. No migration at swap. |
-| `ERC3643IdentityRegistry` | `erc3643.storage.IdentityRegistry` | none published | Provisional. |
-| `ERC3643IdentityRegistryStorage` | `erc3643.storage.IdentityRegistryStorage` | none published | Provisional. |
-| `ERC3643TrustedIssuersRegistry` | `erc3643.storage.TrustedIssuersRegistry` | none published | Provisional. |
-| `ERC3643ClaimTopicsRegistry` | `erc3643.storage.ClaimTopicsRegistry` | none published | Provisional. |
-| `ERC3643Compliance` | `erc3643.storage.Compliance` | none published | Provisional. |
+| `ERC3643IdentityRegistry` | `openzeppelin.storage.ERC3643IdentityRegistry` | `openzeppelin.storage.ERC3643IdentityRegistry`, slot `0xe4f0f1b199db74b020e09a694a262055c0f56863acc04566eeae8a562c00fe00` | Adopted (#237). Same fields in the same order as openzeppelin-community-contracts#305: `identityStorage`, `issuersRegistry`, `topicsRegistry`. No migration at swap. |
+| `ERC3643IdentityRegistryStorage` | `openzeppelin.storage.ERC3643IdentityRegistryStorage` | `openzeppelin.storage.ERC3643IdentityRegistryStorage`, slot `0xb0e2138ac37656a111a1c2b7ffab00f2e94062481b3435dccb8899e794d20400` | Adopted (#237). Same fields in the same order as #305: `identities` (identity, country), `identityRegistries`. No migration at swap. |
+| `ERC3643TrustedIssuersRegistry` | `openzeppelin.storage.ERC3643TrustedIssuersRegistry` | `openzeppelin.storage.ERC3643TrustedIssuersRegistry`, slot `0xab0bc1dc958279c35baccc01b8bf9aff4ecab8d7b819575d5ea72539e92ecc00` | Adopted (#237). Same fields in the same order as #305: `trustedIssuers`, `trustedIssuerClaimTopics`, `claimTopicsToTrustedIssuers`. No migration at swap. |
+| `ERC3643ClaimTopicsRegistry` | `openzeppelin.storage.ERC3643ClaimTopicsRegistry` | `openzeppelin.storage.ERC3643ClaimTopicsRegistry`, slot `0x157be163ccf5f30df6fb16a1ca654ed162a466bf78801b574ee9c391108f8600` | Adopted (#237). Same single field as #305: `claimTopics`. No migration at swap. |
+| `ERC3643Compliance` | `erc3643.storage.Compliance` | none published | T-REX's own. No OpenZeppelin counterpart, so it keeps its namespace. |
 
 Extension namespaces are T-REX's own, so the OpenZeppelin swap will not move them. The split itself did
 move all of them, which is the migration below.
@@ -63,7 +63,7 @@ reasoning executable for the new layout.
 | Contract | Before | After |
 |---|---|---|
 | Token | `token.storage.main` | `openzeppelin.storage.ERC3643` for standard state (first `erc3643.storage.ERC3643Token`, renamed by #237), `erc3643.storage.TREXToken` for `decimals`; name and symbol move to the ERC-20 base |
-| IdentityRegistryStorage | `ERC3643.storage.IdentityRegistryStorage` | `erc3643.storage.IdentityRegistryStorage` |
+| IdentityRegistryStorage | `ERC3643.storage.IdentityRegistryStorage` | `openzeppelin.storage.ERC3643IdentityRegistryStorage` (first `erc3643.storage.IdentityRegistryStorage`, renamed by #237) |
 | TREXRegistry | `erc3643.storage.TREXRegistry` | `erc3643.storage.TREXEligibility` |
 | ModularCompliance | `ERC3643.storage.ModularCompliance` | `erc3643.storage.TREXCompliance` |
 
@@ -160,11 +160,13 @@ implementation, reopened in July 2026, and merged on 2026-11-23 (`b6f58277c`). T
 `contracts/token/ERC3643/ERC3643.sol` on master. It is not in a release yet (v5.7.0 does not ship it),
 and it requires `pragma solidity ^0.8.31` while this repo pins 0.8.30, so the swap also needs a
 compiler bump, which moves every CREATE2 implementation address and calls for a new salt. Re-check the
-struct when it ships. It ships the token base and the interfaces only. There is no upstream
-implementation for the identity registry, the identity registry storage, the trusted issuers registry,
-the claim topics registry, or the compliance; those are
-expected in `openzeppelin-community-contracts`, if anywhere. Until then the five non-token bases have
-nothing to swap to, and their namespace strings stay provisional.
+struct when it ships. It ships the token base and the interfaces only.
+
+The four registries are proposed in openzeppelin-community-contracts#305 (open). OpenZeppelin's
+upgradeable build names each namespace `openzeppelin.storage.<ContractName>`, and our structs match #305
+field for field, so the four registry bases here already use those namespaces. Re-check the structs
+when #305 merges. The compliance has no upstream counterpart, so `ERC3643Compliance` has nothing to swap
+to and keeps `erc3643.storage.Compliance`.
 
 As of commit `55f35f91d` that PR is aligned with this layer 2: the contract is abstract, authorization
 goes through an abstract `_checkAdmin()` hook, and the behaviors listed under divergences above match.
