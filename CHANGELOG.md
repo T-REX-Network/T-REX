@@ -1,7 +1,29 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
-## [Unreleased] - v5
+## [5.0.1]
+
+### Changed
+
+- **OpenZeppelin's ERC-3643 storage namespaces** (#237): five standard bases now store their state under the
+  ERC-7201 namespaces of OpenZeppelin's upgradeable contracts, so swapping in the upstream bases later reads live
+  state in place instead of needing a storage migration. Each struct already matched upstream field for field, so
+  only the namespace strings and their slot constants change:
+  - `ERC3643Token`: `erc3643.storage.ERC3643Token` → `openzeppelin.storage.ERC3643`
+  - `ERC3643IdentityRegistry`: `erc3643.storage.IdentityRegistry` → `openzeppelin.storage.ERC3643IdentityRegistry`
+  - `ERC3643IdentityRegistryStorage`: `erc3643.storage.IdentityRegistryStorage` →
+    `openzeppelin.storage.ERC3643IdentityRegistryStorage`
+  - `ERC3643TrustedIssuersRegistry`: `erc3643.storage.TrustedIssuersRegistry` →
+    `openzeppelin.storage.ERC3643TrustedIssuersRegistry`
+  - `ERC3643ClaimTopicsRegistry`: `erc3643.storage.ClaimTopicsRegistry` →
+    `openzeppelin.storage.ERC3643ClaimTopicsRegistry`
+
+  `ERC3643Compliance` has no upstream counterpart and keeps `erc3643.storage.Compliance`. The new slot constants
+  change the implementation bytecode, so deterministic implementation addresses move. A proxy deployed from 5.0.0
+  must be redeployed, not upgraded in place.
+- `Token.version()` returns `5.0.1`.
+
+## [5.0.0]
 
 ### Added
 
