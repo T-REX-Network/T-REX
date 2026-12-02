@@ -22,9 +22,11 @@ All notable changes to this project will be documented in this file.
   - `TrustedGatewayRegistry.initialize(accessManager)`
 
   Every address handed on (to the factory, to `AccessManagerSetupLib`, to the IdentityFactory's ASSET policy) is
-  the proxy's. `upgradeToAndCall` is mapped to no role, so it resolves to the AccessManager's `ADMIN_ROLE`; map it
-  to a narrower role on each proxy if the upgrade path should differ. The inputs each initializer checks are the
-  ones its constructor checked.
+  the proxy's. `upgradeToAndCall` must be mapped on each proxy to the role that governs code changes
+  (VERSION_MANAGER); `setupTREXFactoryRoles`, `setupTREXImplementationAuthorityRoles` and
+  `setupTrustedGatewayRegistryRoles` now do it. Left unmapped it resolves to `ADMIN_ROLE` with the admin's
+  execution delay only, skipping the target admin delay. The inputs each initializer checks are the ones its
+  constructor checked.
 
 ## [5.0.1]
 

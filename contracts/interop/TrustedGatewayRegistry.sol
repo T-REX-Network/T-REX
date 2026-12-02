@@ -89,6 +89,11 @@ contract TrustedGatewayRegistry is ITrustedGatewayRegistry, AccessManagedOwnable
         _disableInitializers();
     }
 
+    /// @notice Sets up the registry proxy. Called once, by the proxy's constructor; it replaces the constructor the
+    ///         registry had before it was upgradeable.
+    /// @param accessManager The AccessManager behind every `restricted` function, upgrades included.
+    /// @dev Reverts with `AccessManagerNotAContract` when the manager has no code, and `InvalidInitialization` on a
+    ///      second call or on the implementation.
     function initialize(address accessManager) external initializer {
         // The same line `setAuthority` holds later: an address with no code answers no to every `restricted` call.
         require(accessManager.code.length != 0, ErrorsLib.AccessManagerNotAContract(accessManager));
@@ -109,8 +114,12 @@ contract TrustedGatewayRegistry is ITrustedGatewayRegistry, AccessManagedOwnable
         return _getTrustedGatewayRegistryStorage().trusted[gateway];
     }
 
+    /// @dev Gated through the AccessManager, which `AccessManagerSetupLib` maps to VERSION_MANAGER. The UUPS check
+    ///      only asks that the new implementation is UUPS, so this proxy would accept another singleton's
+    ///      implementation: upgrade tooling must check the implementation type before scheduling.
     function _authorizeUpgrade(address) internal override restricted { }
 
+    /// @dev The registry's state, in its ERC-7201 namespace so an upgrade never collides with inherited slots.
     function _getTrustedGatewayRegistryStorage() private pure returns (TrustedGatewayRegistryStorage storage $) {
         assembly ("memory-safe") {
             $.slot := TRUSTED_GATEWAY_REGISTRY_STORAGE_LOCATION

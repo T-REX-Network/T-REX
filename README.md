@@ -53,6 +53,19 @@ beacons while its proxy initializes, so they name the proxy as owner. An upgrade
 suite address and keeps every beacon. Every address handed on (the authority and the gateway registry given to
 the factory, the factory given roles on the AccessManager) is the proxy's, never the implementation's.
 
+An upgrade changes what holders and issuers trust:
+
+- **Implementation authority**: the code of every token, registry, compliance and suite access manager on the shared
+  beacons, without the forward-only version rule `upgrade` enforces, and ownership of those beacons.
+- **Gateway registry**: which gateways every token trusts, isolated suites included.
+- **Factory**: what gets deployed at every suite address not used yet, and the use of the ASSET identity role the
+  factory holds on the IdentityFactory.
+
+`AccessManagerSetupLib` maps `upgradeToAndCall` on each of the three to VERSION_MANAGER, so an upgrade waits for that
+role's execution delay, like publishing a version. Left unmapped it would resolve to `ADMIN_ROLE` and skip it.
+Isolated suites own their beacons through their own AccessManager, so an upgrade of the implementation authority
+does not reach their code.
+
 Tokens, registries, compliance and access managers are already behind the implementation authority's beacons.
 
 ## Getting Started

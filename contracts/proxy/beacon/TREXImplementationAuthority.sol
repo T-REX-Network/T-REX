@@ -94,6 +94,14 @@ contract TREXImplementationAuthority is ITREXImplementationAuthority, AccessMana
         _disableInitializers();
     }
 
+    /// @notice Sets up the authority proxy, publishes `v0` and creates the five beacons on it. Called once, by the
+    ///         proxy's constructor; it replaces the constructor the authority had before it was upgradeable.
+    /// @param accessManager The AccessManager behind every `restricted` function, upgrades included.
+    /// @param v0 The first version, made active.
+    /// @param impls The implementations of `v0`, one per beacon.
+    /// @dev Creating the beacons here makes the proxy their owner. Reverts with `AccessManagerNotAContract` when
+    ///      the manager has no code, `EmptyImplementations` on any zero implementation, and
+    ///      `InvalidInitialization` on a second call or on the implementation.
     function initialize(address accessManager, Version v0, SuiteImplementations memory impls) external initializer {
         // The same line `setAuthority` holds later: an address with no code answers no to every `restricted` call.
         require(accessManager.code.length != 0, ErrorsLib.AccessManagerNotAContract(accessManager));
@@ -201,8 +209,12 @@ contract TREXImplementationAuthority is ITREXImplementationAuthority, AccessMana
         });
     }
 
+    /// @dev Gated through the AccessManager, which `AccessManagerSetupLib` maps to VERSION_MANAGER. The UUPS check
+    ///      only asks that the new implementation is UUPS, so this proxy would accept another singleton's
+    ///      implementation: upgrade tooling must check the implementation type before scheduling.
     function _authorizeUpgrade(address) internal override restricted { }
 
+    /// @dev The authority's state, in its ERC-7201 namespace so an upgrade never collides with inherited slots.
     function _getTREXImplementationAuthorityStorage()
         private
         pure

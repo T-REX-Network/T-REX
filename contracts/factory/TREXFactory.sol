@@ -130,6 +130,15 @@ contract TREXFactory is ITREXFactory, AccessManagedOwnableUpgradeable, UUPSUpgra
         _disableInitializers();
     }
 
+    /// @notice Sets up the factory proxy. Called once, by the proxy's constructor; it replaces the constructor
+    ///         the factory had before it was upgradeable.
+    /// @param implementationAuthority The implementation authority whose beacons new suites run on.
+    /// @param idFactory The ONCHAINID IdentityFactory that creates token identities.
+    /// @param trustedGatewayRegistry The gateway registry wired into every token this factory deploys.
+    /// @param accessManager The AccessManager behind every `restricted` function, upgrades included.
+    /// @dev Reverts with `AccessManagerNotAContract` when the manager has no code, `ZeroAddress` on any zero
+    ///      address, `InvalidImplementationAuthority` when the authority misses a beacon, and
+    ///      `InvalidInitialization` on a second call or on the implementation.
     function initialize(
         address implementationAuthority,
         address idFactory,
@@ -299,7 +308,7 @@ contract TREXFactory is ITREXFactory, AccessManagedOwnableUpgradeable, UUPSUpgra
         return _getTREXFactoryStorage().tokenDeployed[salt];
     }
 
-    /// mapping containing info about the token contracts corresponding to salt already used for CREATE3 deployments
+    /// @notice The token deployed for `salt`, or the zero address if the salt is unused. Same answer as {getToken}.
     function tokenDeployed(string calldata salt) external view returns (address) {
         return _getTREXFactoryStorage().tokenDeployed[salt];
     }
@@ -589,8 +598,12 @@ contract TREXFactory is ITREXFactory, AccessManagedOwnableUpgradeable, UUPSUpgra
         );
     }
 
+    /// @dev Gated through the AccessManager, which `AccessManagerSetupLib` maps to VERSION_MANAGER. The UUPS check
+    ///      only asks that the new implementation is UUPS, so this proxy would accept another singleton's
+    ///      implementation: upgrade tooling must check the implementation type before scheduling.
     function _authorizeUpgrade(address) internal override restricted { }
 
+    /// @dev The factory's state, in its ERC-7201 namespace so an upgrade never collides with inherited slots.
     function _getTREXFactoryStorage() private pure returns (TREXFactoryStorage storage $) {
         assembly ("memory-safe") {
             $.slot := TREX_FACTORY_STORAGE_LOCATION

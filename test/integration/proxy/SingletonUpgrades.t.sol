@@ -40,6 +40,7 @@
 pragma solidity 0.8.30;
 
 import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
+import { IAccessManager } from "@openzeppelin/contracts/access/manager/IAccessManager.sol";
 import { ERC1967Utils } from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 import { UpgradeableBeacon } from "@openzeppelin/contracts/proxy/beacon/UpgradeableBeacon.sol";
 import { Initializable } from "@openzeppelin/contracts/proxy/utils/Initializable.sol";
@@ -47,6 +48,7 @@ import { UUPSUpgradeable } from "@openzeppelin/contracts/proxy/utils/UUPSUpgrade
 
 import { TREXFactory } from "contracts/factory/TREXFactory.sol";
 import { TrustedGatewayRegistry } from "contracts/interop/TrustedGatewayRegistry.sol";
+import { RolesLib } from "contracts/libraries/RolesLib.sol";
 import { Version, VersionLib } from "contracts/libraries/VersionLib.sol";
 import {
     ITREXImplementationAuthority,
@@ -122,6 +124,99 @@ contract SingletonUpgradesTest is TREXSuiteTest {
 
     // ============ authorization ============
 
+    /// @notice The upgrade is a code change, so the setup maps it to the role that publishes versions. Unmapped,
+    ///         it would resolve to `ADMIN_ROLE` and wait only for the admin's execution delay.
+    function test_setupRoles_MapsTheFactoryUpgradeToTheVersionManager() public view {
+        uint64 upgradeRole =
+            accessManager.getTargetFunctionRole(address(trexFactory), UUPSUpgradeable.upgradeToAndCall.selector);
+        assertEq(upgradeRole, _versionManager());
+    }
+
+    function test_setupRoles_MapsTheImplementationAuthorityUpgradeToTheVersionManager() public view {
+        uint64 upgradeRole = accessManager.getTargetFunctionRole(
+            address(trexImplementationAuthority), UUPSUpgradeable.upgradeToAndCall.selector
+        );
+        assertEq(upgradeRole, _versionManager());
+    }
+
+    function test_setupRoles_MapsTheGatewayRegistryUpgradeToTheVersionManager() public view {
+        uint64 upgradeRole = accessManager.getTargetFunctionRole(
+            address(trustedGatewayRegistry), UUPSUpgradeable.upgradeToAndCall.selector
+        );
+        assertEq(upgradeRole, _versionManager());
+    }
+
+    /// @notice In production the version manager sits behind an execution delay: the upgrade is scheduled on the
+    ///         AccessManager and runs only once the delay has passed.
+    function test_upgradeToAndCall_RunsOnlyAfterTheVersionManagerDelayWhenScheduled() public {
+        address delayedVersionManager = makeAddr("delayedVersionManager");
+        uint32 twoDays = 2 days;
+        accessManager.grantRole(_versionManager(), delayedVersionManager, twoDays);
+        address authorityProxy = address(trexImplementationAuthority);
+        address newImplementation = address(new TREXImplementationAuthority());
+        bytes memory upgradeCall = abi.encodeCall(UUPSUpgradeable.upgradeToAndCall, (newImplementation, ""));
+        bytes32 operationId = accessManager.hashOperation(delayedVersionManager, authorityProxy, upgradeCall);
+
+        vm.prank(delayedVersionManager);
+        accessManager.schedule(authorityProxy, upgradeCall, 0);
+
+        vm.prank(delayedVersionManager);
+        vm.expectRevert(abi.encodeWithSelector(IAccessManager.AccessManagerNotReady.selector, operationId));
+        accessManager.execute(authorityProxy, upgradeCall);
+
+        vm.warp(block.timestamp + twoDays);
+        vm.prank(delayedVersionManager);
+        accessManager.execute(authorityProxy, upgradeCall);
+
+        assertEq(_implementationOf(authorityProxy), newImplementation, "implementation swapped after the delay");
+    }
+
+    /// @notice A beacon implementation has no `proxiableUUID`, so it cannot be installed under a UUPS proxy.
+    function test_upgradeToAndCall_RevertWhen_TheNewImplementationIsNotUUPS() public {
+        address beaconImplementation = address(tokenImplementation);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(ERC1967Utils.ERC1967InvalidImplementation.selector, beaconImplementation)
+        );
+        trexFactory.upgradeToAndCall(beaconImplementation, "");
+    }
+
+    /// @notice An implementation has no authority, so its restricted functions answer no to everyone.
+    function test_restrictedFunctions_RevertWhen_CalledOnTheImplementations() public {
+        TREXFactory factoryImplementation = new TREXFactory();
+        TREXImplementationAuthority authorityImplementation = new TREXImplementationAuthority();
+        TrustedGatewayRegistry registryImplementation = new TrustedGatewayRegistry();
+        bytes memory unauthorized =
+            abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, address(this));
+
+        vm.expectRevert(unauthorized);
+        factoryImplementation.setIdFactory(address(idFactory));
+
+        vm.expectRevert(unauthorized);
+        authorityImplementation.upgrade(VersionLib.pack(9, 0, 0));
+
+        vm.expectRevert(unauthorized);
+        registryImplementation.setTrustedGateway(alice, true);
+    }
+
+    /// @notice Only the current authority may move a contract to another one, and an implementation has none.
+    function test_setAuthority_RevertWhen_CalledOnTheImplementations() public {
+        TREXFactory factoryImplementation = new TREXFactory();
+        TREXImplementationAuthority authorityImplementation = new TREXImplementationAuthority();
+        TrustedGatewayRegistry registryImplementation = new TrustedGatewayRegistry();
+        bytes memory unauthorized =
+            abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, address(this));
+
+        vm.expectRevert(unauthorized);
+        factoryImplementation.setAuthority(address(accessManager));
+
+        vm.expectRevert(unauthorized);
+        authorityImplementation.setAuthority(address(accessManager));
+
+        vm.expectRevert(unauthorized);
+        registryImplementation.setAuthority(address(accessManager));
+    }
+
     function test_upgradeToAndCall_RevertWhen_TheCallerHasNoRoleOnTheFactory() public {
         address newImplementation = address(new TREXFactory());
 
@@ -146,8 +241,8 @@ contract SingletonUpgradesTest is TREXSuiteTest {
         trustedGatewayRegistry.upgradeToAndCall(newImplementation, "");
     }
 
-    /// @notice None of the three reads its caller from a calldata tail, so appending the admin's address must
-    ///         not pass the upgrade check for the admin.
+    /// @notice None of the three reads its caller from a calldata tail, so appending the address of a version
+    ///         manager must not pass the upgrade check for it.
     function test_upgradeToAndCall_RevertWhen_TheCallerAppendsTheAdminAddressToCalldata() public {
         address newImplementation = address(new TREXFactory());
         bytes memory upgradeCall = abi.encodeCall(UUPSUpgradeable.upgradeToAndCall, (newImplementation, ""));
@@ -251,6 +346,10 @@ contract SingletonUpgradesTest is TREXSuiteTest {
     }
 
     // ============ helpers ============
+
+    function _versionManager() internal pure returns (uint64) {
+        return RolesLib.platform(RolesLib.PlatformRole.VERSION_MANAGER);
+    }
 
     function _implementationOf(address proxy) internal view returns (address) {
         return address(uint160(uint256(vm.load(proxy, ERC1967Utils.IMPLEMENTATION_SLOT))));
