@@ -59,39 +59,62 @@
 
 pragma solidity 0.8.30;
 
+import { UUPSUpgradeable } from "@openzeppelin/contracts/proxy/utils/UUPSUpgradeable.sol";
+
 import { ErrorsLib } from "../libraries/ErrorsLib.sol";
 import { EventsLib } from "../libraries/EventsLib.sol";
-import { AccessManagedOwnable } from "../utils/AccessManagedOwnable.sol";
+import { AccessManagedOwnableUpgradeable } from "../utils/AccessManagedOwnableUpgradeable.sol";
 import { ITrustedGatewayRegistry } from "./ITrustedGatewayRegistry.sol";
 
 /**
  * @title TrustedGatewayRegistry
  * @dev The network's set of vetted ERC-7786 gateways.
  *
- * A network singleton, deployed once per deployment and shared by every token. It is deliberately not
- * upgradeable and holds nothing but the set.
+ * A network singleton, deployed once per deployment and shared by every token. It holds nothing but the set.
+ * Deployed behind an ERC-1967 proxy and upgraded through UUPS, gated by the AccessManager. Tokens hold the
+ * proxy address, so an upgrade reaches every token at once.
  */
-contract TrustedGatewayRegistry is ITrustedGatewayRegistry, AccessManagedOwnable {
+contract TrustedGatewayRegistry is ITrustedGatewayRegistry, AccessManagedOwnableUpgradeable, UUPSUpgradeable {
 
-    mapping(address gateway => bool) private _trusted;
+    /// @custom:storage-location erc7201:erc3643.storage.TrustedGatewayRegistry
+    struct TrustedGatewayRegistryStorage {
+        mapping(address gateway => bool) trusted;
+    }
 
-    constructor(address accessManager) AccessManagedOwnable(accessManager) {
+    // keccak256(abi.encode(uint256(keccak256("erc3643.storage.TrustedGatewayRegistry")) - 1)) & ~bytes32(uint256(0xff))
+    bytes32 private constant TRUSTED_GATEWAY_REGISTRY_STORAGE_LOCATION =
+        0x1e4cfbd968323fe088331052bb4d8bdef23ae6fc286a3b1f4b5f9a0e0e5e8000;
+
+    constructor() {
+        _disableInitializers();
+    }
+
+    function initialize(address accessManager) external initializer {
         // The same line `setAuthority` holds later: an address with no code answers no to every `restricted` call.
         require(accessManager.code.length != 0, ErrorsLib.AccessManagerNotAContract(accessManager));
+        __AccessManaged_init(accessManager);
     }
 
     /// @inheritdoc ITrustedGatewayRegistry
     function setTrustedGateway(address gateway, bool trusted) external restricted {
         require(gateway != address(0), ErrorsLib.ZeroAddress());
 
-        _trusted[gateway] = trusted;
+        _getTrustedGatewayRegistryStorage().trusted[gateway] = trusted;
 
         emit EventsLib.TrustedGatewaySet(gateway, trusted);
     }
 
     /// @inheritdoc ITrustedGatewayRegistry
     function isTrusted(address gateway) external view returns (bool) {
-        return _trusted[gateway];
+        return _getTrustedGatewayRegistryStorage().trusted[gateway];
+    }
+
+    function _authorizeUpgrade(address) internal override restricted { }
+
+    function _getTrustedGatewayRegistryStorage() private pure returns (TrustedGatewayRegistryStorage storage $) {
+        assembly ("memory-safe") {
+            $.slot := TRUSTED_GATEWAY_REGISTRY_STORAGE_LOCATION
+        }
     }
 
 }

@@ -49,6 +49,7 @@ import { TokenLedgerHarness } from "test/integration/helpers/TokenLedgerHarness.
 import { BeaconProxyDeployer } from "test/unit/helpers/BeaconProxyDeployer.sol";
 
 import { TokenBaseUnitTest } from "./TokenBaseUnitTest.t.sol";
+import { SingletonProxyDeployer } from "test/unit/helpers/SingletonProxyDeployer.sol";
 
 /// @notice Same mocks as {TokenBaseUnitTest}, with the harness as implementation so the ledger transitions are
 ///         reachable. Two native holders and three satellite wallets on two chains.
@@ -71,7 +72,7 @@ abstract contract TokenLedgerBaseUnitTest is TokenBaseUnitTest {
     function setUp() public virtual override {
         _deployAccessManager();
 
-        trustedGatewayRegistry = new TrustedGatewayRegistry(address(accessManager));
+        trustedGatewayRegistry = SingletonProxyDeployer.deployTrustedGatewayRegistry(address(accessManager));
 
         token = Token(
             BeaconProxyDeployer.newProxy(

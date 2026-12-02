@@ -71,6 +71,7 @@ import {
 import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import { BeaconProxy } from "@openzeppelin/contracts/proxy/beacon/BeaconProxy.sol";
 import { UpgradeableBeacon } from "@openzeppelin/contracts/proxy/beacon/UpgradeableBeacon.sol";
+import { UUPSUpgradeable } from "@openzeppelin/contracts/proxy/utils/UUPSUpgradeable.sol";
 import { Create3 } from "@openzeppelin/contracts/utils/Create3.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 
@@ -82,7 +83,7 @@ import { ITREXImplementationAuthority } from "../proxy/beacon/ITREXImplementatio
 import { IdentityRegistryStorage } from "../registry/implementation/IdentityRegistryStorage.sol";
 import { TREXRegistry } from "../registry/implementation/TREXRegistry.sol";
 import { IToken } from "../token/IToken.sol";
-import { AccessManagedOwnable } from "../utils/AccessManagedOwnable.sol";
+import { AccessManagedOwnableUpgradeable } from "../utils/AccessManagedOwnableUpgradeable.sol";
 import { TREXAccessManager } from "../utils/TREXAccessManager.sol";
 import { ITREXFactory } from "./ITREXFactory.sol";
 
@@ -97,19 +98,26 @@ import { ITREXFactory } from "./ITREXFactory.sol";
 ///      chain. Self-deploy (`createIdentity`) binds the caller only and may stay open. The same loss happens to a
 ///      deployer who pre-binds the predicted token with the predicted suite AccessManager as the only MANAGEMENT
 ///      key: that address has no code before the deploy, so nothing can hold the key and nothing can add one.
-contract TREXFactory is ITREXFactory, AccessManagedOwnable {
+/// @dev Deployed behind an ERC-1967 proxy and upgraded through UUPS, gated by the AccessManager. Suite addresses
+///  derive from `address(this)` at call time, which is the proxy, so an upgrade never moves them.
+contract TREXFactory is ITREXFactory, AccessManagedOwnableUpgradeable, UUPSUpgradeable {
 
-    /// the address of the implementation authority contract used in the tokens deployed by the factory
-    address private _implementationAuthority;
+    /// @custom:storage-location erc7201:erc3643.storage.TREXFactory
+    struct TREXFactoryStorage {
+        /// the address of the implementation authority contract used in the tokens deployed by the factory
+        address implementationAuthority;
+        /// the address of the Identity Factory used to deploy token OIDs
+        address idFactory;
+        /// the network's trusted gateway registry, wired into every token this factory deploys
+        address trustedGatewayRegistry;
+        /// mapping containing info about the token contracts corresponding to salt already used for CREATE3
+        /// deployments
+        mapping(string => address) tokenDeployed;
+    }
 
-    /// the address of the Identity Factory used to deploy token OIDs
-    address private _idFactory;
-
-    /// the network's trusted gateway registry, wired into every token this factory deploys
-    address private _trustedGatewayRegistry;
-
-    /// mapping containing info about the token contracts corresponding to salt already used for CREATE3 deployments
-    mapping(string => address) public tokenDeployed;
+    // keccak256(abi.encode(uint256(keccak256("erc3643.storage.TREXFactory")) - 1)) & ~bytes32(uint256(0xff))
+    bytes32 private constant TREX_FACTORY_STORAGE_LOCATION =
+        0x7e5cfccd8f60d0d605773e8e86d4a5eb1bcd4b5c74a6381cb8b59ad15a7b6600;
 
     /// The contract type each suite contract is predicted and deployed under, so both paths use one spelling.
     string private constant ACCESS_MANAGER = "AccessManager";
@@ -118,14 +126,19 @@ contract TREXFactory is ITREXFactory, AccessManagedOwnable {
     string private constant IRS = "IRS";
     string private constant MC = "MC";
 
-    constructor(
+    constructor() {
+        _disableInitializers();
+    }
+
+    function initialize(
         address implementationAuthority,
         address idFactory,
         address trustedGatewayRegistry,
         address accessManager
-    ) AccessManagedOwnable(accessManager) {
+    ) external initializer {
         // The same line `setAuthority` holds later: an address with no code answers no to every `restricted` call.
         require(accessManager.code.length != 0, ErrorsLib.AccessManagerNotAContract(accessManager));
+        __AccessManaged_init(accessManager);
 
         _setImplementationAuthority(implementationAuthority);
         _setIdFactory(idFactory);
@@ -147,7 +160,10 @@ contract TREXFactory is ITREXFactory, AccessManagedOwnable {
         _validateDeploymentInputs(salt, tokenDetails, claimDetails);
 
         _deploySuiteContracts(
-            salt, tokenDetails, claimDetails, ITREXImplementationAuthority(_implementationAuthority).beacons()
+            salt,
+            tokenDetails,
+            claimDetails,
+            ITREXImplementationAuthority(_getTREXFactoryStorage().implementationAuthority).beacons()
         );
     }
 
@@ -170,7 +186,8 @@ contract TREXFactory is ITREXFactory, AccessManagedOwnable {
         // A BeaconProxy exposes no beacon getter, so it cannot be checked: isolated suites deploy their own.
         require(tokenDetails.irs == address(0), ErrorsLib.IsolatedSuiteCannotReuseIRS());
 
-        ITREXImplementationAuthority authority = ITREXImplementationAuthority(_implementationAuthority);
+        ITREXImplementationAuthority authority =
+            ITREXImplementationAuthority(_getTREXFactoryStorage().implementationAuthority);
         ITREXImplementationAuthority.SuiteImplementations memory impls =
             authority.implementationsFor(authority.currentVersion());
 
@@ -204,7 +221,7 @@ contract TREXFactory is ITREXFactory, AccessManagedOwnable {
         TokenDetails calldata tokenDetails,
         ClaimDetails calldata claimDetails
     ) private view {
-        require(tokenDeployed[salt] == address(0), ErrorsLib.TokenAlreadyDeployed());
+        require(_getTREXFactoryStorage().tokenDeployed[salt] == address(0), ErrorsLib.TokenAlreadyDeployed());
         if (tokenDetails.accessManager == address(0)) {
             address admin = tokenDetails.accessManagerAdmin;
             require(admin != address(0), ErrorsLib.ZeroAddress());
@@ -242,16 +259,17 @@ contract TREXFactory is ITREXFactory, AccessManagedOwnable {
             require(authority == manager, ErrorsLib.StorageAuthorityMismatch(irs, manager, authority));
         }
         address registry = _deployTREXRegistry(salt, beacons.trexRegistryBeacon, manager, irs, claimDetails);
-        // A fresh storage pins `_idFactory` and binds this registry before it has code, so without asking its
-        // factory; `setIdFactory` can leave the registry beacon on another one. A supplied storage binds a registry
-        // through `bindIdentityRegistry`, which checks the factory itself.
+        // A fresh storage pins the stored `idFactory` and binds this registry before it has code, so without asking
+        // its factory; `setIdFactory` can leave the registry beacon on another one. A supplied storage binds a
+        // registry through `bindIdentityRegistry`, which checks the factory itself.
         if (tokenDetails.irs == address(0)) {
+            address idFactory = _getTREXFactoryStorage().idFactory;
             address registryFactory = address(TREXRegistry(registry).identityFactory());
-            require(registryFactory == _idFactory, ErrorsLib.IdentityFactoryMismatch(_idFactory, registryFactory));
+            require(registryFactory == idFactory, ErrorsLib.IdentityFactoryMismatch(idFactory, registryFactory));
         }
         address mc = _deployMC(salt, beacons.mcBeacon, tokenDetails, manager);
         address token = _deployToken(salt, beacons.tokenBeacon, tokenDetails, manager, registry, mc);
-        tokenDeployed[salt] = token;
+        _getTREXFactoryStorage().tokenDeployed[salt] = token;
         if (tokenDetails.accessManager == address(0)) {
             _handOverAccessManager(manager, tokenDetails.accessManagerAdmin, token, tokenDetails.name);
         }
@@ -264,21 +282,26 @@ contract TREXFactory is ITREXFactory, AccessManagedOwnable {
      *  @dev See {ITREXFactory-getImplementationAuthority}.
      */
     function getImplementationAuthority() external view returns (address) {
-        return _implementationAuthority;
+        return _getTREXFactoryStorage().implementationAuthority;
     }
 
     /**
      *  @dev See {ITREXFactory-getIdFactory}.
      */
     function getIdFactory() external view returns (address) {
-        return _idFactory;
+        return _getTREXFactoryStorage().idFactory;
     }
 
     /**
      *  @dev See {ITREXFactory-getToken}.
      */
     function getToken(string calldata salt) external view returns (address) {
-        return tokenDeployed[salt];
+        return _getTREXFactoryStorage().tokenDeployed[salt];
+    }
+
+    /// mapping containing info about the token contracts corresponding to salt already used for CREATE3 deployments
+    function tokenDeployed(string calldata salt) external view returns (address) {
+        return _getTREXFactoryStorage().tokenDeployed[salt];
     }
 
     /**
@@ -307,14 +330,14 @@ contract TREXFactory is ITREXFactory, AccessManagedOwnable {
                 && beacons.accessManagerBeacon != address(0),
             ErrorsLib.InvalidImplementationAuthority()
         );
-        _implementationAuthority = implementationAuthorityAddress;
+        _getTREXFactoryStorage().implementationAuthority = implementationAuthorityAddress;
         emit EventsLib.ImplementationAuthoritySet(implementationAuthorityAddress);
     }
 
     /// internal setter for the identity factory, see {ITREXFactory-setIdFactory}
     function _setIdFactory(address idFactoryAddress) internal {
         require(idFactoryAddress != address(0), ErrorsLib.ZeroAddress());
-        _idFactory = idFactoryAddress;
+        _getTREXFactoryStorage().idFactory = idFactoryAddress;
         emit EventsLib.IdFactorySet(idFactoryAddress);
     }
 
@@ -322,7 +345,7 @@ contract TREXFactory is ITREXFactory, AccessManagedOwnable {
      *  @dev See {ITREXFactory-getTrustedGatewayRegistry}.
      */
     function getTrustedGatewayRegistry() external view returns (address) {
-        return _trustedGatewayRegistry;
+        return _getTREXFactoryStorage().trustedGatewayRegistry;
     }
 
     /**
@@ -335,7 +358,7 @@ contract TREXFactory is ITREXFactory, AccessManagedOwnable {
     /// internal setter for the trusted gateway registry, see {ITREXFactory-setTrustedGatewayRegistry}
     function _setTrustedGatewayRegistry(address trustedGatewayRegistryAddress) internal {
         require(trustedGatewayRegistryAddress != address(0), ErrorsLib.ZeroAddress());
-        _trustedGatewayRegistry = trustedGatewayRegistryAddress;
+        _getTREXFactoryStorage().trustedGatewayRegistry = trustedGatewayRegistryAddress;
         emit EventsLib.TrustedGatewayRegistrySet(trustedGatewayRegistryAddress);
     }
 
@@ -459,7 +482,10 @@ contract TREXFactory is ITREXFactory, AccessManagedOwnable {
             IRS,
             _beaconProxyBytecode(
                 irsBeacon,
-                abi.encodeCall(IdentityRegistryStorage.init, (manager, _predictAddress(salt, REGISTRY), _idFactory))
+                abi.encodeCall(
+                    IdentityRegistryStorage.init,
+                    (manager, _predictAddress(salt, REGISTRY), _getTREXFactoryStorage().idFactory)
+                )
             )
         );
     }
@@ -496,9 +522,10 @@ contract TREXFactory is ITREXFactory, AccessManagedOwnable {
         address compliance
     ) private returns (address) {
         address predictedToken = _predictAddress(salt, TOKEN);
+        address idFactory = _getTREXFactoryStorage().idFactory;
         address oid = tokenDetails.ONCHAINID;
         if (oid == address(0)) {
-            oid = IIdentityFactory(_idFactory)
+            oid = IIdentityFactory(idFactory)
                 .createIdentityFor(predictedToken, IdentityTypes.ASSET, salt, _managementKeys(manager));
         } else {
             // The token address is predictable, so anyone allowed to create ASSET identities can
@@ -507,7 +534,7 @@ contract TREXFactory is ITREXFactory, AccessManagedOwnable {
             // An unbound slot is refused too: this factory never binds a supplied identity, so the
             // slot would stay open for anyone to take once the token is live.
             // `getIdentity` answers only an active binding, so an unbound, a revoked and a squatted slot all fail.
-            address boundIdentity = IIdentityFactory(_idFactory)
+            address boundIdentity = IIdentityFactory(idFactory)
                 .getIdentity(InteroperableAddress.formatEvmV1(block.chainid, predictedToken));
             require(boundIdentity == oid, ErrorsLib.TokenIdentityNotBound(predictedToken, oid));
             // Binding and deploying are two transactions and the salt is not tied to the caller, so another
@@ -554,12 +581,20 @@ contract TREXFactory is ITREXFactory, AccessManagedOwnable {
                     tokenDetails.decimals,
                     identityRegistry,
                     compliance,
-                    _trustedGatewayRegistry,
+                    _getTREXFactoryStorage().trustedGatewayRegistry,
                     oid,
                     manager
                 )
             )
         );
+    }
+
+    function _authorizeUpgrade(address) internal override restricted { }
+
+    function _getTREXFactoryStorage() private pure returns (TREXFactoryStorage storage $) {
+        assembly ("memory-safe") {
+            $.slot := TREX_FACTORY_STORAGE_LOCATION
+        }
     }
 
 }

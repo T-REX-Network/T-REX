@@ -40,6 +40,21 @@ The T-REX protocol consists of several key components:
 
 - **Security Token Contract**: This contract interacts with the Identity Registry to check the eligibility status of investors, enabling token holding and transactions.
 
+### Network singletons and upgrades
+
+`TREXFactory`, `TREXImplementationAuthority` and `TrustedGatewayRegistry` are deployed once per network and shared
+by every suite. Each one is deployed behind an ERC-1967 proxy that calls `initialize` in the same transaction, and
+is upgraded through UUPS (`upgradeToAndCall`), gated by the AccessManager. The implementations lock their own
+initializers. Their state lives in ERC-7201 namespaces (`erc3643.storage.TREXFactory`,
+`erc3643.storage.TREXImplementationAuthority`, `erc3643.storage.TrustedGatewayRegistry`), so an upgrade keeps it.
+
+Token and suite addresses derive from the factory's proxy address, and the implementation authority creates its
+beacons while its proxy initializes, so they name the proxy as owner. An upgrade of either therefore moves no
+suite address and keeps every beacon. Every address handed on (the authority and the gateway registry given to
+the factory, the factory given roles on the AccessManager) is the proxy's, never the implementation's.
+
+Tokens, registries, compliance and access managers are already behind the implementation authority's beacons.
+
 ## Getting Started
 
 1. Clone the repository: `git clone https://github.com/T-REX-Network/T-REX.git`

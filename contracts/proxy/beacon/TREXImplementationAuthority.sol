@@ -60,42 +60,54 @@
 pragma solidity 0.8.30;
 
 import { UpgradeableBeacon } from "@openzeppelin/contracts/proxy/beacon/UpgradeableBeacon.sol";
+import { UUPSUpgradeable } from "@openzeppelin/contracts/proxy/utils/UUPSUpgradeable.sol";
 
 import { ErrorsLib } from "../../libraries/ErrorsLib.sol";
 import { EventsLib } from "../../libraries/EventsLib.sol";
 import { Version } from "../../libraries/VersionLib.sol";
-import { AccessManagedOwnable } from "../../utils/AccessManagedOwnable.sol";
+import { AccessManagedOwnableUpgradeable } from "../../utils/AccessManagedOwnableUpgradeable.sol";
 import { ITREXImplementationAuthority } from "./ITREXImplementationAuthority.sol";
 
-contract TREXImplementationAuthority is ITREXImplementationAuthority, AccessManagedOwnable {
+/// @dev Deployed behind an ERC-1967 proxy and upgraded through UUPS, gated by the AccessManager. The beacons are
+///  created in {initialize}, so they name the proxy as owner and an upgrade keeps them.
+contract TREXImplementationAuthority is ITREXImplementationAuthority, AccessManagedOwnableUpgradeable, UUPSUpgradeable {
 
-    /// @dev addresses of the beacons. set once in the constructor, never modified.
-    address private immutable _TOKEN_BEACON;
-    address private immutable _TREX_REGISTRY_BEACON;
-    address private immutable _IRS_BEACON;
-    address private immutable _MC_BEACON;
-    address private immutable _ACCESS_MANAGER_BEACON;
+    /// @custom:storage-location erc7201:erc3643.storage.TREXImplementationAuthority
+    struct TREXImplementationAuthorityStorage {
+        /// @dev addresses of the beacons. set once in the initializer, never modified.
+        address tokenBeacon;
+        address trexRegistryBeacon;
+        address irsBeacon;
+        address mcBeacon;
+        address accessManagerBeacon;
+        /// @dev implementations per published version.
+        mapping(Version version => SuiteImplementations implementations) implementations;
+        /// @dev active version
+        Version currentVersion;
+    }
 
-    /// @dev implementations per published version.
-    mapping(Version version => SuiteImplementations implementations) private _implementations;
+    // keccak256(abi.encode(uint256(keccak256("erc3643.storage.TREXImplementationAuthority")) - 1)) & ~bytes32(uint256(0xff))
+    bytes32 private constant TREX_IMPLEMENTATION_AUTHORITY_STORAGE_LOCATION =
+        0xbf9c2a9d375c26e3eea68d9f0a7409e78481c1a64ac7dbf8ef1b50e501e99d00;
 
-    /// @dev active version
-    Version private _currentVersion;
+    constructor() {
+        _disableInitializers();
+    }
 
-    constructor(address accessManager, Version v0, SuiteImplementations memory impls)
-        AccessManagedOwnable(accessManager)
-    {
+    function initialize(address accessManager, Version v0, SuiteImplementations memory impls) external initializer {
         // The same line `setAuthority` holds later: an address with no code answers no to every `restricted` call.
         require(accessManager.code.length != 0, ErrorsLib.AccessManagerNotAContract(accessManager));
+        __AccessManaged_init(accessManager);
 
         _publish(v0, impls);
 
-        _TOKEN_BEACON = address(new UpgradeableBeacon(impls.tokenImplementation, address(this)));
-        _TREX_REGISTRY_BEACON = address(new UpgradeableBeacon(impls.trexRegistryImplementation, address(this)));
-        _IRS_BEACON = address(new UpgradeableBeacon(impls.irsImplementation, address(this)));
-        _MC_BEACON = address(new UpgradeableBeacon(impls.mcImplementation, address(this)));
-        _ACCESS_MANAGER_BEACON = address(new UpgradeableBeacon(impls.accessManagerImplementation, address(this)));
-        _currentVersion = v0;
+        TREXImplementationAuthorityStorage storage $ = _getTREXImplementationAuthorityStorage();
+        $.tokenBeacon = address(new UpgradeableBeacon(impls.tokenImplementation, address(this)));
+        $.trexRegistryBeacon = address(new UpgradeableBeacon(impls.trexRegistryImplementation, address(this)));
+        $.irsBeacon = address(new UpgradeableBeacon(impls.irsImplementation, address(this)));
+        $.mcBeacon = address(new UpgradeableBeacon(impls.mcImplementation, address(this)));
+        $.accessManagerBeacon = address(new UpgradeableBeacon(impls.accessManagerImplementation, address(this)));
+        $.currentVersion = v0;
 
         emit EventsLib.BeaconsDeployed(_assembleBeacons());
         emit EventsLib.SuiteUpgraded(v0, impls);
@@ -119,7 +131,7 @@ contract TREXImplementationAuthority is ITREXImplementationAuthority, AccessMana
 
     /// @inheritdoc ITREXImplementationAuthority
     function currentVersion() external view returns (Version) {
-        return _currentVersion;
+        return _getTREXImplementationAuthorityStorage().currentVersion;
     }
 
     /// @inheritdoc ITREXImplementationAuthority
@@ -129,12 +141,13 @@ contract TREXImplementationAuthority is ITREXImplementationAuthority, AccessMana
 
     /// @inheritdoc ITREXImplementationAuthority
     function implementations() external view returns (SuiteImplementations memory) {
-        return _implementations[_currentVersion];
+        TREXImplementationAuthorityStorage storage $ = _getTREXImplementationAuthorityStorage();
+        return $.implementations[$.currentVersion];
     }
 
     /// @inheritdoc ITREXImplementationAuthority
     function implementationsFor(Version version) external view returns (SuiteImplementations memory) {
-        SuiteImplementations memory impls = _implementations[version];
+        SuiteImplementations memory impls = _getTREXImplementationAuthorityStorage().implementations[version];
         require(impls.tokenImplementation != address(0), ErrorsLib.UnknownVersion());
         return impls;
     }
@@ -142,7 +155,8 @@ contract TREXImplementationAuthority is ITREXImplementationAuthority, AccessMana
     /// @dev archives `impls` under `version` without touching a beacon.
     ///  reverts if the version was already published or if any implementation address is zero.
     function _publish(Version version, SuiteImplementations memory impls) private {
-        require(_implementations[version].tokenImplementation == address(0), ErrorsLib.VersionAlreadyPublished());
+        TREXImplementationAuthorityStorage storage $ = _getTREXImplementationAuthorityStorage();
+        require($.implementations[version].tokenImplementation == address(0), ErrorsLib.VersionAlreadyPublished());
         require(
             impls.tokenImplementation != address(0) && impls.trexRegistryImplementation != address(0)
                 && impls.irsImplementation != address(0) && impls.mcImplementation != address(0)
@@ -150,7 +164,7 @@ contract TREXImplementationAuthority is ITREXImplementationAuthority, AccessMana
             ErrorsLib.EmptyImplementations()
         );
 
-        _implementations[version] = impls;
+        $.implementations[version] = impls;
 
         emit EventsLib.VersionPublished(version, impls);
     }
@@ -158,31 +172,45 @@ contract TREXImplementationAuthority is ITREXImplementationAuthority, AccessMana
     /// @dev rotates the beacons to the implementations archived for `version` and marks it active.
     ///  reverts if the version does not move forward or was never published.
     function _upgrade(Version version) private {
-        require(version > _currentVersion, ErrorsLib.VersionNotNewer());
+        TREXImplementationAuthorityStorage storage $ = _getTREXImplementationAuthorityStorage();
+        require(version > $.currentVersion, ErrorsLib.VersionNotNewer());
 
-        SuiteImplementations memory impls = _implementations[version];
+        SuiteImplementations memory impls = $.implementations[version];
         require(impls.tokenImplementation != address(0), ErrorsLib.UnknownVersion());
 
-        UpgradeableBeacon(_TOKEN_BEACON).upgradeTo(impls.tokenImplementation);
-        UpgradeableBeacon(_TREX_REGISTRY_BEACON).upgradeTo(impls.trexRegistryImplementation);
-        UpgradeableBeacon(_IRS_BEACON).upgradeTo(impls.irsImplementation);
-        UpgradeableBeacon(_MC_BEACON).upgradeTo(impls.mcImplementation);
-        UpgradeableBeacon(_ACCESS_MANAGER_BEACON).upgradeTo(impls.accessManagerImplementation);
+        UpgradeableBeacon($.tokenBeacon).upgradeTo(impls.tokenImplementation);
+        UpgradeableBeacon($.trexRegistryBeacon).upgradeTo(impls.trexRegistryImplementation);
+        UpgradeableBeacon($.irsBeacon).upgradeTo(impls.irsImplementation);
+        UpgradeableBeacon($.mcBeacon).upgradeTo(impls.mcImplementation);
+        UpgradeableBeacon($.accessManagerBeacon).upgradeTo(impls.accessManagerImplementation);
 
-        _currentVersion = version;
+        $.currentVersion = version;
 
         emit EventsLib.SuiteUpgraded(version, impls);
     }
 
-    /// @dev assembles the immutable beacon addresses into a `SuiteBeacons` struct.
+    /// @dev assembles the stored beacon addresses into a `SuiteBeacons` struct.
     function _assembleBeacons() private view returns (SuiteBeacons memory) {
+        TREXImplementationAuthorityStorage storage $ = _getTREXImplementationAuthorityStorage();
         return SuiteBeacons({
-            tokenBeacon: _TOKEN_BEACON,
-            trexRegistryBeacon: _TREX_REGISTRY_BEACON,
-            irsBeacon: _IRS_BEACON,
-            mcBeacon: _MC_BEACON,
-            accessManagerBeacon: _ACCESS_MANAGER_BEACON
+            tokenBeacon: $.tokenBeacon,
+            trexRegistryBeacon: $.trexRegistryBeacon,
+            irsBeacon: $.irsBeacon,
+            mcBeacon: $.mcBeacon,
+            accessManagerBeacon: $.accessManagerBeacon
         });
+    }
+
+    function _authorizeUpgrade(address) internal override restricted { }
+
+    function _getTREXImplementationAuthorityStorage()
+        private
+        pure
+        returns (TREXImplementationAuthorityStorage storage $)
+    {
+        assembly ("memory-safe") {
+            $.slot := TREX_IMPLEMENTATION_AUTHORITY_STORAGE_LOCATION
+        }
     }
 
 }
