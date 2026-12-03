@@ -132,7 +132,7 @@ contract TokenInitUnitTest is TokenBaseUnitTest {
 
     function testTokenInitNominal() public {
         vm.expectEmit(true, true, true, true);
-        emit IERC3643.UpdatedTokenInformation(pName, pSymbol, pTokenDecimals, "5.0.1", address(pOnchainId));
+        emit IERC3643.UpdatedTokenInformation(pName, pSymbol, pTokenDecimals, "5.0.2", address(pOnchainId));
         Token newToken = initCall();
 
         assertEq(newToken.name(), pName);

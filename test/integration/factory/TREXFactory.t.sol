@@ -69,9 +69,11 @@ import { IdentityRegistryStorage } from "contracts/registry/implementation/Ident
 import { TREXRegistry } from "contracts/registry/implementation/TREXRegistry.sol";
 import { Token } from "contracts/token/Token.sol";
 
+import { ERC1967Proxy } from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import { TREXSuiteTest } from "test/integration/helpers/TREXSuiteTest.sol";
 import { TestModule } from "test/integration/mocks/TestModule.sol";
 import { TestTREXFactory } from "test/integration/mocks/TestTREXFactory.sol";
+import { SingletonProxyDeployer } from "test/unit/helpers/SingletonProxyDeployer.sol";
 import { Utils } from "test/unit/helpers/Utils.sol";
 
 contract TREXFactoryTest is TREXSuiteTest {
@@ -1121,22 +1123,35 @@ contract TREXFactoryTest is TREXSuiteTest {
 
     // ============ constructor() Tests ============
 
-    function test_constructor_RevertWhen_AccessManagerZeroAddress() public {
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.AccessManagerNotAContract.selector, address(0)));
-        new TREXFactory(
-            address(trexImplementationAuthority), address(idFactory), address(trustedGatewayRegistry), address(0)
+    function test_initialize_RevertWhen_AccessManagerZeroAddress() public {
+        bytes memory initCall = abi.encodeCall(
+            TREXFactory.initialize,
+            (address(trexImplementationAuthority), address(idFactory), address(trustedGatewayRegistry), address(0))
         );
+        address implementation = address(new TREXFactory());
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.AccessManagerNotAContract.selector, address(0)));
+        new ERC1967Proxy(implementation, initCall);
     }
 
-    function test_constructor_RevertWhen_AccessManagerHasNoCode() public {
+    function test_initialize_RevertWhen_AccessManagerHasNoCode() public {
         address eoa = makeAddr("NotAManager");
+        bytes memory initCall = abi.encodeCall(
+            TREXFactory.initialize,
+            (address(trexImplementationAuthority), address(idFactory), address(trustedGatewayRegistry), eoa)
+        );
+        address implementation = address(new TREXFactory());
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.AccessManagerNotAContract.selector, eoa));
-        new TREXFactory(address(trexImplementationAuthority), address(idFactory), address(trustedGatewayRegistry), eoa);
+        new ERC1967Proxy(implementation, initCall);
     }
 
-    function test_constructor_RevertWhen_TrustedGatewayRegistryZeroAddress() public {
+    function test_initialize_RevertWhen_TrustedGatewayRegistryZeroAddress() public {
+        bytes memory initCall = abi.encodeCall(
+            TREXFactory.initialize,
+            (address(trexImplementationAuthority), address(idFactory), address(0), address(accessManager))
+        );
+        address implementation = address(new TREXFactory());
         vm.expectRevert(ErrorsLib.ZeroAddress.selector);
-        new TREXFactory(address(trexImplementationAuthority), address(idFactory), address(0), address(accessManager));
+        new ERC1967Proxy(implementation, initCall);
     }
 
     // ============ setImplementationAuthority() Tests ============
@@ -1169,18 +1184,13 @@ contract TREXFactoryTest is TREXSuiteTest {
 
     function test_deployTREXSuite_RevertWhen_CREATE2Fails() public {
         // Deploy test factory that invoke the internal functon _deploy
-        TestTREXFactory testFactory = new TestTREXFactory(
-            address(trexImplementationAuthority),
-            address(idFactory),
-            address(trustedGatewayRegistry),
-            address(accessManager)
-        );
+        TestTREXFactory testFactory = new TestTREXFactory();
 
         // Use empty bytecode so the CREATE2 will return address(0)
         bytes memory emptyBytecode = new bytes(0);
 
         vm.expectRevert(); // Should revert from the assembly revert(0, 0) because CREATE2 will return address(0) so the extcodesize(address(0)) = 0
-        testFactory.testDeploy("test-salt-empty", emptyBytecode);
+        testFactory.exposedDeploy("test-salt-empty", emptyBytecode);
     }
 
     // ============ setIdFactory() Tests ============
@@ -1234,7 +1244,7 @@ contract TREXFactoryTest is TREXSuiteTest {
     }
 
     function test_setTrustedGatewayRegistry_Success() public {
-        TrustedGatewayRegistry newRegistry = new TrustedGatewayRegistry(address(accessManager));
+        TrustedGatewayRegistry newRegistry = SingletonProxyDeployer.deployTrustedGatewayRegistry(address(accessManager));
 
         vm.expectEmit(false, false, false, true, address(trexFactory));
         emit EventsLib.TrustedGatewayRegistrySet(address(newRegistry));
@@ -1250,7 +1260,7 @@ contract TREXFactoryTest is TREXSuiteTest {
         Token earlier = _deploySuiteAndGetToken("registry-before");
         assertEq(earlier.trustedGatewayRegistry(), address(trustedGatewayRegistry));
 
-        TrustedGatewayRegistry newRegistry = new TrustedGatewayRegistry(address(accessManager));
+        TrustedGatewayRegistry newRegistry = SingletonProxyDeployer.deployTrustedGatewayRegistry(address(accessManager));
         vm.prank(deployer);
         trexFactory.setTrustedGatewayRegistry(address(newRegistry));
 
@@ -1483,7 +1493,7 @@ contract TREXFactoryTest is TREXSuiteTest {
         // Deploy the replacements first: a `new` inside the gated call would absorb the expected revert.
         TREXImplementationAuthority newIA = _deployTREXImplementationAuthority();
         IdentityFactory newIdFactory = _newIdentityFactory();
-        TrustedGatewayRegistry newRegistry = new TrustedGatewayRegistry(address(accessManager));
+        TrustedGatewayRegistry newRegistry = SingletonProxyDeployer.deployTrustedGatewayRegistry(address(accessManager));
 
         vm.prank(issuer);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, issuer));
@@ -1503,7 +1513,7 @@ contract TREXFactoryTest is TREXSuiteTest {
         address versionManager = makeAddr("versionManager");
         _grantVersionManagerRole(versionManager);
         TREXImplementationAuthority newIA = _deployTREXImplementationAuthority();
-        TrustedGatewayRegistry newRegistry = new TrustedGatewayRegistry(address(accessManager));
+        TrustedGatewayRegistry newRegistry = SingletonProxyDeployer.deployTrustedGatewayRegistry(address(accessManager));
 
         vm.prank(versionManager);
         trexFactory.setImplementationAuthority(address(newIA));
@@ -1518,7 +1528,7 @@ contract TREXFactoryTest is TREXSuiteTest {
     function test_setTrustedGatewayRegistry_OnlyByTheInteropManager() public {
         address interopManager = makeAddr("interopManager");
         _grantInteropManagerRole(interopManager);
-        TrustedGatewayRegistry newRegistry = new TrustedGatewayRegistry(address(accessManager));
+        TrustedGatewayRegistry newRegistry = SingletonProxyDeployer.deployTrustedGatewayRegistry(address(accessManager));
         IdentityFactory newIdFactory = _newIdentityFactory();
 
         vm.prank(interopManager);

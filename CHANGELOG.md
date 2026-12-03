@@ -1,6 +1,34 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [5.0.2]
+
+### Changed
+
+- **Upgradeable network singletons**: `TREXFactory`, `TREXImplementationAuthority` and `TrustedGatewayRegistry`
+  are deployed behind an ERC-1967 proxy, initialized in the same transaction, and upgraded through UUPS
+  (`upgradeToAndCall`), gated by the AccessManager. Their state moves into ERC-7201 namespaces:
+  `erc3643.storage.TREXFactory`, `erc3643.storage.TREXImplementationAuthority` and
+  `erc3643.storage.TrustedGatewayRegistry`. The implementation authority's five beacon addresses, immutables until
+  now, are stored there; the beacons are created while the proxy initializes, so they name the proxy as owner.
+  Suite addresses derive from the factory's proxy address, so an upgrade of either moves none of them.
+- `Token.version()` returns `5.0.2`.
+
+### Breaking changes
+
+- The three singletons take no constructor arguments. Deploy each implementation, then an `ERC1967Proxy` with the
+  `initialize` call:
+  - `TREXFactory.initialize(implementationAuthority, idFactory, trustedGatewayRegistry, accessManager)`
+  - `TREXImplementationAuthority.initialize(accessManager, firstVersion, implementations)`
+  - `TrustedGatewayRegistry.initialize(accessManager)`
+
+  Every address handed on (to the factory, to `AccessManagerSetupLib`, to the IdentityFactory's ASSET policy) is
+  the proxy's. `upgradeToAndCall` must be mapped on each proxy to the role that governs code changes
+  (VERSION_MANAGER); `setupTREXFactoryRoles`, `setupTREXImplementationAuthorityRoles` and
+  `setupTrustedGatewayRegistryRoles` now do it. Left unmapped it resolves to `ADMIN_ROLE` with the admin's
+  execution delay only, skipping the target admin delay. The inputs each initializer checks are the ones its
+  constructor checked.
+
 ## [5.0.1]
 
 ### Changed

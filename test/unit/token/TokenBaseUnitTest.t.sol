@@ -51,6 +51,7 @@ import { Token } from "contracts/token/Token.sol";
 
 import { AccessManagerHelper } from "test/integration/helpers/AccessManagerHelper.sol";
 import { BeaconProxyDeployer } from "test/unit/helpers/BeaconProxyDeployer.sol";
+import { SingletonProxyDeployer } from "test/unit/helpers/SingletonProxyDeployer.sol";
 
 abstract contract TokenBaseUnitTest is AccessManagerHelper {
 
@@ -84,7 +85,7 @@ abstract contract TokenBaseUnitTest is AccessManagerHelper {
         // the AccessManager cannot be mocked: AccessManaged calls canCall on it for every restricted function
         _deployAccessManager();
 
-        trustedGatewayRegistry = new TrustedGatewayRegistry(address(accessManager));
+        trustedGatewayRegistry = SingletonProxyDeployer.deployTrustedGatewayRegistry(address(accessManager));
 
         token = Token(
             BeaconProxyDeployer.newProxy(

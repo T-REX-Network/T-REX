@@ -162,13 +162,16 @@ contract AccessManagerOwnableTest is TREXSuiteTest {
         }
     }
 
-    /// @notice A contract built with a constructor announces its first owner, from the zero address.
-    function test_constructor_EmitsOwnershipTransferredFromZero() public {
+    /// @notice A network singleton announces its first owner from the zero address when its proxy initializes.
+    function test_singletonInitializer_EmitsOwnershipTransferredFromZero() public {
+        address registryImplementation = address(new TrustedGatewayRegistry());
         address nextRegistry = vm.computeCreateAddress(address(this), vm.getNonce(address(this)));
 
         vm.expectEmit(nextRegistry);
         emit IERC173.OwnershipTransferred(address(0), address(accessManager));
-        new TrustedGatewayRegistry(address(accessManager));
+        new ERC1967Proxy(
+            registryImplementation, abi.encodeCall(TrustedGatewayRegistry.initialize, (address(accessManager)))
+        );
     }
 
     /// @notice A proxy built with an initializer announces its first owner, from the zero address.

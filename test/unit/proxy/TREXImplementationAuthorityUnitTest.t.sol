@@ -45,6 +45,7 @@ import { AccessManager } from "@openzeppelin/contracts/access/manager/AccessMana
 import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import { UpgradeableBeacon } from "@openzeppelin/contracts/proxy/beacon/UpgradeableBeacon.sol";
 
+import { ERC1967Proxy } from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import { AccessManagerSetupLib } from "contracts/libraries/AccessManagerSetupLib.sol";
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 import { EventsLib } from "contracts/libraries/EventsLib.sol";
@@ -52,6 +53,7 @@ import { RolesLib } from "contracts/libraries/RolesLib.sol";
 import { Version, VersionLib } from "contracts/libraries/VersionLib.sol";
 import { ITREXImplementationAuthority } from "contracts/proxy/beacon/ITREXImplementationAuthority.sol";
 import { TREXImplementationAuthority } from "contracts/proxy/beacon/TREXImplementationAuthority.sol";
+import { SingletonProxyDeployer } from "test/unit/helpers/SingletonProxyDeployer.sol";
 
 contract TREXImplementationAuthorityUnitTest is Test {
 
@@ -88,7 +90,7 @@ contract TREXImplementationAuthorityUnitTest is Test {
         mcImplV1 = new DummyMcV1();
 
         accessManager = new AccessManager(address(this));
-        authority = new TREXImplementationAuthority(address(accessManager), v0, _v0Impls());
+        authority = SingletonProxyDeployer.deployTREXImplementationAuthority(address(accessManager), v0, _v0Impls());
 
         // publish / upgrade / publishAndUpgrade are gated by VERSION_MANAGER
         AccessManagerSetupLib.setupTREXImplementationAuthorityRoles(accessManager, address(authority));
@@ -147,47 +149,63 @@ contract TREXImplementationAuthorityUnitTest is Test {
         assertEq(active.mcImplementation, address(mcImplV0));
     }
 
-    function test_constructor_RevertWhen_AccessManagerIsZero() public {
+    function test_initialize_RevertWhen_AccessManagerIsZero() public {
+        bytes memory initCall = abi.encodeCall(TREXImplementationAuthority.initialize, (address(0), v0, _v0Impls()));
+        address implementation = address(new TREXImplementationAuthority());
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.AccessManagerNotAContract.selector, address(0)));
-        new TREXImplementationAuthority(address(0), v0, _v0Impls());
+        new ERC1967Proxy(implementation, initCall);
     }
 
-    function test_constructor_RevertWhen_AccessManagerHasNoCode() public {
+    function test_initialize_RevertWhen_AccessManagerHasNoCode() public {
         address eoa = makeAddr("NotAManager");
+        bytes memory initCall = abi.encodeCall(TREXImplementationAuthority.initialize, (eoa, v0, _v0Impls()));
+        address implementation = address(new TREXImplementationAuthority());
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.AccessManagerNotAContract.selector, eoa));
-        new TREXImplementationAuthority(eoa, v0, _v0Impls());
+        new ERC1967Proxy(implementation, initCall);
     }
 
-    function test_constructor_RevertWhen_TokenImplementationIsZero() public {
+    function test_initialize_RevertWhen_TokenImplementationIsZero() public {
         ITREXImplementationAuthority.SuiteImplementations memory impls = _v0Impls();
         impls.tokenImplementation = address(0);
 
+        bytes memory initCall =
+            abi.encodeCall(TREXImplementationAuthority.initialize, (address(accessManager), v0, impls));
+        address implementation = address(new TREXImplementationAuthority());
         vm.expectRevert(ErrorsLib.EmptyImplementations.selector);
-        new TREXImplementationAuthority(address(accessManager), v0, impls);
+        new ERC1967Proxy(implementation, initCall);
     }
 
-    function test_constructor_RevertWhen_TrexRegistryImplementationIsZero() public {
+    function test_initialize_RevertWhen_TrexRegistryImplementationIsZero() public {
         ITREXImplementationAuthority.SuiteImplementations memory impls = _v0Impls();
         impls.trexRegistryImplementation = address(0);
 
+        bytes memory initCall =
+            abi.encodeCall(TREXImplementationAuthority.initialize, (address(accessManager), v0, impls));
+        address implementation = address(new TREXImplementationAuthority());
         vm.expectRevert(ErrorsLib.EmptyImplementations.selector);
-        new TREXImplementationAuthority(address(accessManager), v0, impls);
+        new ERC1967Proxy(implementation, initCall);
     }
 
-    function test_constructor_RevertWhen_IrsImplementationIsZero() public {
+    function test_initialize_RevertWhen_IrsImplementationIsZero() public {
         ITREXImplementationAuthority.SuiteImplementations memory impls = _v0Impls();
         impls.irsImplementation = address(0);
 
+        bytes memory initCall =
+            abi.encodeCall(TREXImplementationAuthority.initialize, (address(accessManager), v0, impls));
+        address implementation = address(new TREXImplementationAuthority());
         vm.expectRevert(ErrorsLib.EmptyImplementations.selector);
-        new TREXImplementationAuthority(address(accessManager), v0, impls);
+        new ERC1967Proxy(implementation, initCall);
     }
 
-    function test_constructor_RevertWhen_McImplementationIsZero() public {
+    function test_initialize_RevertWhen_McImplementationIsZero() public {
         ITREXImplementationAuthority.SuiteImplementations memory impls = _v0Impls();
         impls.mcImplementation = address(0);
 
+        bytes memory initCall =
+            abi.encodeCall(TREXImplementationAuthority.initialize, (address(accessManager), v0, impls));
+        address implementation = address(new TREXImplementationAuthority());
         vm.expectRevert(ErrorsLib.EmptyImplementations.selector);
-        new TREXImplementationAuthority(address(accessManager), v0, impls);
+        new ERC1967Proxy(implementation, initCall);
     }
 
     // ---------- publishAndUpgrade happy path ----------

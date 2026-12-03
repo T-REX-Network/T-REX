@@ -97,7 +97,7 @@ import { TokenRecoveryLib } from "./TokenRecoveryLib.sol";
 /// ERC-2612 permit, ERC-165, and the bridged ledger the ERC-7786 messaging endpoint settles onto.
 contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgradeable, TREXMessaging, IToken {
 
-    string internal constant VERSION = "5.0.1";
+    string internal constant VERSION = "5.0.2";
 
     constructor() {
         _disableInitializers();
