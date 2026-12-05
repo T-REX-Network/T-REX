@@ -147,7 +147,7 @@ All notable changes to this project will be documented in this file.
     run at full finality: before the rollout gates are live, and during a health gate trip. Waiting time per away
     chain (`setWaitingTime`): 95 minutes. OpenZeppelin gives no values for the ask limits (`setAskLimits`: open
     tickets and asks per identity, the ask window, the smallest amount) or the ticket caps (`setTicketLimits`: per
-    ticket and per window); `scripts/SeedInterop.s.sol` shows example values. A receipt whose delivery sends a second
+    ticket and per window): the operator sizes them. A receipt whose delivery sends a second
     half reverts unless 550,000 gas is left for that send (449,545 gas at most measured with the test bridge), so a
     receipt route needs a delivery gas limit of at least about 1,250,000 gas; measure it again with the production
     bridge.
