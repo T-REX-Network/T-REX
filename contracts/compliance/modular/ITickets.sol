@@ -157,6 +157,7 @@ interface ITickets {
     error RequestAboveBalance(bytes wallet, uint256 free, uint256 requestedMax);
     error ChainNotOpen(bytes32 chainKey);
     error UnknownTicket(bytes32 ticketId);
+    error PerTicketCapLoweredTooEarly(bytes32 chainKey, uint64 allowedAt);
     error NonCanonicalInteroperableAddress(bytes envelope);
     error InteroperableAddressEmptyReferenceAndAddress();
     error SafeCastOverflowedUintDowncast(uint8 bits, uint256 value);
@@ -169,7 +170,7 @@ interface ITickets {
     error AwayClockBeforeValidUntil(bytes32 ticketId, uint64 awayClockTime, uint64 validUntil);
     error ReceiptRouteNotClosed(bytes32 chainKey);
 
-    /// @dev Why a receipt was refused as bad, announced in `ReceiptRefused`. The design's reasons first.
+    /// @dev Why a receipt was refused as bad, announced in `ReceiptRefused`.
     enum ReceiptRefusal {
         /// A second, different body under one half, applied or waiting.
         AnotherBody,
@@ -668,17 +669,20 @@ interface ITickets {
     function refuseWaitingReceipt(bytes32 halfKey) external;
 
     /// @dev Sets the caps on tickets toward the away chain `chainKey`. A receipt on older terms whose `seenMax` is
-    /// above the per-ticket cap blocks that away chain. A change takes effect at once. An honest copy sent under a
-    /// higher per-ticket cap would echo a `seenMax` above a lowered one and block an honest chain, so the operator
-    /// lowers it only once every ticket sent under the old cap has expired. The per-window cap is read at each ask: a
-    /// ticket that would take the ticket
-    /// route above it in the current window of one waiting time travels the receipt route. The cap is shared by every
+    /// above the per-ticket cap blocks that away chain. Raising a cap takes effect at once. Lowering the per-ticket
+    /// cap waits until the latest valid until of a ticket sent toward the chain has passed: an honest copy sent under
+    /// the higher cap would otherwise echo a `seenMax` above the new one and block an honest chain. Every new ticket
+    /// pushes that time forward, so in practice the cap is lowered while asks are paused (`setAsksPaused`), once
+    /// the longest validity window has passed since the pause. The per-window cap is read at each ask: a ticket that
+    /// would take the ticket route above it in the current window of one waiting time travels the receipt route. The cap is shared by every
     /// holder: one identity can fill it, within its own ask limits, and the others then travel the receipt route,
     /// slower but never refused, until the window ends. A cap of zero sends every ticket toward the chain on the
     /// receipt route.
     ///
     /// Requirements:
     /// - The caller must hold the role bound to this selector by the AccessManager.
+    /// - A lower per-ticket cap only from the latest valid until sent toward `chainKey`; otherwise reverts with
+    ///   `PerTicketCapLoweredTooEarly`.
     ///
     /// Emits `TicketLimitsSet`.
     /// @param chainKey The away chain, keyed as `MessageTypesLib.chainKey` computes it.
@@ -719,8 +723,10 @@ interface ITickets {
     ///   taken as missing: once the route is closed, {closeByHand} decides it from a read of that chain.
     /// - No receipt for the ticket waiting that can be applied now; otherwise reverts with
     ///   `ApplyWaitingReceiptFirst`: the receipt is already here, and {applyWaitingReceipt} applies it first. A
-    ///   waiting receipt that cannot be applied, because its route check fails or the sender's away balance is
-    ///   below it, does not hold the cancel: it would lock the ticket open with no one able to apply it.
+    ///   waiting receipt that cannot be applied, because its route check fails or the sender cannot cover it, does not
+    ///   hold the cancel: it would lock the ticket open with no one able to apply it. The sender covers it as
+    ///   {applyWaitingReceipt} judges it: by its away balance, plus, for a receipt that answers no ticket home sent,
+    ///   the uncounted credit it may carry.
     ///
     /// Emits `TicketCancelled` per id.
     /// @param validationIds The tickets to cancel.
@@ -919,8 +925,8 @@ interface ITickets {
     /// - `reading.awayClockTime` at or after the valid until the case needs; otherwise reverts with
     ///   `AwayClockBeforeValidUntil`.
     /// - For money on hold with no ticket: no later hold carrying it, otherwise `LaterHoldStillCarries`; and, before
-    ///   its cancel started, `stopWaitingAt` passed, otherwise `CancelNotDue`; `receiver`, and the sender when its
-    ///   hold carries an earlier one, linked to an identity now, otherwise `UnverifiedWallet`.
+    ///   its cancel started, `stopWaitingAt` passed, otherwise `CancelNotDue`; `receiver` and the sender
+    ///   linked to an identity now, otherwise `UnverifiedWallet`.
     ///
     /// Emits what the applied receipt, the cancel or the return emits, then `ClosedByHand`.
     /// @param ticketId The ticket, money on hold or id to close.

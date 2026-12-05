@@ -609,6 +609,39 @@ contract CloseByHandTest is HoldsSuiteTest {
         assertEq(boundCompliance.positionOf(address(0)), 0, "never for no identity");
     }
 
+    /// @notice The sender was linked to no identity when its receipt was booked, and to Bob's by the close: the earlier
+    ///         move it carries and its own are applied from the identity it has now.
+    function test_closeByHand_appliesTheMoveFromTheSendersIdentityOfNow() public {
+        (bytes32 aliceId, bytes32 laterId,) = _bookTwoDroppedAsksThroughAWalletLinkedLate(charlieSat);
+        assertEq(boundCompliance.ticketOf(laterId).fromIdentity, address(0), "booked with no sender identity");
+        _closeEvmChain(token, POLYGON);
+        vm.warp(boundCompliance.ticketOf(laterId).stopWaitingAt);
+
+        _closeByHand(laterId, charlieSat, _reading(uint64(block.timestamp)));
+
+        _assertStatus(aliceId, ITickets.TicketStatus.Done, "alice's move applied first, for what was carried");
+        _assertStatus(laterId, ITickets.TicketStatus.Done, "then the later one");
+        assertEq(token.awayBalanceOf(charlieSat), TWO);
+        assertEq(boundCompliance.positionOf(address(charlieIdentity)), TWO, "counted for charlie");
+        assertEq(boundCompliance.positionOf(address(0)), 0, "never for no identity");
+        _assertPositionsAreTheSupply();
+    }
+
+    /// @notice The same for money that left the closed chain: it goes back to the identity contract of the identity
+    ///         the sender has now, never to an identity of no address.
+    function test_closeByHand_returnsTheMoneyToTheSendersIdentityOfNow() public {
+        (, bytes32 laterId,) = _bookTwoDroppedAsksThroughAWalletLinkedLate(bobOptimismSat);
+        _closeEvmChain(token, POLYGON);
+        vm.warp(boundCompliance.ticketOf(laterId).stopWaitingAt);
+
+        _closeByHand(laterId, bobOptimismSat, _reading(uint64(block.timestamp)));
+
+        _assertStatus(laterId, ITickets.TicketStatus.Done, "returned");
+        assertEq(token.balanceOf(address(bobIdentity)), TWO, "minted to bob's identity contract");
+        assertEq(token.onHoldOf(laterId), 0, "nothing left on hold");
+        _assertPositionsAreTheSupply();
+    }
+
     /// @notice A receiver still linked to no identity at the close cannot take the move: the money stays on hold
     ///         under its sender.
     function test_closeByHand_reverts_when_theReceiverHasNoIdentityAtTheClose() public {

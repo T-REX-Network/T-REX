@@ -60,7 +60,6 @@ pragma solidity 0.8.30;
 
 import { ErrorsLib } from "../../libraries/ErrorsLib.sol";
 import { EventsLib } from "../../libraries/EventsLib.sol";
-import { WalletKeyLib } from "../../libraries/WalletKeyLib.sol";
 import { IToken } from "../../token/IToken.sol";
 import { ComplianceLedger } from "./ComplianceLedger.sol";
 import { ITickets } from "./ITickets.sol";
@@ -208,7 +207,13 @@ abstract contract Tickets is ITickets, ComplianceLedger {
     }
 
     function _setTicketLimits(bytes32 chainKey, uint256 perTicketCap, uint256 perWindowCap) internal {
-        TicketLimits storage limits = _validationStorage().ticketLimits[chainKey];
+        TicketLib.ValidationStorage storage store = _validationStorage();
+        TicketLimits storage limits = store.ticketLimits[chainKey];
+        bool lowersThePerTicketCap = perTicketCap < limits.perTicketCap;
+        if (lowersThePerTicketCap) {
+            uint64 allowedAt = store.latestValidUntilSent[chainKey];
+            require(block.timestamp >= allowedAt, ErrorsLib.PerTicketCapLoweredTooEarly(chainKey, allowedAt));
+        }
         limits.perTicketCap = perTicketCap;
         limits.perWindowCap = perWindowCap;
         emit EventsLib.TicketLimitsSet(chainKey, perTicketCap, perWindowCap);

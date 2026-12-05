@@ -152,6 +152,9 @@ library TicketLib {
         mapping(bytes32 chainKey => TicketRouteVolume volume) ticketRouteVolumes;
         /// New asks refused for one away chain: every ask the chain is involved in, as the sender's or the receiver's.
         mapping(bytes32 chainKey => bool paused) asksPausedOn;
+        /// The latest `validUntil` of a ticket sent toward each away chain: the per-ticket cap is lowered only once
+        /// it has passed.
+        mapping(bytes32 chainKey => uint64 validUntil) latestValidUntilSent;
     }
 
     /// @dev What the ticket route toward one away chain carried in its current window.
@@ -178,9 +181,8 @@ library TicketLib {
     /// @dev The shortest waiting time any away chain may have, in seconds.
     uint64 internal constant MIN_WAITING_TIME = 1 hours;
 
-    /// @dev The longest validity window, in seconds: how old the rules may be when an away token executes a ticket,
-    ///  the ceiling OpenZeppelin asks for (OZ CL 36): the staleness the product accepts (V_stale). OpenZeppelin gives
-    ///  no number: one day until the owner gives it.
+    /// @dev The longest validity window, in seconds: how old the rules may be when an away token executes a ticket.
+    ///  A product bound, not a sizing result: one day until the owner gives another.
     uint64 internal constant LONGEST_VALIDITY_WINDOW = 1 days;
 
     // keccak256(abi.encode(uint256(keccak256("erc3643.storage.TransferValidation")) - 1)) & ~bytes32(uint256(0xff));
@@ -1067,9 +1069,14 @@ library TicketLib {
     /// @dev Sends a written ticket to the sender's away chain on the route chosen at its ask. When that chain already
     ///  answered an ask mined again after a reorg, the away token answers this copy with the receipt it stored. The
     ///  token is the wire's only author: it pins the half and refuses a closed chain. As the compliance's DELEGATECALL
-    ///  target, this library reaches the token with the compliance as the caller.
+    ///  target, this library reaches the token with the compliance as the caller. The latest valid until sent toward
+    ///  the chain is kept for the cap setter, see {ITickets-setTicketLimits}.
     function _dispatch(address token, bytes32 ticketId, bytes32 fromChainKey, bytes memory body) private {
-        ITickets.Ticket storage ticket = layout().validations[ticketId];
+        ValidationStorage storage store = layout();
+        ITickets.Ticket storage ticket = store.validations[ticketId];
+        if (ticket.validUntil > store.latestValidUntilSent[fromChainKey]) {
+            store.latestValidUntilSent[fromChainKey] = ticket.validUntil;
+        }
         ticket.lastSentAt = uint64(block.timestamp);
         _sendOnItsRoute(token, ticket.onReceiptRoute, ticketId, fromChainKey, body);
     }

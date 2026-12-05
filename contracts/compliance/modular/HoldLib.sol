@@ -158,7 +158,7 @@ library HoldLib {
     }
 
     /// @dev Whether a good receipt with no ticket can be booked now: the token runs, its away chain is not blocked,
-    ///  and, when it moved something, its sender can cover the amount, see {_whatTheSenderMaySpend}. Otherwise it
+    ///  and, when it moved something, its sender can cover the amount, see {whatTheSenderMaySpend}. Otherwise it
     ///  waits.
     /// @param token the token the compliance is bound to
     function canBeBookedNow(bytes32 originChainKey, MessageTypesLib.ReceiptMessage calldata receipt, address token)
@@ -171,7 +171,7 @@ library HoldLib {
         bool awayChainBlocked = store.blockedAwayChains[originChainKey];
         if (!tokenRunning || awayChainBlocked) return false;
         if (_movesNothing(receipt)) return true;
-        return receipt.amount <= _whatTheSenderMaySpend(store, receipt.from, token);
+        return receipt.amount <= whatTheSenderMaySpend(store, receipt.from, token);
     }
 
     /// @dev {canBeBookedNow} as requirements, each with its own error, for {ReceiptLib-applyWaitingReceipt}.
@@ -184,10 +184,22 @@ library HoldLib {
         TicketLib.requireTokenRunning(token);
         TicketLib.requireAwayChainNotBlocked(originChainKey);
         if (_movesNothing(receipt)) return;
-        uint256 spendable = _whatTheSenderMaySpend(TicketLib.layout(), receipt.from, token);
+        uint256 spendable = whatTheSenderMaySpend(TicketLib.layout(), receipt.from, token);
         require(
             receipt.amount <= spendable, ErrorsLib.InsufficientBridgedBalance(receipt.from, spendable, receipt.amount)
         );
+    }
+
+    /// @dev What a receipt with no ticket may spend from `wallet`: its away balance, plus the uncounted credit it may
+    ///  carry now, see {_creditToCarry}. Also how {ReceiptLib} judges whether such a receipt that waits holds a
+    ///  cancel.
+    function whatTheSenderMaySpend(TicketLib.ValidationStorage storage store, bytes memory wallet, address token)
+        internal
+        view
+        returns (uint256)
+    {
+        uint256 awayBalance = IToken(token).awayBalanceOf(wallet);
+        return awayBalance + _creditToCarry(store, WalletKeyLib.canonicalKey(wallet), token);
     }
 
     /// @dev Whether the ask mined again may take the money on hold of `ticket`: a record a receipt created, still on
@@ -230,6 +242,7 @@ library HoldLib {
 
         // Effects: the record becomes the ask's ticket.
         ticket.written = true;
+        ticket.fromIdentity = move.fromIdentity;
         ticket.toIdentity = move.toIdentity;
         ticket.relocation = ComplianceLedgerLib.isRelocation(move.fromIdentity, move.toIdentity);
         ticket.amountMin = requestedMin;
@@ -317,8 +330,8 @@ library HoldLib {
     ///  that chain's clock is past its valid until. Only what that bring home burned is minted back, once its move out
     ///  to the sender can no longer mint there, see {_closeTheReturnOfWhatBurnedByHand}. Last in, first out: never
     ///  while a later hold carries this one's credit, and the earlier move this one carries from is applied first for
-    ///  that part. Each move is applied as a move inside one chain is: to the identity its receiver has now, never the
-    ///  one read at booking.
+    ///  that part. Each move is applied as a move inside one chain is: between the identities its wallets have now,
+    ///  never the ones read at booking.
     /// @param receiver the receiver's wallet, checked by the caller
     /// @param awayClockTime the timestamp of the block read on the closed chain
     /// @param token the token the compliance is bound to
@@ -337,20 +350,24 @@ library HoldLib {
         // Checks
         bool aBringHomeIsOut = _requireTheHoldCanBeClosedByHand(ticket, ticketId, awayClockTime);
         address receiverIdentity = _identityNowOf(receiver, token);
+        address senderIdentity = _identityNowOf(ticket.fromWallet, token);
         bool carriesAnEarlierMove = ticket.carriedFrom != bytes32(0);
-        address senderIdentity;
-        if (carriesAnEarlierMove) senderIdentity = _identityNowOf(ticket.fromWallet, token);
 
-        // Effects and interactions: what the bring home took from the receiver's credit is back, since it burned
-        // nothing; the records name the receivers' identities of now; then the moves the away token made, the earlier
-        // one first.
+        // Effects: what the bring home took from the receiver's credit is back, since it burned nothing; the records
+        // name the identities of now; then the moves the away token made, the earlier one first.
         if (aBringHomeIsOut) _addUncountedCredit(token, ticket.toKey, ticket.amountMax);
+        ticket.fromIdentity = senderIdentity;
         ticket.toIdentity = receiverIdentity;
+        IModule.TransferContext memory earlierMove;
         if (carriesAnEarlierMove) {
             store.validations[ticket.carriedFrom].toIdentity = senderIdentity;
-            _applyTheCarriedPartFirst(ticket, ticketId, token);
+            earlierMove = _applyTheCarriedPartFirst(ticket, ticketId, token);
         }
-        _applyWhatTheReceiverHolds(ticket, ticketId, receiver, token);
+        IModule.TransferContext memory move = _applyWhatTheReceiverHolds(ticket, ticketId, receiver, token);
+
+        // Interactions: the trackers are told once both holds are settled, the earlier move first.
+        if (carriesAnEarlierMove) ModuleSetLib.callAfterTransfer(earlierMove);
+        if (move.amountMax != 0) ModuleSetLib.callAfterTransfer(move);
     }
 
     /* ----- The halves of a cancel landed ----- */
@@ -439,17 +456,6 @@ library HoldLib {
         store.validations[earlierHoldId].carriedBy = ticketId;
     }
 
-    /// @dev What a receipt with no ticket may spend from `wallet`: its away balance, plus the uncounted credit it may
-    ///  carry now, see {_creditToCarry}.
-    function _whatTheSenderMaySpend(TicketLib.ValidationStorage storage store, bytes calldata wallet, address token)
-        private
-        view
-        returns (uint256)
-    {
-        uint256 awayBalance = IToken(token).awayBalanceOf(wallet);
-        return awayBalance + _creditToCarry(store, WalletKeyLib.canonicalKey(wallet), token);
-    }
-
     /// @dev The uncounted credit of a wallet a receipt with no ticket may carry: at most the latest money on hold that
     ///  gave it holds of its own, not what that hold itself carries, while that money is still on hold with no ticket,
     ///  none of its cancel's halves is out, and no other hold carries from it. Otherwise none, and the receipt waits.
@@ -512,7 +518,9 @@ library HoldLib {
         require(heldForTheAsksReceiver, ErrorsLib.HeldReceiptBreaksItsTerms(ticketId));
     }
 
-    /// @dev The move the ask names, for the money on hold, as the rules and the trackers are told it.
+    /// @dev The move the ask names, for the money on hold, as the rules and the trackers are told it: between the
+    ///  identities both wallets resolve to now. A sender that spent only uncounted credit may have been linked to no
+    ///  identity when its receipt was booked, and linked since.
     function _theMoveAsAsked(
         ITickets.Ticket storage ticket,
         bytes calldata from,
@@ -523,7 +531,7 @@ library HoldLib {
         return TransferContextLib.settlement(
             ticket.fromChainKey,
             MovementKindLib.CROSS_CHAIN,
-            ticket.fromIdentity,
+            address(_registryOf(token).resolveIdentity(from)),
             address(_registryOf(token).resolveIdentity(to)),
             WalletKeyLib.walletId(from),
             WalletKeyLib.walletId(to),
@@ -597,21 +605,13 @@ library HoldLib {
     /* ----- Private: the cancel ----- */
 
     /// @dev Cancels the hold of a take the receiver may not take now, inside the ask that has the receiver's bytes.
-    ///  Last in, first out: never while a later hold carries this one's credit. Tokens that left the away chain go
-    ///  back to the sender at once; tokens that stayed there are brought home from the receiver first.
+    ///  Only a move inside one away chain gets here, see {take}: its tokens are brought home from the receiver first.
+    ///  Last in, first out: never while a later hold carries this one's credit.
     function _cancel(ITickets.Ticket storage ticket, bytes32 ticketId, bytes calldata receiver, address token) private {
         bytes32 laterHoldId = ticket.carriedBy;
         require(laterHoldId == bytes32(0), ErrorsLib.LaterHoldStillCarries(ticketId, laterHoldId));
 
-        if (_insideOneAwayChain(ticket)) {
-            SecondHalfLib.sendTheCancelsBringHome(ticket, ticketId, receiver, token);
-            return;
-        }
-        ticket.secondHalfToKey = ticket.fromKey;
-        ticket.cancelReturnsToTheSender = true;
-        ticket.amountMax = ticket.moved;
-        SecondHalfLib.takeANewHalf(ticket, ticketId);
-        SecondHalfLib.sendTheLatestHalf(ticket, ticketId, ticket.fromWallet, token);
+        SecondHalfLib.sendTheCancelsBringHome(ticket, ticketId, receiver, token);
     }
 
     /// @dev The answer to the cancel's bring home. What it did not burn is the receiver's uncounted credit again, and
@@ -694,7 +694,7 @@ library HoldLib {
 
     /// @dev Gives the sender back `amount` of the credit its money on hold carried. The earlier money on hold backs it
     ///  again, and is unlinked once nothing is carried; a cancel of it that came back short resumes, since credit it
-    ///  could not burn is back on the wallet it burns from.
+    ///  could not burn is back on the wallet it burns from, with its new halves counted from zero again.
     function _giveTheCarriedCreditBack(ITickets.Ticket storage ticket, uint256 amount, address token) private {
         TicketLib.ValidationStorage storage store = TicketLib.layout();
         bytes32 senderKey = ticket.fromKey;
@@ -711,6 +711,7 @@ library HoldLib {
         if (earlierHold.shortCancel) {
             earlierHold.shortCancel = false;
             earlierHold.secondHalfOwed = true;
+            earlierHold.newHalves = 0;
         }
     }
 
@@ -737,16 +738,20 @@ library HoldLib {
         if (!cancelStarted) {
             require(block.timestamp >= ticket.stopWaitingAt, ErrorsLib.CancelNotDue(ticketId, ticket.stopWaitingAt));
         }
+        address senderIdentity = _identityNowOf(ticket.fromWallet, token);
         bool carriesAnEarlierMove = ticket.carriedFrom != bytes32(0);
-        address senderIdentity;
-        if (carriesAnEarlierMove) senderIdentity = _identityNowOf(ticket.fromWallet, token);
 
-        // Effects and interactions: the earlier move first, then the return.
+        // Effects and interactions: the record names the sender's identity of now, which the return is minted to
+        // when the sender's chain is closed; the earlier move first, then the return; the trackers are told of the
+        // earlier move once this hold is settled.
+        ticket.fromIdentity = senderIdentity;
+        IModule.TransferContext memory earlierMove;
         if (carriesAnEarlierMove) {
             store.validations[ticket.carriedFrom].toIdentity = senderIdentity;
-            _applyTheCarriedPartFirst(ticket, ticketId, token);
+            earlierMove = _applyTheCarriedPartFirst(ticket, ticketId, token);
         }
         returnedAmount = SecondHalfLib.closeHalfByHand(ticketId, awayClockTime, token);
+        if (carriesAnEarlierMove) ModuleSetLib.callAfterTransfer(earlierMove);
     }
 
     /// @dev Money on hold moved inside the closed chain whose cancel's bring home burned part of it: the move out of
@@ -767,16 +772,20 @@ library HoldLib {
         require(laterHoldId == bytes32(0), ErrorsLib.LaterHoldStillCarries(ticketId, laterHoldId));
         uint64 validUntil = ticket.secondHalfValidUntil;
         require(awayClockTime >= validUntil, ErrorsLib.AwayClockBeforeValidUntil(ticketId, awayClockTime, validUntil));
+        address senderIdentity = _identityNowOf(ticket.fromWallet, token);
         bool carriesAnEarlierMove = ticket.carriedFrom != bytes32(0);
-        address senderIdentity;
-        if (carriesAnEarlierMove) senderIdentity = _identityNowOf(ticket.fromWallet, token);
 
-        // Effects and interactions: the earlier move first, then the return of what burned.
+        // Effects and interactions: the record names the sender's identity of now, which what burned is minted to;
+        // the earlier move first, then the return of what burned; the trackers are told of the earlier move once
+        // this hold is settled.
+        ticket.fromIdentity = senderIdentity;
+        IModule.TransferContext memory earlierMove;
         if (carriesAnEarlierMove) {
             TicketLib.layout().validations[ticket.carriedFrom].toIdentity = senderIdentity;
-            _applyTheCarriedPartFirst(ticket, ticketId, token);
+            earlierMove = _applyTheCarriedPartFirst(ticket, ticketId, token);
         }
         returnedAmount = _mintWhatBurnedToTheSender(ticket, ticketId, token);
+        if (carriesAnEarlierMove) ModuleSetLib.callAfterTransfer(earlierMove);
     }
 
     /// @dev Mints what the cancel's bring home burned to the sender's identity contract: no wallet of it on the closed
@@ -834,13 +843,18 @@ library HoldLib {
 
     /// @dev This hold's sender spent tokens that were the earlier hold's uncounted credit: that earlier move happened
     ///  for the carried part, so it is applied first, from the earlier hold to this sender, and the part joins this
-    ///  hold as its sender's own money. The earlier hold keeps the rest, and ends once nothing is left of it.
-    function _applyTheCarriedPartFirst(ITickets.Ticket storage ticket, bytes32 ticketId, address token) private {
+    ///  hold as its sender's own money. The earlier hold keeps the rest, and ends once nothing is left of it. The
+    ///  trackers are not told here: the caller tells them once this hold is settled too.
+    /// @return move the earlier move, as the trackers are told it
+    function _applyTheCarriedPartFirst(ITickets.Ticket storage ticket, bytes32 ticketId, address token)
+        private
+        returns (IModule.TransferContext memory move)
+    {
         TicketLib.ValidationStorage storage store = TicketLib.layout();
         bytes32 earlierHoldId = ticket.carriedFrom;
         ITickets.Ticket storage earlierHold = store.validations[earlierHoldId];
         uint256 carried = ticket.carriedAmount;
-        IModule.TransferContext memory move = TransferContextLib.settlement(
+        move = TransferContextLib.settlement(
             earlierHold.fromChainKey,
             MovementKindLib.CROSS_CHAIN,
             earlierHold.fromIdentity,
@@ -863,26 +877,27 @@ library HoldLib {
         }
         ComplianceLedgerLib.movePosition(move.fromIdentity, move.toIdentity, move.fromWallet, move.toWallet, carried);
 
-        // Interactions
+        // The token's ledger
         IToken(token).finishMove(earlierHold.fromWallet, ticket.fromWallet, carried, earlierHoldId);
         IToken(token).putOnHold(ticket.fromWallet, carried, ticketId);
-        ModuleSetLib.callAfterTransfer(move);
     }
 
     /// @dev The move inside the closed chain, as far as the receiver still holds its tokens there as uncounted credit:
-    ///  that credit becomes the receiver's away balance out of this hold, the positions move and the trackers are
-    ///  told. What the receiver no longer holds stays on hold, short, as a cancel that burned less would leave it.
+    ///  that credit becomes the receiver's away balance out of this hold and the positions move. What the receiver no
+    ///  longer holds stays on hold, short, as a cancel that burned less would leave it. The trackers are told by the
+    ///  caller, once every hold is settled.
+    /// @return move the move applied, as the trackers are told it; an amount of zero applied nothing
     function _applyWhatTheReceiverHolds(
         ITickets.Ticket storage ticket,
         bytes32 ticketId,
         bytes calldata receiver,
         address token
-    ) private {
+    ) private returns (IModule.TransferContext memory move) {
         bytes32 receiverKey = ticket.toKey;
         uint256 credit = IToken(token).uncountedCreditOf(receiverKey);
         uint256 applied = ticket.moved;
         if (credit < applied) applied = credit;
-        IModule.TransferContext memory move = TransferContextLib.settlement(
+        move = TransferContextLib.settlement(
             ticket.fromChainKey,
             MovementKindLib.CROSS_CHAIN,
             ticket.fromIdentity,
@@ -908,10 +923,9 @@ library HoldLib {
         if (_breaksARuleNow(move, applied)) emit EventsLib.MoveBreachedRule(ticketId, ticket.fromChainKey, applied);
         ComplianceLedgerLib.movePosition(move.fromIdentity, move.toIdentity, move.fromWallet, move.toWallet, applied);
 
-        // Interactions
-        if (applied == 0) return;
+        // The token's ledger
+        if (applied == 0) return move;
         IToken(token).finishMove(ticket.fromWallet, receiver, applied, ticketId);
-        ModuleSetLib.callAfterTransfer(move);
     }
 
     /* ----- Private ----- */

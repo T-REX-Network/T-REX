@@ -53,8 +53,8 @@ import { SatelliteLiteMock } from "test/integration/mocks/SatelliteLiteMock.sol"
 /// @dev A planned change of an away chain's receipt route or peer. Home changes first and keeps the pair it had as
 ///      the former pair for four waiting times: every receipt the away token sent before it switched still lands on
 ///      it, an ask for the receipt of a ticket pinned to it still reaches the away token that holds the ticket, and a
-///      receipt that came on it inside the window and waits stays applicable after the window. Changes on one chain
-///      are planned four waiting times apart; the token does not refuse a second one.
+///      receipt that came on it inside the window and waits stays applicable after the window. A second planned
+///      change on one chain inside the window would drop that pair, so the token refuses it.
 contract PlannedRouteChangesTest is InteropSuiteTest {
 
     uint256 internal constant ALICE_HOME_BALANCE = 1000;
@@ -133,34 +133,100 @@ contract PlannedRouteChangesTest is InteropSuiteTest {
         polygonBridge.relay(tooLateIndex);
     }
 
-    /// @notice Changes are planned four waiting times apart, but the token does not refuse a second change inside
-    ///         the window: it passes, and the older pair is dropped, so a receipt on it is refused.
-    function test_setReceiptRoute_dropsTheOlderPair_whenASecondChangeComesInsideTheSwapWindow() public {
+    /// @notice A second change of the route inside the window would drop the older pair while receipts on it may
+    ///         still be on their way: it is refused, the older pair still lands receipts, and the change passes once
+    ///         the window ends.
+    function test_setReceiptRoute_reverts_when_aSecondChangeComesInsideTheSwapWindow() public {
         uint64 acceptedUntil = uint64(block.timestamp) + 4 * POLYGON_WINDOW;
         bytes32 neverSent = keccak256("a second half home never sent");
-        _changeRoute();
+        ERC7786GatewayMock nextBridge = _changeRoute();
         ERC7786GatewayMock thirdBridge = _newReceiptBridge(POLYGON);
         uint256 onTheOlderPair =
             _formerLiteSends(polygonBridge, MessageTypesLib.encodeSettlement(_secondHalfReceipt(neverSent)));
+        (bytes2 chainType, bytes memory chainReference) = _evmChain(POLYGON);
 
         vm.warp(acceptedUntil - 1);
-        _openEvmChain(token, POLYGON, address(thirdBridge));
+        vm.prank(deployer);
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.RouteChangedTooRecently.selector, polygon, acceptedUntil));
+        token.setReceiptRoute(
+            chainType, chainReference, address(thirdBridge), _awayChainSelector(POLYGON), _awayReceiptBridge(POLYGON)
+        );
 
-        assertEq(token.receiptRouteFor(polygon), address(thirdBridge), "the second change passes inside the window");
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.BridgeNotOnRoute.selector, address(polygonBridge), polygon));
+        assertEq(token.receiptRouteFor(polygon), address(nextBridge), "the route stays the new bridge");
+        vm.expectEmit(true, true, false, true, address(boundCompliance));
+        emit EventsLib.ReceiptUnknown(MessageTypesLib.halfKeyOf(neverSent, 1), polygon);
         polygonBridge.relay(onTheOlderPair);
+
+        vm.warp(acceptedUntil);
+        _openEvmChain(token, POLYGON, address(thirdBridge));
+        assertEq(token.receiptRouteFor(polygon), address(thirdBridge), "the change passes once the window ends");
     }
 
-    /// @notice A second peer change inside the window passes too.
-    function test_setPeer_passes_whenASecondChangeComesInsideTheSwapWindow() public {
+    /// @notice Moving to a new bridge and a new away token is two planned changes: the peer change right after the
+    ///         route change would leave tickets pinned to the old pair with no former pair, so it waits for the window.
+    function test_setPeer_reverts_when_aPlannedChangeComesInsideTheWindowOfARouteChange() public {
         uint64 acceptedUntil = uint64(block.timestamp) + 4 * POLYGON_WINDOW;
         _changeRoute();
 
         vm.warp(acceptedUntil - 1);
         vm.prank(deployer);
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.RouteChangedTooRecently.selector, polygon, acceptedUntil));
         token.setPeer(polygon, nextPeerEnvelope, false);
+        assertEq(token.peerFor(polygon), liteEnvelope, "the peer is not changed yet");
 
-        assertEq(token.peerFor(polygon), nextPeerEnvelope, "the second change passes inside the window");
+        vm.warp(acceptedUntil);
+        _changePeer();
+        assertEq(token.peerFor(polygon), nextPeerEnvelope, "the second change passes once the window ends");
+    }
+
+    /// @notice A hostile peer is replaced at once, inside the window of a planned change: the replacement drops the
+    ///         former pair anyway, since home cannot tell its receipts from honest ones.
+    function test_setPeer_replacesAHostilePeer_insideTheWindowOfAPlannedChange() public {
+        _changeRoute();
+
+        vm.prank(deployer);
+        token.setPeer(polygon, nextPeerEnvelope, true);
+
+        assertEq(token.peerFor(polygon), nextPeerEnvelope, "the hostile peer is replaced");
+        assertGt(token.hostileChangeEndsAt(polygon), block.timestamp, "and the chain is frozen");
+    }
+
+    /// @notice The same bridge set again changes no pair: it is not refused inside the window, it writes the away
+    ///         side again, and the former pair of the earlier change keeps landing receipts.
+    function test_setReceiptRoute_keepsTheFormerPair_whenTheSameBridgeIsSetAgainInsideTheWindow() public {
+        bytes32 neverSent = keccak256("a second half home never sent");
+        ERC7786GatewayMock nextBridge = _changeRoute();
+        uint256 onTheFormerPair =
+            _formerLiteSends(polygonBridge, MessageTypesLib.encodeSettlement(_secondHalfReceipt(neverSent)));
+        bytes memory nextAwayReceiptBridge = abi.encode(makeAddr("next away receipt bridge"));
+        uint64 awayChainSelector = _awayChainSelector(POLYGON);
+        nextBridge.setReceivingPolicy(awayChainSelector, nextAwayReceiptBridge, FULL_FINALITY);
+        (bytes2 chainType, bytes memory chainReference) = _evmChain(POLYGON);
+
+        vm.expectEmit(true, true, false, true, address(token));
+        emit EventsLib.ReceiptRouteSet(polygon, address(nextBridge), awayChainSelector, nextAwayReceiptBridge);
+        vm.prank(deployer);
+        token.setReceiptRoute(chainType, chainReference, address(nextBridge), awayChainSelector, nextAwayReceiptBridge);
+
+        vm.expectEmit(true, true, false, true, address(boundCompliance));
+        emit EventsLib.ReceiptUnknown(MessageTypesLib.halfKeyOf(neverSent, 1), polygon);
+        polygonBridge.relay(onTheFormerPair);
+    }
+
+    /// @notice The same peer set again changes no pair either: not refused inside the window, and the former pair
+    ///         keeps landing receipts.
+    function test_setPeer_keepsTheFormerPair_whenTheSamePeerIsSetAgainInsideTheWindow() public {
+        bytes32 neverSent = keccak256("a second half home never sent");
+        _changeRoute();
+        uint256 onTheFormerPair =
+            _formerLiteSends(polygonBridge, MessageTypesLib.encodeSettlement(_secondHalfReceipt(neverSent)));
+
+        vm.prank(deployer);
+        token.setPeer(polygon, liteEnvelope, false);
+
+        vm.expectEmit(true, true, false, true, address(boundCompliance));
+        emit EventsLib.ReceiptUnknown(MessageTypesLib.halfKeyOf(neverSent, 1), polygon);
+        polygonBridge.relay(onTheFormerPair);
     }
 
     /// @notice The window is four of the chain's waiting times after the change, the waiting time read as it is at

@@ -148,7 +148,7 @@ library ReceiptLib {
 
         // 4. A bad receipt is refused and blocks the chain that sent it.
         ITickets.Ticket storage ticket = store.validations[receipt.ticketId];
-        bool withoutTicket = _answersNoTicketHomeSent(ticket, recorded, receipt);
+        bool withoutTicket = _answersNoTicketHomeSent(ticket, recorded, receipt.half);
         if (_refusedAsBad(store, ticket, withoutTicket, halfKey, originChainKey, receipt)) return;
 
         // 5. A first-half receipt that no ticket home sent answers is put on hold under its sender, see {HoldLib}.
@@ -182,7 +182,7 @@ library ReceiptLib {
 
         ITickets.Ticket storage ticket = store.validations[receipt.ticketId];
         bool recorded = TicketLib.isRecorded(store, receipt.ticketId);
-        bool withoutTicket = _answersNoTicketHomeSent(ticket, recorded, receipt);
+        bool withoutTicket = _answersNoTicketHomeSent(ticket, recorded, receipt.half);
         if (withoutTicket) HoldLib.requireCanBeBookedNow(waiting.chainKey, receipt, token);
         if (!withoutTicket) _requireCanBeAppliedNow(receipt, waiting.chainKey, token);
         ITREXMessaging(token)
@@ -226,7 +226,7 @@ library ReceiptLib {
         TicketLib.ValidationStorage storage store = TicketLib.layout();
         ITickets.Ticket storage ticket = store.validations[receipt.ticketId];
         bool recorded = TicketLib.isRecorded(store, receipt.ticketId);
-        bool withoutTicket = _answersNoTicketHomeSent(ticket, recorded, receipt);
+        bool withoutTicket = _answersNoTicketHomeSent(ticket, recorded, receipt.half);
         bool canBeAppliedNow = _canBeAppliedNow(originChainKey, receipt, token);
         if (withoutTicket) canBeAppliedNow = HoldLib.canBeBookedNow(originChainKey, receipt, token);
         if (!canBeAppliedNow) {
@@ -248,15 +248,15 @@ library ReceiptLib {
     /// @dev Whether a receipt answers no ticket home sent: an id home has no record of, or a first-half receipt for
     ///  a move home wrote and never sent, waiting for approval or cancelled before it left. Such a receipt is never
     ///  applied as a move: it is put on hold, see {HoldLib}.
-    function _answersNoTicketHomeSent(
-        ITickets.Ticket storage ticket,
-        bool recorded,
-        MessageTypesLib.ReceiptMessage calldata receipt
-    ) private view returns (bool) {
+    function _answersNoTicketHomeSent(ITickets.Ticket storage ticket, bool recorded, uint8 half)
+        private
+        view
+        returns (bool)
+    {
         if (!recorded) return true;
         bool aMove = ticket.kind == ITickets.TicketKind.MOVE;
         bool neverSent = ticket.written && !ticket.sent;
-        return receipt.half == 0 && aMove && neverSent;
+        return half == 0 && aMove && neverSent;
     }
 
     /// @dev A good first-half receipt that no ticket home sent answers waits until it can be booked; its hash is
@@ -438,7 +438,8 @@ library ReceiptLib {
     /// @dev Whether a receipt answers a half home sent for a bring home, or for the cancel of money on hold with no
     ///  ticket, whose halves burn from the receiver, then return what burned. Half 0 is never such an answer. A
     ///  receipt naming no sender answers the move out that returns what was burned, and exists only once that move
-    ///  out is due; its zero answer that it expired unexecuted stays honest once close by hand returned the money. Any
+    ///  out is due; its zero answer that it expired unexecuted stays honest once close by hand returned the money, but
+    ///  never while a bring home is out under the half it names: no move out was sent under that number. Any
     ///  other must come from the burned wallet's chain, name that wallet and no receiver, and either
     ///  burn at most the half's amount for its latest half while it is out, or be a zero answer that a half it sent
     ///  expired unexecuted, the latest included once close by hand ended it. A burn for an older half would be a
@@ -454,6 +455,7 @@ library ReceiptLib {
         bool expiredUnexecuted = receipt.answer == MessageTypesLib.ReceiptAnswer.Expired && receipt.amount == 0;
         bool namesTheBurnedWallet = receipt.from.length != 0;
         if (!namesTheBurnedWallet) {
+            if (_namesAHalfThatBurns(ticket, receipt.half)) return (false, ITickets.ReceiptRefusal.WrongMoveOut);
             // A bring home's two wallets differ, so its wallet says where its half goes; a cancel's may be one wallet.
             bool returnsToTheSender = ticket.cancelReturnsToTheSender;
             if (ticket.written) returnsToTheSender = ticket.secondHalfToKey == ticket.fromKey;
@@ -480,6 +482,15 @@ library ReceiptLib {
         bool burnedForTheLatestHalf = answersTheLatestHalf && burnedAtMostItsAmount;
         bool answersAHalfRightly = burnedForTheLatestHalf || expiredUnexecuted;
         return (answersAHalfRightly, ITickets.ReceiptRefusal.AboveTheBringHome);
+    }
+
+    /// @dev Whether `half` was sent as a burn, so no move out was sent under that number: every half of an open bring
+    ///  home burns, and the latest half of a cancel of money on hold burns while its bring home is out.
+    function _namesAHalfThatBurns(ITickets.Ticket storage ticket, uint8 half) private view returns (bool) {
+        bool aBringHomeIsOut = TicketLib.aBringHomeIsOut(ticket);
+        bool anOpenBringHome = aBringHomeIsOut && ticket.written;
+        bool theCancelsBringHomeIsOutUnderIt = aBringHomeIsOut && half == ticket.half;
+        return anOpenBringHome || theCancelsBringHomeIsOutUnderIt;
     }
 
     /// @dev Whether a first-half receipt answers the ticket: from the chain the ticket went to, for the ticket's
@@ -794,9 +805,10 @@ library ReceiptLib {
 
     /// @dev A ticket is not cancelled over a receipt for it that waits and can be applied now: cancelling first
     ///  would release the reservation of a move home already holds the receipt of, and anyone can apply it instead.
-    ///  The caller already checked the token runs and the away chain is not blocked. A waiting receipt the sender's
-    ///  away balance no longer covers, or whose route check fails, cannot be applied, so it does not hold the
-    ///  cancel: it would lock the ticket open.
+    ///  The caller already checked the token runs and the away chain is not blocked. A waiting receipt the sender
+    ///  can no longer cover, or whose route check fails, cannot be applied, so it does not hold the cancel: it would
+    ///  lock the ticket open. The sender covers it as {applyWaitingReceipt} judges it: by its away balance, plus the
+    ///  uncounted credit it may carry when the receipt answers no ticket home sent, see {HoldLib-whatTheSenderMaySpend}.
     function _requireNoWaitingReceiptToApply(
         TicketLib.ValidationStorage storage store,
         bytes32 ticketId,
@@ -807,9 +819,12 @@ library ReceiptLib {
         ITickets.WaitingReceipt storage waiting = store.waitingReceipts[halfKey];
         if (waiting.bodyHash == bytes32(0)) return;
 
-        bool awayBalanceCoversIt = waiting.amount <= IToken(token).awayBalanceOf(ticket.fromWallet);
+        uint256 spendable = IToken(token).awayBalanceOf(ticket.fromWallet);
+        bool answersNoTicketHomeSent = _answersNoTicketHomeSent(ticket, true, 0);
+        if (answersNoTicketHomeSent) spendable = HoldLib.whatTheSenderMaySpend(store, ticket.fromWallet, token);
+        bool senderCoversIt = waiting.amount <= spendable;
         bool routeStillAdmitsIt = _routeStillAdmits(token, waiting, halfKey);
-        bool canBeAppliedNow = awayBalanceCoversIt && routeStillAdmitsIt;
+        bool canBeAppliedNow = senderCoversIt && routeStillAdmitsIt;
         require(!canBeAppliedNow, ErrorsLib.ApplyWaitingReceiptFirst(ticketId, waiting.chainKey));
     }
 

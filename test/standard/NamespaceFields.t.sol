@@ -390,6 +390,7 @@ contract NamespaceFieldsTest is Test {
         validationStorage.uncountedCreditFrom[KEY] = bytes32(uint256(55));
         validationStorage.ticketRouteVolumes[KEY] = TicketLib.TicketRouteVolume({ windowStart: 56, amount: 57 });
         validationStorage.asksPausedOn[KEY] = true;
+        validationStorage.latestValidUntilSent[KEY] = 38;
 
         // The develop version's fields keep their slots, and the new fields are appended after them.
         assertEq(_word(_field(base, 0)), 1, "defaultValidityWindow, no longer used");
@@ -430,6 +431,7 @@ contract NamespaceFieldsTest is Test {
         assertEq(_word(_field(volume, 0)), 56, "ticketRouteVolumes.windowStart");
         assertEq(_word(_field(volume, 1)), 57, "ticketRouteVolumes.amount");
         assertEq(_word(_entry(_field(base, 23), KEY)), 1, "asksPausedOn");
+        assertEq(_word(_entry(_field(base, 24), KEY)), 38, "latestValidUntilSent");
     }
 
     function _writeTicket(ITickets.Ticket storage ticket) private {

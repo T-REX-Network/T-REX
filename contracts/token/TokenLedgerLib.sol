@@ -59,8 +59,6 @@
 
 pragma solidity 0.8.30;
 
-import { IERC20Errors } from "@openzeppelin/contracts/interfaces/draft-IERC6093.sol";
-
 import { ErrorsLib } from "../libraries/ErrorsLib.sol";
 import { EventsLib } from "../libraries/EventsLib.sol";
 import { WalletKeyLib } from "../libraries/WalletKeyLib.sol";

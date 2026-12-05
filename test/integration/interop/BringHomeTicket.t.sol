@@ -304,6 +304,16 @@ contract BringHomeTicketTest is SecondHalvesSuiteTest {
         _assertRefused(id, _minted(id, 1, aliceOnA, BROUGHT), ITickets.ReceiptRefusal.WrongMoveOut);
     }
 
+    /// @notice No move out was sent for an open bring home, so a zero answer naming no sender cannot answer it: taken,
+    ///         it would make a second burn order owed while the first may still burn.
+    function test_receiveReceipt_refusesAnExpiredMoveOutShapedReceipt_whileTheBringHomeIsOpen() public {
+        bytes32 id = _bringHome(BROUGHT);
+
+        _assertRefused(id, _expired(id, 1, aliceOnA), ITickets.ReceiptRefusal.WrongMoveOut);
+
+        assertFalse(boundCompliance.ticketOf(id).secondHalfOwed, "no second burn order is owed");
+    }
+
     function test_receiveReceipt_refusesASecondBodyForTheSameHalf() public {
         bytes32 id = _bringHome(BROUGHT);
         _deliver(polygonGateway, _burned(id, 1, BROUGHT));

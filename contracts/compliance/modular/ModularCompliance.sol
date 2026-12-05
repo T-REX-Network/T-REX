@@ -70,7 +70,6 @@ import { IReceiptHandler } from "../../interop/IReceiptHandler.sol";
 import { ErrorsLib } from "../../libraries/ErrorsLib.sol";
 import { EventsLib } from "../../libraries/EventsLib.sol";
 import { MessageTypesLib } from "../../libraries/MessageTypesLib.sol";
-import { WalletKeyLib } from "../../libraries/WalletKeyLib.sol";
 import { ITREXRegistry } from "../../registry/interface/ITREXRegistry.sol";
 import { IToken } from "../../token/IToken.sol";
 import { AccessManagedOwnableUpgradeable } from "../../utils/AccessManagedOwnableUpgradeable.sol";
@@ -132,12 +131,17 @@ contract ModularCompliance is
 
         _bindToken(tokenAddress);
 
+        // An approval module is bound only while asks are paused. No ask can exist before this compliance is set
+        // up, so asks are paused while the first modules are added and run again once they are.
+        TicketLib.ValidationStorage storage store = _validationStorage();
+        store.asksPaused = true;
         for (uint256 i = 0; i < modules.length; i++) {
             _addModule(modules[i]);
             if (i < moduleSettings.length) {
                 _callModuleFunction(moduleSettings[i], modules[i]);
             }
         }
+        store.asksPaused = false;
     }
 
     /**

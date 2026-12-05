@@ -44,8 +44,12 @@ All notable changes to this project will be documented in this file.
     stay, on `ITickets`. On the compliance's ledger: `onHoldForwardOf(chainKey)` and `reservedFromOf(chainKey)`.
   - *Changed functions, and the rules of the new ones.* `setPeer(chainKey, peer, replacesAHostilePeer)` takes a
     third parameter. A planned change (`false`) keeps the former pair for four waiting times of the away chain; a
-    second change inside that window drops the older pair, so changes are planned four waiting times apart, which the
-    token does not check. A hostile replacement (`true`) keeps no former pair and freezes asks, ticket sends, asks for
+    second planned change of the route or the peer inside that window would drop the former pair, so
+    `setReceiptRoute` and `setPeer` refuse it with `RouteChangedTooRecently(chainKey, allowedAt)`. Moving to a new
+    bridge and a new away token is therefore two planned changes, four waiting times apart. The same bridge or the
+    same peer set again is no change: it is never refused and keeps the former pair (`setReceiptRoute` still writes
+    the bridge's away side). A closed route has no pair to drop and is set again at once. A hostile replacement
+    (`true`) keeps no former pair and freezes asks, ticket sends, asks for
     receipts and cancels for that chain for four waiting times (`hostileChangeEndsAt`); receipts land, halves and
     bring homes go out, and every close by hand but the cancel of an open move or of one waiting for approval runs.
     After either change, a half that is not a ticket goes again only to the peer it was pinned to, through its pinned
@@ -107,7 +111,8 @@ All notable changes to this project will be documented in this file.
     `HeldReceiptBreaksItsTerms`, `HostileChangeNotOver`, `LaterHoldStillCarries`, `NoAsksLeft`, `NoNewHalfLeft`,
     `NoWaitingReceipt`, `NotACrossChainMove`, `NotAReceiptBridge`, `NotAnAwayChain`,
     `NotEnoughGasForTheSecondHalf`, `NotWaitingForApproval`, `ReceiptRouteNotClosed`, `RequestAboveBalance`,
-    `SecondHalfNotOwed`, `SendNotDue`, `TicketAlreadyWritten`, `TicketNotCancellable`, `TooManyOpenTickets`, `UnknownTicket`, `ValidityWindowOutOfRange(duration,
+    `PerTicketCapLoweredTooEarly`, `RouteChangedTooRecently`, `SecondHalfNotOwed`, `SendNotDue`,
+    `TicketAlreadyWritten`, `TicketNotCancellable`, `TooManyOpenTickets`, `UnknownTicket`, `ValidityWindowOutOfRange(duration,
     mustBeAtMost)`, `WaitingTimeNotSet`, `WaitingTimeTooShort`, `WrongFinality(bridge, chainKey)`. Deleted:
     `ChainInboundPaused`, `ChainNotPartOfValidation`, `DelegationMismatch`, `InvalidRequestedRange` (an ask with
     `requestedMin` above `requestedMax` reverts `EmptyValidationRange(requestedMin, requestedMax)`), `FastRouteIsFinalRoute`,
@@ -138,8 +143,8 @@ All notable changes to this project will be documented in this file.
     manager: cancelling is open to anyone.
   - *Settings, with OpenZeppelin's values for Base.* Measured times per away chain (`setMeasuredTimes`): clock lead
     30 s, full finality delivery 1,148 s, reorg slot shift 60 s. On chain, a waiting time must be at least one hour
-    and above the full finality delivery plus the clock lead; a validity window at most one day, the ceiling
-    OpenZeppelin asks for with no number given (the staleness the product accepts). The other sizing
+    and above the full finality delivery plus the clock lead; a validity window at most one day, a product bound
+    rather than a sizing result, until the owner gives another. The other sizing
     conditions (OpenZeppelin's shortest validity window 372 s and shortest waiting time 5,485 s, its clock lag of
     120 s with the reorg slot shift inside it) are checked off chain. Validity windows
     (`setValidityWindows`): 25 minutes for every ticket, on the ticket route and on the receipt route. The ticket
@@ -147,7 +152,9 @@ All notable changes to this project will be documented in this file.
     run at full finality: before the rollout gates are live, and during a health gate trip. Waiting time per away
     chain (`setWaitingTime`): 95 minutes. OpenZeppelin gives no values for the ask limits (`setAskLimits`: open
     tickets and asks per identity, the ask window, the smallest amount) or the ticket caps (`setTicketLimits`: per
-    ticket and per window): the operator sizes them. A receipt whose delivery sends a second
+    ticket and per window): the operator sizes them. Lowering the per-ticket cap waits until the latest valid until
+    of a ticket sent toward that chain has passed (`PerTicketCapLoweredTooEarly(chainKey, allowedAt)`): a copy sent
+    under the higher cap may still be executed, and its honest receipt would echo a maximum above the new cap. A receipt whose delivery sends a second
     half reverts unless 550,000 gas is left for that send (449,545 gas at most measured with the test bridge), so a
     receipt route needs a delivery gas limit of at least about 1,250,000 gas; measure it again with the production
     bridge.
@@ -157,7 +164,8 @@ All notable changes to this project will be documented in this file.
     in slots 0 to 6, unused, and appends from slot 7 `validityWindows`, `waitingTimes`, `validations` (the
     `ITickets.Ticket` records, at slot 9), `waitingReceipts`, `receiptHashes`, `ticketLimits`, `blockedAwayChains`,
     `measuredTimes`, `latestStopWaitingAt`, `asksPaused`, `askLimits`, `askLimitOverrides`, `identityAsks`,
-    `openBringHome`, `uncountedCreditFrom`, `ticketRouteVolumes` and `asksPausedOn`.
+    `openBringHome`, `uncountedCreditFrom`, `ticketRouteVolumes`, `asksPausedOn` and `latestValidUntilSent` (the
+    latest valid until of a ticket sent toward each away chain, read by `setTicketLimits`).
     `erc3643.storage.TREXMessaging` (the token) keeps every field at its slot and appends the new ones: `routes`
     is read as `receiptRoutes` and `fastRoutes` as `ticketRoutes`, `pinnedRoutes`, `pinnedPeers` and
     `inboundPaused` stay in slots 5 to 7 unused, and `pins` (one pin per half: its bridge, its peer's key, then
@@ -176,6 +184,21 @@ All notable changes to this project will be documented in this file.
     fields and appends `onHoldForward` and `reservedFrom` at its end; `IComplianceLedger` gains `onHoldForwardOf`
     and `reservedFromOf`, so its interface id changes. `TREXCompliance`, `TREXEligibility`, `TREXIdentityRegistryStorage`, `TREXAccessManager` and the other modules' namespaces are
     unchanged.
+  - *Fixes to money on hold, receipts and wallets.* A short cancel that resumes once carried credit comes back
+    counts its new halves from zero again, so its next bring home is never refused with `NoNewHalfLeft`. A suite
+    deployed with an approval module among its first modules binds it: `ModularCompliance.init` pauses asks while it
+    adds them, since no ask exists yet, and runs them again after. `cancelTickets` judges a waiting receipt that
+    answers no ticket home sent as `applyWaitingReceipt` does, by the sender's away balance plus the uncounted credit
+    it may carry, and refuses the cancel with `ApplyWaitingReceiptFirst` when that covers it. A receipt naming no
+    sender for a half that burns (any half of an open bring home, or the latest half of a hold's cancel while its
+    bring home is out) is refused as `WrongMoveOut` and blocks its chain, a zero answer included: no move out was sent
+    under that number. Taking money on hold and closing it by hand use the sender's identity of now, written on the
+    record, so a sender linked only after its receipt was booked moves its own position and gets the return at its
+    identity contract, instead of reverting. A wallet envelope must name both a chain and an address, and an EVM
+    chain id of zero is not canonical (`NonCanonicalInteroperableAddress`; a receipt naming such a wallet is refused
+    and blocks its chain instead of reverting its delivery). Close by hand tells the trackers of the carried earlier
+    move only once the hold it closes is settled, then of the hold's own move. `AwayChainVolumeModule` starts the
+    window of a chain never counted at its first move counted.
   - *Docs and the away token the tests run against.* `docs/satellite-lite.md` names the `AnotherValidUntil` refusal
     (a still open answer on home's own ask block hash echoing another valid until: nothing applied, its chain
     blocked) and why home need not know a receipt's away bridge. `docs/compliance-modules.md` states `DELEGATION`

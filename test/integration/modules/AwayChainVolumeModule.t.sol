@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0
 pragma solidity 0.8.30;
 
+import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
+import { ERC1967Utils } from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
+import { IERC165 } from "@openzeppelin/contracts/utils/introspection/IERC165.sol";
 
 import { ITickets } from "contracts/compliance/modular/ITickets.sol";
 import { MovementKindLib } from "contracts/compliance/modular/MovementKindLib.sol";
@@ -24,7 +27,7 @@ contract AwayChainVolumeModuleTest is InteropSuiteTest {
     uint256 internal constant ALICE_AWAY_BALANCE = 1000;
     uint256 internal constant LIMIT = 100;
     uint64 internal constant WINDOW = 1 hours;
-    /// @dev A chain's clock long past one window: a chain never counted has a window from zero, over only then.
+    /// @dev A real chain's clock, long past one window.
     uint256 internal constant A_REAL_CHAINS_CLOCK = 1_750_000_000;
 
     AwayChainVolumeModule internal volumeRule;
@@ -341,6 +344,57 @@ contract AwayChainVolumeModuleTest is InteropSuiteTest {
         assertEq(_roomOn(polygon), LIMIT - counted, "counted under the calling compliance");
         move.amountMax = 0;
         assertEq(volumeRule.checkTransfer(move), type(uint256).max, "the other compliance has no limit");
+    }
+
+    /// @notice A window longer than the chain's clock: the first move counted still starts the window at once, so it
+    ///         ends one window after that move, never at the window's length from time zero.
+    function test_afterTransfer_startsTheFirstWindowAtTheFirstMove_whenTheWindowIsLongerThanTheClock() public {
+        uint64 longerThanTheClock = uint64(block.timestamp) + WINDOW;
+        uint256 counted = 70;
+        _setLimit(polygon, LIMIT, longerThanTheClock);
+        _moveInsidePolygon(counted);
+
+        vm.warp(uint256(longerThanTheClock) + 1);
+
+        assertEq(_roomOn(polygon), LIMIT - counted, "the window started at the move is still running");
+    }
+
+    function test_name_isTheModulesName() public view {
+        assertEq(volumeRule.name(), "AwayChainVolumeModule");
+    }
+
+    function test_isPlugAndPlay_isTrue() public view {
+        assertTrue(volumeRule.isPlugAndPlay(), "binds anywhere");
+    }
+
+    function test_canComplianceBind_isTrue_forAnyCompliance() public {
+        assertTrue(volumeRule.canComplianceBind(address(boundCompliance)));
+        assertTrue(volumeRule.canComplianceBind(makeAddr("anotherCompliance")));
+    }
+
+    function test_supportsInterface_answersForTheModuleAndErc165Only() public view {
+        assertTrue(volumeRule.supportsInterface(type(IModule).interfaceId), "IModule");
+        assertTrue(volumeRule.supportsInterface(type(IERC165).interfaceId), "IERC165");
+        assertFalse(volumeRule.supportsInterface(bytes4(0x12345678)), "anything else");
+    }
+
+    /// @notice The suite's AccessManager admin, this test contract, holds the role an upgrade needs.
+    function test_upgradeToAndCall_upgrades_whenTheCallerHoldsTheRole() public {
+        address newImplementation = address(new AwayChainVolumeModule());
+
+        volumeRule.upgradeToAndCall(newImplementation, "");
+
+        bytes32 implementationSlot = vm.load(address(volumeRule), ERC1967Utils.IMPLEMENTATION_SLOT);
+        assertEq(address(uint160(uint256(implementationSlot))), newImplementation, "the new implementation");
+    }
+
+    function test_upgradeToAndCall_reverts_when_theCallerHasNoRole() public {
+        address newImplementation = address(new AwayChainVolumeModule());
+        address stranger = makeAddr("stranger");
+
+        vm.prank(stranger);
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, stranger));
+        volumeRule.upgradeToAndCall(newImplementation, "");
     }
 
     function test_moduleTypes_namesARuleAndATracker() public view {

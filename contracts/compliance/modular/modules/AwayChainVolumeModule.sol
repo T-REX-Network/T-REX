@@ -135,26 +135,26 @@ contract AwayChainVolumeModule is AbstractModuleUpgradeable, AccessManagedOwnabl
     ///  `addAndSetModule` or `callModuleFunction`. A new window length also moves the end of the window running now.
     ///  To lift a limit, set `type(uint256).max`. Emits `VolumeLimitSet`. Home's own key is refused: the limit stands
     ///  against a hostile away token, and a home wallet's move out has none on its sending side.
-    /// @param _chainKey the away chain, keyed as `MessageTypesLib.chainKey` computes it
-    /// @param _limitPerWindow the most that may leave the chain in one window
-    /// @param _window the length of a window, in seconds; must be positive
-    function setVolumeLimit(bytes32 _chainKey, uint256 _limitPerWindow, uint64 _window) external onlyComplianceCall {
-        require(_window != 0, ErrorsLib.ZeroDuration());
+    /// @param chainKey the away chain, keyed as `MessageTypesLib.chainKey` computes it
+    /// @param limitPerWindow the most that may leave the chain in one window
+    /// @param window the length of a window, in seconds; must be positive
+    function setVolumeLimit(bytes32 chainKey, uint256 limitPerWindow, uint64 window) external onlyComplianceCall {
+        require(window != 0, ErrorsLib.ZeroDuration());
         bytes32 homeChainKey = keccak256(InteroperableAddress.formatEvmV1(block.chainid));
-        require(_chainKey != homeChainKey, ErrorsLib.NotAnAwayChain(_chainKey));
+        require(chainKey != homeChainKey, ErrorsLib.NotAnAwayChain(chainKey));
 
         VolumeLimit storage limit =
-            _getAwayChainVolumeStorage().volumeLimits[msg.sender][getNonce(msg.sender)][_chainKey];
-        limit.limitPerWindow = _limitPerWindow;
-        limit.window = _window;
-        emit VolumeLimitSet(msg.sender, _chainKey, _limitPerWindow, _window);
+            _getAwayChainVolumeStorage().volumeLimits[msg.sender][getNonce(msg.sender)][chainKey];
+        limit.limitPerWindow = limitPerWindow;
+        limit.window = window;
+        emit VolumeLimitSet(msg.sender, chainKey, limitPerWindow, window);
     }
 
-    /// @dev The limit `_compliance` set on one away chain; a zero `window` means none was set.
-    /// @param _compliance the compliance the limit belongs to
-    /// @param _chainKey the away chain
-    function volumeLimitOf(address _compliance, bytes32 _chainKey) external view returns (VolumeLimit memory) {
-        return _getAwayChainVolumeStorage().volumeLimits[_compliance][getNonce(_compliance)][_chainKey];
+    /// @dev The limit `compliance` set on one away chain; a zero `window` means none was set.
+    /// @param compliance the compliance the limit belongs to
+    /// @param chainKey the away chain
+    function volumeLimitOf(address compliance, bytes32 chainKey) external view returns (VolumeLimit memory) {
+        return _getAwayChainVolumeStorage().volumeLimits[compliance][getNonce(compliance)][chainKey];
     }
 
     /// @inheritdoc IModule
@@ -176,9 +176,9 @@ contract AwayChainVolumeModule is AbstractModuleUpgradeable, AccessManagedOwnabl
         IComplianceLedger ledger = IComplianceLedger(ctx.compliance);
         uint256 onHoldForward = ledger.onHoldForwardOf(fromChainKey);
         uint256 reservedByOpenTickets = ledger.reservedFromOf(fromChainKey);
-        uint256 left = doneInTheWindow + onHoldForward + reservedByOpenTickets;
-        if (left >= limit.limitPerWindow) return 0;
-        return limit.limitPerWindow - left;
+        uint256 used = doneInTheWindow + onHoldForward + reservedByOpenTickets;
+        if (used >= limit.limitPerWindow) return 0;
+        return limit.limitPerWindow - used;
     }
 
     /// @inheritdoc IModule
@@ -242,8 +242,10 @@ contract AwayChainVolumeModule is AbstractModuleUpgradeable, AccessManagedOwnabl
     function _authorizeUpgrade(address) internal override restricted { }
 
     /// @dev Whether the window of `volume` is over: `window` seconds passed since it started. A chain never counted
-    ///  has a window from zero, long over.
+    ///  has no window yet, so its first move counted starts one, whatever the clock and the window length.
     function _windowIsOver(Volume storage volume, uint64 window) private view returns (bool) {
+        bool neverCounted = volume.windowStart == 0;
+        if (neverCounted) return true;
         uint256 windowEnd = uint256(volume.windowStart) + window;
         return block.timestamp >= windowEnd;
     }

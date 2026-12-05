@@ -210,7 +210,9 @@ ledger: the second one sees the first one's pending amount, as it would see an i
 
 An `APPROVAL` module is bound, removed or filed again only while asks are paused for the whole token
 (`setAsksPaused(0, true)`, otherwise `AsksNotPaused`): whether a ticket waits for an approver is written at its ask, and a
-change inside a home block a reorg drops would leave one fork's ticket waiting and the other's not. A module change
+change inside a home block a reorg drops would leave one fork's ticket waiting and the other's not. A suite deployed
+with an `APPROVAL` module among its first modules binds it all the same: no ask exists before the compliance is set
+up, so `init` pauses asks while it adds its modules and runs them again after. A module change
 does not wait for open tickets: `addModule`, `addAndSetModule`, `removeModule`, `resyncModuleTypes` and
 `callModuleFunction` run while tickets are open, since a ticket keeps what was decided at its ask. Only unbinding
 the compliance from its token waits: it is refused with `ValidationsPending` while the reserved total is above zero,
@@ -273,7 +275,7 @@ make leave in a window, per compliance:
   (`reservedFromOf(chainKey)`, at their `amountMax`): the ask is narrowed to it, and refused once nothing is left. So is home's decision for a second half: a move whose
   chain is full by then goes back to its sender. A native movement carries no chain and is never limited.
 - `afterTransfer` counts a move once, when it is done, on the chain it left. A window starts at the first move counted
-  after the last window ended, and the next window opens the chain again.
+  on the chain, or the first one after the last window ended, and the next window opens the chain again.
 
 Limits, stated plainly:
 

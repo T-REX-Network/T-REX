@@ -82,7 +82,9 @@ chain (chain type `0x0000`) there is one spelling, the one `InteroperableAddress
 
 A wallet on Base is `0x0001 0000 02 2105 14 <20 bytes>`. Its key is `keccak256` of those bytes
 (`WalletKeyLib.canonicalKey`); an envelope with trailing bytes, a padded address, or an empty or zero-led chain
-reference names the same wallet under another key and is refused (`NonCanonicalInteroperableAddress`). A spender's
+reference names the same wallet under another key and is refused (`NonCanonicalInteroperableAddress`), and so is
+chain id 0. On any chain type a wallet names both a chain reference and an address: an envelope with either one
+empty names no wallet and is refused the same way. A spender's
 key is `keccak256` of its envelope, and zero when the ticket names no spender. A chain's key is `keccak256` of the
 envelope with an empty address, `0x0001 0000 02 2105 00` for Base (`MessageTypesLib.chainKey`). Home checks the
 spelling of EVM envelopes only: no non-EVM chain type has its exact encoding listed here, so no receipt route is set
@@ -199,6 +201,15 @@ depends on which block, or in which order, its transaction landed. That holds fo
 | `RECEIPT` | MUST wait for the satellite chain's finality | the reference chain applies a report once and cannot take it back; a receipt or a burn its chain later reorgs away would stay on the ledger for a movement that never happened |
 | `MOVE_OUT`, `BRING_HOME` | MUST wait for finality | they move value: home sends them only on its receipt route, at full finality |
 
+Sizing the ticket caps (`setTicketLimits(chainKey, perTicketCap, perWindowCap)`): set the per-window cap to half the
+exposure the issuer accepts from one home reorg on that chain, since a reorg that spans the end of one window and the
+start of the next can expose twice the per-window cap, and set the per-ticket cap below the per-window cap. Both only
+matter once the ticket route leaves finality: a ticket sent at full finality cannot be dropped by a home reorg.
+
+With an approval module bound, a ticket waits for its approver before it is sent, on the receipt route, and its
+valid until is still counted from the ask. The receipt route's validity window (`setValidityWindows`) must therefore
+also cover the time the approvers take to answer, or approved tickets expire before the away token can execute them.
+
 A Lite that executes a validation before finality owns the reorg exposure, and the reference chain bounds it to
 that chain. Three things can happen to an issuance after the Lite acted on it, and each has one outcome:
 
@@ -221,7 +232,11 @@ that chain. Three things can happen to an issuance after the Lite acted on it, a
   then a `MOVE_OUT` of what burned back to the sender; when the tokens left the sender's chain, it is a `MOVE_OUT`
   back to the sender. A bring home that burns less than it asked, zero included, leaves the rest on hold
   (`CancelHoldShort`) and is not sent again until credit comes back to the receiver. A cancel already started is not
-  started again (`TicketNotCancellable`). A receipt for a ticket home
+  started again (`TicketNotCancellable`). A receiver that spends its uncounted credit in a dropped ask of its own
+  gives a receipt whose money on hold carries that credit from the earlier hold, and the two are linked. One money on
+  hold carries credit from at most one earlier hold, and an earlier hold is carried by at most one later one: a second
+  receipt that spends the same credit waits (`ReceiptWaiting`) until that link ends, when the earlier hold is taken
+  (the credit becomes the wallet's away balance) or the first carrier's cancel gives the credit back. A receipt for a ticket home
   wrote and never sent (waiting for approval, or cancelled before it left) is put on hold the same way, never applied
   as that ticket's move.
 - **Mined again in another block.** The id is the same and the ask block hash is not: the copy home now holds may
@@ -325,9 +340,19 @@ Home keeps the route and peer the chain had as its former pair and takes every r
 of that away chain: home keeps the time of the change and reads the waiting time from the compliance on every use,
 so changing the waiting time moves the end of a window already running, and of a hostile change's freeze too. The
 Lite switches only after home's change is final, early enough that its last receipts on the old pair land inside
-those four waiting times. A second change of route or peer on that chain inside the window is not refused: it keeps
-the pair the chain has then and drops the older one. So the operator plans changes of one chain at least four of its
-waiting times apart; the token does not check it. A change while the route is closed keeps no former pair. A receipt
+those four waiting times. A second planned change of route or peer on that chain inside the window would drop the
+former pair, so the token refuses it (`RouteChangedTooRecently(chainKey, allowedAt)`). Moving a chain to a new bridge
+and a new away token is therefore two planned changes, four waiting times apart: `setReceiptRoute` first, then
+`setPeer` once its window ended, or the other way round. The same bridge or the same peer set again is no change: it
+is never refused and keeps the former pair (`setReceiptRoute` with the same bridge only writes its away side again). A
+change while the route is closed keeps no former pair, and a closed route is set again at once.
+
+A planned peer change to a new away token address that does not carry the old one's stored receipts needs one more
+step: every open ticket pinned to the old peer is reconciled (its receipt applied, or the ticket cancelled after an
+unanswered ask) before the four waiting times end. Inside the window an ask for its receipt still goes to the old peer,
+which holds the ticket; after it, the ask goes to the new peer, which never saw the ticket and honestly answers that it
+expired unexecuted. Home would then end a ticket the old away token executed, and the old peer's real receipt, coming
+later, is refused as another body for that half and blocks the chain. A receipt
 that came on the former pair inside the window and then waited (chain blocked, token stopped) stays applicable after
 the window ends. The accepted cost: an old peer that turns hostile inside the window can have home apply receipts it
 forges, for any ticket of that chain. When an away chain is first opened, set its peer before its receipt route: a
@@ -356,7 +381,7 @@ Closing a receipt route that is already closed changes nothing and emits `Receip
 | a second-half receipt for an id home has no record of | `ReceiptUnknown`, consumed, nothing written, nothing blocked |
 | a good receipt that cannot be applied yet: the token stopped, its away chain blocked, or the sender's away balance too low (for a receipt with no ticket, its away balance and the uncounted credit it may carry) | `ReceiptWaiting`, consumed and kept under its half with the bridge and peer that brought it, nothing blocked; anyone applies it with `applyWaitingReceipt` once it can be, after the route check runs again on that bridge and peer; the same receipt delivered again then applies it too |
 | 6: wrong wallets, a chain the ticket was not sent to, or a half home never sent | `ReceiptRefused` (`WrongWallets`, `WrongChain`, `HalfNotSent`), consumed, nothing applied, the compliance blocks that away chain; the ticket stands |
-| 9: a move out's receipt from a chain the half was not sent to, naming a sender, minting another amount, or minting an older half | `ReceiptRefused` (`WrongChain`, `WrongWallets`, `WrongMoveOut`, `HalfNotSent`, `AnotherBody`), consumed, nothing applied, the compliance blocks that away chain |
+| 9: a move out's receipt from a chain the half was not sent to, naming a sender, minting another amount, or minting an older half; or any receipt naming no sender, a zero answer included, for a half that burns (any half of an open bring home, or the latest half of a hold's cancel while its bring home is out) | `ReceiptRefused` (`WrongChain`, `WrongWallets`, `WrongMoveOut`, `HalfNotSent`, `AnotherBody`), consumed, nothing applied, the compliance blocks that away chain |
 | a move out's receipt with less gas left than home's send of a new half needs, where one is sent | reverts with `NotEnoughGasForTheSecondHalf` and stays deliverable: home asks for 550,000 gas left before that send |
 | a zero answer (`Expired`) that comes late for a half close by hand already decided, or for an older half, judged against the wallet that half was sent to | `ReceiptApplied`, consumed, nothing changes, nothing blocked |
 | 5: a ticket's receipt that moved something, with an amount outside the range, or other terms echoed, under home's own ask block hash; or, under another ask block hash, a copy above `requestedMax` or the per-ticket cap, or any copy at all of a ticket that waited for an approval | applied as it happened, then the compliance blocks that away chain |
@@ -421,10 +446,11 @@ on the bridge and peer that brought it, so one from a bridge distrusted meanwhil
   deleted while a satellite position is outstanding is re-registered first.
 - **A lost message is recovered by retry, not by write-off.** A bring home is not cancelled; it ends on its receipt,
   or by close by hand while its chain is closed.
-- **Lowering a per-ticket cap.** `setTicketLimits` lowers the cap at once, and a receipt is judged against the cap
-  in force when it lands. A copy sent under the old cap can echo a maximum above the new one and block an honest
-  chain. The operator lowers a chain's per-ticket cap only once every ticket sent to it under the old cap is past its
-  valid until.
+- **Lowering a per-ticket cap.** A receipt is judged against the cap in force when it lands, so a copy sent under
+  a higher cap could echo a maximum above a lowered one and block an honest chain. `setTicketLimits` therefore lowers
+  a chain's per-ticket cap only once the latest valid until of a ticket sent toward it has passed
+  (`PerTicketCapLoweredTooEarly`); every new ticket pushes that time forward, so the cap is lowered while asks are
+  paused. That time is home's own record: a home reorg that drops a ticket's send drops its valid until from it too.
 
 The residues OpenZeppelin's model accepts, which no rule here removes:
 

@@ -238,8 +238,8 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
 
     /// @inheritdoc IERC20
     /// @dev The whole issuance: the native ERC-20 supply, plus every away balance, plus the money on hold.
-    ///  A home wallet's move out, a bring home or a move ending at home moves between the two terms and never changes
-    ///  the sum; only a mint or a burn does.
+    ///  A home wallet's move out, a bring home or a move ending at home moves between these three terms and never
+    ///  changes the sum; only a mint or a burn does.
     ///
     ///  The register reports the issuance, not the native float, and the events say so at the cost of one
     ///  trade-off. A native-to-bridged move emits `Transfer(holder, 0x0)` deliberately: that is what makes
@@ -248,8 +248,8 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
     ///  `SettledToNative` are the reconciliation for anyone deriving it that way, and
     ///  `totalSupply() - totalAwayBalance() - totalOnHold()` is the native float. An escrow address holding the delegated float
     ///  would keep Transfer-summing whole and was rejected: it would show the token holding its own supply.
-    ///  `INV-7` sums the buckets to this figure and asserts that escrow is never there; `INV-8` holds
-    ///  `totalAwayBalance` to the positions, whichever transition moved it.
+    ///  The three terms always add up to this figure, and no escrow address ever holds part of it; the total away
+    ///  balance always matches the positions the compliance counts, whichever move changed it.
     function totalSupply() public view override(ERC20Upgradeable, IERC20) returns (uint256) {
         TokenLedgerLib.TokenStorage storage tokenStorage = TokenLedgerLib.layout();
         return super.totalSupply() + tokenStorage.totalAwayBalance + tokenStorage.totalOnHold;
@@ -276,17 +276,16 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
     }
 
     /// @inheritdoc IToken
-    /// @dev No pause guard: a reservation moves no tokens, it only records what a validation may later draw.
-    ///  Issuance itself is allowed while the token is paused, and the reservation has to follow it, or a paused
-    ///  token would issue validations with nothing held against the wallet they draw from.
+    /// @dev No pause guard of its own: a reservation moves no tokens, it only records what a ticket may later draw.
+    ///  The compliance refuses asks and bring homes while the token is paused, so no reservation is made then.
     function reserveForTicket(bytes calldata wallet, uint256 amount) external {
         _requireBoundCompliance();
         TokenLedgerLib.reserve(wallet, amount);
     }
 
     /// @inheritdoc IToken
-    /// @dev No pause guard, for the reason `reserveForTicket` gives: a discard while the token is paused
-    ///  must still give the wallet its room back.
+    /// @dev No pause guard of its own: the compliance refuses cancels while the token is paused, but an approver's
+    ///  answer that narrows or refuses a ticket waiting for approval still gives the wallet its room back then.
     function releaseFromTicket(bytes calldata wallet, uint256 amount) external {
         _requireBoundCompliance();
         TokenLedgerLib.release(wallet, amount);

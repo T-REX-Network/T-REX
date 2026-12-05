@@ -126,14 +126,6 @@ library ComplianceLedgerLib {
         layout().pendingTotal -= amountMax;
     }
 
-    /// @dev Undoes the identities' rows of {reservePending}. Only a validation that wrote them gets here, so
-    ///  never a relocation.
-    function releasePendingOfIdentities(address fromIdentity, address toIdentity, uint256 amountMax) internal {
-        Ledger storage ledger = layout();
-        ledger.pendingOut[fromIdentity] -= amountMax;
-        ledger.pendingIn[toIdentity] -= amountMax;
-    }
-
     /// @dev Moves `amount` of position from one identity to the other: one side loses it, the other gains it.
     ///
     ///  A relocation between two wallets of one identity is not a change of ownership, so nothing moves.

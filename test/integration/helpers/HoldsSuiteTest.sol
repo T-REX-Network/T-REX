@@ -130,6 +130,28 @@ abstract contract HoldsSuiteTest is InteropSuiteTest {
         polygonGateway.relay(bobReceipt);
     }
 
+    /// @dev Alice to a new polygon wallet 2, then that wallet to `to` 2, both dropped by one reorg that also dropped the
+    ///  wallet's link, both receipts booked: the later hold names no sender identity and carries Alice's credit. The
+    ///  wallet is then linked to Bob's identity again, as the link mined again would.
+    /// @return aliceId the money on hold under Alice
+    /// @return laterId the money on hold under the new wallet
+    /// @return laterWallet the new wallet, linked to Bob's identity now
+    function _bookTwoDroppedAsksThroughAWalletLinkedLate(bytes memory to)
+        internal
+        returns (bytes32 aliceId, bytes32 laterId, bytes memory laterWallet)
+    {
+        uint256 amount = 2;
+        Account memory linkedLate = makeAccount("linkedLateOnPolygon");
+        laterWallet = InteroperableAddress.formatEvmV1(POLYGON, linkedLate.addr);
+        uint256 aliceReceipt;
+        uint256 laterReceipt;
+        (aliceId, _lastAliceSalt, aliceReceipt) = _droppedAsk(aliceOnPolygon, aliceSat, laterWallet, amount);
+        (laterId, _lastBobSalt, laterReceipt) = _droppedAsk(linkedLate, laterWallet, to, amount);
+        polygonGateway.relay(aliceReceipt);
+        polygonGateway.relay(laterReceipt);
+        _linkSatelliteWallet(bobIdentity, POLYGON, linkedLate);
+    }
+
     /// @dev Alice to Bob 2 dropped and booked; Bob spends `spent` of it on Charlie in a dropped ask whose receipt is
     ///  lost on the way: only the away token sending it again can deliver it.
     /// @return aliceId the money on hold under Alice

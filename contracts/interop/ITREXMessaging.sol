@@ -81,6 +81,7 @@ interface ITREXMessaging {
     error NotAReceiptBridge(address bridge);
     error BridgeNotTrusted(address gateway);
     error WrongFinality(address bridge, bytes32 chainKey);
+    error RouteChangedTooRecently(bytes32 chainKey, uint64 allowedAt);
     error InvalidChainReference(bytes2 chainType, bytes chainReference);
     error InvalidPeer(bytes peer);
     error MessageAlreadyReceived(address gateway, bytes32 receiveId);
@@ -103,9 +104,9 @@ interface ITREXMessaging {
     ///
     /// A change of an open route is a planned change, made on home first: the route and peer the chain had are kept
     /// as its former pair and taken for every receipt during four waiting times of the away chain (read from the
-    /// compliance), so the receipts the away token sends before it switches still land. A second change inside that
-    /// window drops the older pair: changes are planned at least four waiting times apart, which the token does not
-    /// check.
+    /// compliance), so the receipts the away token sends before it switches still land. A second planned change of
+    /// the route or the peer inside that window would drop the former pair, so it is refused. The same bridge again
+    /// is no change: it only writes the away side again. A closed route has no pair to drop and is set again at once.
     ///
     /// Requirements:
     /// - The caller must hold the role bound to this selector by the AccessManager.
@@ -115,6 +116,8 @@ interface ITREXMessaging {
     ///   `InvalidChainReference`.
     /// - The receiving policy of `bridge` for `awayChainSelector` and `awayReceiptBridge` must admit full finality
     ///   only; otherwise reverts with `WrongFinality`.
+    /// - While the route is open on another bridge, the last planned change of the chain's route or peer must be four
+    ///   waiting times old; otherwise reverts with `RouteChangedTooRecently`.
     ///
     /// Emits `ChainRegistered` on first sight of the prefix, then `ReceiptRouteSet`.
     /// @param chainType The ERC-7930 chain type, `0x0000` for EVM.
@@ -179,6 +182,9 @@ interface ITREXMessaging {
     /// - A non-empty `peer` must be a canonical ERC-7930 v1 address with an account part, 20 bytes on EVM,
     ///   and no trailing bytes; otherwise reverts with `InvalidPeer`.
     /// - Its chain prefix must hash to `chainKey`; otherwise reverts with `PeerChainMismatch`.
+    /// - For a planned change to another peer while the route is open, the last planned change of the chain's route
+    ///   or peer must be four waiting times old; otherwise reverts with `RouteChangedTooRecently`. The same peer
+    ///   again changes nothing and is never refused.
     ///
     /// A planned change, made on home first. A half already sent keeps its receipt accepted from the peer it was
     /// sent to, as well as from the new one; while the route is open, the former peer is also taken for every receipt
@@ -187,7 +193,7 @@ interface ITREXMessaging {
     /// A swap that replaces a hostile peer keeps no former pair, a former pair of an earlier planned change included:
     /// home cannot tell a receipt of the hostile peer from an honest one. For four waiting times of the away chain the
     /// compliance takes no ask, sends no ticket, asks for no receipt and cancels nothing for it, so an honest receipt
-    /// still on the old pair cannot be beaten by a cancel; receipts still land.
+    /// still on the old pair cannot be beaten by a cancel; receipts still land. It is never refused for a recent change.
     ///
     /// Emits `ChainRegistered` on first sight of the prefix, then `PeerSet`.
     /// @param chainKey The chain the peer is on.
