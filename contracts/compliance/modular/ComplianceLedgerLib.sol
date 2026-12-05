@@ -89,6 +89,11 @@ library ComplianceLedgerLib {
         /// a reservation for. Zero is what lets the compliance leave a token or be bound to another one without
         /// carrying a promise it could no longer release.
         uint256 pendingTotal;
+        /// The money on hold that left each chain and goes on to its receiver: it left that chain already, but is
+        /// told done only once the receiver's chain answers.
+        mapping(bytes32 chainKey => uint256 amount) onHoldForward;
+        /// What open tickets reserve out of each chain, at `amountMax`: the tickets that may still leave it.
+        mapping(bytes32 chainKey => uint256 amount) reservedFrom;
     }
 
     // keccak256(abi.encode(uint256(keccak256("erc3643.storage.ComplianceLedger")) - 1)) & ~bytes32(uint256(0xff));
@@ -99,14 +104,16 @@ library ComplianceLedgerLib {
     ///  total counts every validation, since the token holds a reservation for each until the compliance closes
     ///  it. The identities' rows count only when ownership really moves: relocating tokens between two wallets of
     ///  one identity never eats that identity's own room.
+    ///  The chain the ticket leaves counts it too, so a limit on what leaves a chain sees every ticket open there.
     /// @return identitiesReserved whether the identities' rows were written, which the caller records on the
     ///  validation
-    function reservePending(address fromIdentity, address toIdentity, uint256 amountMax)
+    function reservePending(address fromIdentity, address toIdentity, bytes32 fromChainKey, uint256 amountMax)
         internal
         returns (bool identitiesReserved)
     {
         Ledger storage ledger = layout();
         ledger.pendingTotal += amountMax;
+        ledger.reservedFrom[fromChainKey] += amountMax;
         if (isRelocation(fromIdentity, toIdentity)) return false;
         ledger.pendingOut[fromIdentity] += amountMax;
         ledger.pendingIn[toIdentity] += amountMax;
@@ -114,17 +121,9 @@ library ComplianceLedgerLib {
     }
 
     /// @dev Undoes the total of {reservePending}, once the movement is over: the validation settled, or the
-    ///  keeper discarded it. Every validation gets here, a relocation included.
+    ///  ticket was cancelled. Every validation gets here, a relocation included.
     function releasePendingTotal(uint256 amountMax) internal {
         layout().pendingTotal -= amountMax;
-    }
-
-    /// @dev Undoes the identities' rows of {reservePending}. Only a validation that wrote them gets here, so
-    ///  never a relocation.
-    function releasePendingOfIdentities(address fromIdentity, address toIdentity, uint256 amountMax) internal {
-        Ledger storage ledger = layout();
-        ledger.pendingOut[fromIdentity] -= amountMax;
-        ledger.pendingIn[toIdentity] -= amountMax;
     }
 
     /// @dev Moves `amount` of position from one identity to the other: one side loses it, the other gains it.
@@ -165,6 +164,19 @@ library ComplianceLedgerLib {
         // Only an empty wallet gets here, so no position moves; the event keeps its amount field, always zero,
         // so indexers built on it need no change.
         emit EventsLib.WalletOwnerChanged(wallet, previous, owner, 0);
+    }
+
+    /// @dev Whether {currentOwner} would refuse `wallet` for `resolved`: it holds tokens the ledger counts under
+    ///  another identity. A caller that must not revert asks this first and takes another path.
+    /// @param token the token the compliance is bound to
+    function isFundedUnderAnotherIdentity(address token, address wallet, address resolved)
+        internal
+        view
+        returns (bool)
+    {
+        address recorded = layout().ownerOf[wallet];
+        bool anotherIdentityRecorded = resolved != address(0) && recorded != address(0) && recorded != resolved;
+        return anotherIdentityRecorded && IERC20(token).balanceOf(wallet) != 0;
     }
 
     /// @dev One identity on both sides. Two wallets that resolve to nobody are not that. The one definition of

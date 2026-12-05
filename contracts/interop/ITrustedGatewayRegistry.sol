@@ -61,33 +61,41 @@ pragma solidity 0.8.30;
 
 interface ITrustedGatewayRegistry {
 
-    /// @dev Adds a gateway to, or removes it from, the network's vetted set.
+    /// @dev Trusts a reviewed bridge at the depth, in blocks, it really waits for before it relays, or distrusts it.
+    /// Zero is full finality: a token takes its receipt route, and every money message and receipt, only from a
+    /// trusted bridge at depth zero. A ticket rides the ticket route at that bridge's own depth, which the token does
+    /// not check. A provider with no depth setting is recorded at the depth it really has.
     ///
-    /// A gateway in this set attests the authorship of every message a token routed through it acts
-    /// on, so a malicious or broken one can impersonate any account on any chain in any message.
-    /// Addition is therefore a deliberate governance act following review of the gateway and its
-    /// underlying protocol. Removal is an emergency lever: it severs every token route through the
-    /// gateway with no further call, because routes are checked against this set on use, not on write.
+    /// A receipt bridge's receiving policy is immutable at full finality for every source, so a token never needs to
+    /// know which away bridge sent a receipt: whichever sent it, it was sent at full finality.
     ///
-    /// A token calls `sendMessage` with no value and no attributes, so only a gateway that takes its fee
-    /// out of band (post-paid, or funded by a relayer) can carry its traffic; one that must be paid with
-    /// the call cannot. Review covers this too.
+    /// The registry is shared, so a depth set again applies to every token on the network at once: a token reads the
+    /// depth on every use. A distrusted bridge is never trusted again; a repaired bridge is deployed at a new address.
+    ///
+    /// A token calls `sendMessage` with no value and no attributes, so only a bridge that takes its fee out of
+    /// band can carry its traffic. Review covers this too.
     ///
     /// Requirements:
     /// - The caller must hold the role bound to this selector by the AccessManager.
-    /// - `gateway` must not be the zero address; otherwise the call reverts with `ZeroAddress`.
+    /// - `bridge` must not be the zero address; otherwise reverts with `ZeroAddress`.
+    /// - To trust `bridge`, it must never have been distrusted; otherwise reverts with `BridgeDistrusted`.
     ///
-    /// Emits a `TrustedGatewaySet` event, including when the value did not change.
-    /// @param gateway The ERC-7786 gateway to vet or unvet.
-    /// @param trusted True to add the gateway to the vetted set, false to remove it.
-    function setTrustedGateway(address gateway, bool trusted) external;
+    /// Emits a `TrustedGatewaySet` event, including when nothing changed.
+    /// @param bridge The reviewed ERC-7786 bridge.
+    /// @param trusted True to trust the bridge at `depth`, false to distrust it for good.
+    /// @param depth The depth, in blocks, the bridge waits for before it relays; zero for full finality.
+    function setTrustedGateway(address bridge, bool trusted, uint64 depth) external;
 
-    /// @dev Whether `gateway` is currently vetted by the network.
-    ///
-    /// Callers must read this at the moment they rely on the gateway rather than caching it, so that a
-    /// removal takes effect immediately.
-    /// @param gateway The ERC-7786 gateway to look up.
-    /// @return True when the gateway is in the vetted set right now.
-    function isTrusted(address gateway) external view returns (bool);
+    /// @dev Whether `bridge` is trusted right now. Callers read this when they rely on the bridge rather than
+    /// caching it, so that a distrust takes effect at once.
+    /// @param bridge The bridge to look up.
+    /// @return True when the bridge is trusted.
+    function isTrusted(address bridge) external view returns (bool);
+
+    /// @dev The depth, in blocks, recorded for `bridge`: what it waits for before it relays. Zero is full finality.
+    /// Never reverts: an unknown bridge reads zero, so a caller asks `isTrusted` first.
+    /// @param bridge The bridge to look up.
+    /// @return The recorded depth.
+    function depthOf(address bridge) external view returns (uint64);
 
 }

@@ -64,14 +64,16 @@ import { IComplianceLedger } from "./IComplianceLedger.sol";
 
 /**
  * @title ComplianceLedger
- * @dev The four numbers the compliance keeps about identities, in its own ERC-7201 namespace.
+ * @dev The six numbers the compliance keeps about identities, wallets and away chains, in its own ERC-7201 namespace,
+ * listed in `docs/compliance-modules.md`.
  *
  * The rule: a number is kept by the contract that produces it. The compliance sees every movement through the
  * token's hooks and issues every cross-chain validation itself, so it is the one contract that can keep an
  * identity's total and its outstanding promises. Modules read them and keep none of their own.
  *
  * Only the compliance writes them, from the hooks and from the issuance, settlement and discard paths, each
- * through {ComplianceLedgerLib}. There is no setter, no writer role and no key: four mappings and four views.
+ * through {ComplianceLedgerLib}. There is no setter, no writer role and no key: six mappings and six views, plus
+ * the total `pendingTotal`, which has no view.
  *
  * Registry writes never move a wallet to another identity. Its owner can still change when the owner swaps the
  * registry's storage, or unbinds a registry from that storage. The ledger follows the registry so that rules
@@ -104,6 +106,16 @@ abstract contract ComplianceLedger is IComplianceLedger {
     /// @inheritdoc IComplianceLedger
     function pendingOutOf(address identity) external view returns (uint256) {
         return _ledger().pendingOut[identity];
+    }
+
+    /// @inheritdoc IComplianceLedger
+    function onHoldForwardOf(bytes32 chainKey) external view returns (uint256) {
+        return _ledger().onHoldForward[chainKey];
+    }
+
+    /// @inheritdoc IComplianceLedger
+    function reservedFromOf(bytes32 chainKey) external view returns (uint256) {
+        return _ledger().reservedFrom[chainKey];
     }
 
     /// @inheritdoc IComplianceLedger

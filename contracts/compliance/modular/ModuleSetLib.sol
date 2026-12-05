@@ -64,6 +64,7 @@ import { EnumerableSet } from "@openzeppelin/contracts/utils/structs/EnumerableS
 
 import { ErrorsLib } from "../../libraries/ErrorsLib.sol";
 import { EventsLib } from "../../libraries/EventsLib.sol";
+import { TicketLib } from "./TicketLib.sol";
 import { IModule } from "./modules/IModule.sol";
 
 /**
@@ -77,7 +78,9 @@ import { IModule } from "./modules/IModule.sol";
  * the compliance's. Asking the modules, which every transfer does, is internal here: it is compiled into the
  * compliance itself, and into the validation libraries that ask the same modules about a cross-chain movement.
  *
- * Nothing here checks a caller: the compliance's entry points do, before they reach this.
+ * Nothing here checks a caller: the compliance's entry points do, before they reach this. Modules may change
+ * while tickets are open, since a ticket keeps what was decided at its ask; an approval module is bound or removed
+ * only while asks are paused.
  */
 library ModuleSetLib {
 
@@ -122,6 +125,11 @@ library ModuleSetLib {
 
     /// @dev Takes a module out of every list it sits in, without calling into it.
     function removeModule(address _module) external {
+        forceRemoveModule(_module);
+    }
+
+    /// @dev {removeModule}, kept as the named repair for a module that reverts everywhere.
+    function forceRemoveModule(address _module) public {
         require(_module != address(0), ErrorsLib.ZeroAddress());
         ModuleSet storage moduleSet = layout();
         require(moduleSet.modules.remove(_module), ErrorsLib.ModuleNotBound());
@@ -203,6 +211,7 @@ library ModuleSetLib {
             // A request waits for one answer, so a second module deciding it would race the first.
             if (moduleType == IModule.ModuleType.APPROVAL) {
                 require(moduleSet.byType[moduleType].length() == 1, ErrorsLib.OneApprovalModuleOnly());
+                _requireAsksPaused();
             }
         }
 
@@ -213,9 +222,18 @@ library ModuleSetLib {
     ///  rather than asking the module what it names now, so a module whose declaration changed since it was
     ///  bound still leaves the lists it really sits in.
     function _removeFromItsTypeLists(ModuleSet storage moduleSet, address _module) private {
+        bool anApprovalModule = moduleSet.byType[IModule.ModuleType.APPROVAL].contains(_module);
+        if (anApprovalModule) _requireAsksPaused();
         for (uint256 i = 0; i <= uint256(type(IModule.ModuleType).max); i++) {
             moduleSet.byType[IModule.ModuleType(i)].remove(_module);
         }
+    }
+
+    /// @dev Whether a ticket waits for an approver is written at its ask, so an approval module is bound or removed
+    ///  only while asks are paused: a change in a home block a reorg drops would otherwise leave one fork's ticket
+    ///  waiting for approval and the other's not, and an honest receipt for it could then block its chain.
+    function _requireAsksPaused() private view {
+        require(TicketLib.layout().asksPaused, ErrorsLib.AsksNotPaused());
     }
 
 }

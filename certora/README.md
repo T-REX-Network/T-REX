@@ -62,8 +62,11 @@ This branch diverged from the spec's original target. The following were changed
   `checksDisabled` ERC-7201 slot/offset were verified against the current contracts.
 - `ModularCompliance.spec` follows the typed module interface: `checkTransfer`, `checkSpender` and
   `afterTransfer` take one `TransferContext`, `moduleTypes` replaces the capability bitmask, and the
-  restricted selector set includes `setIssuancePaused` and `discardExpiredValidations`. It has not been
-  re-run since that change.
+  restricted selector set is the compliance's `restricted` surface today: the module setters, `setValidityWindows`,
+  `setWaitingTime`, `setMeasuredTimes`, `setAsksPaused`, `setAskLimits`, `setAskLimitOf`, `setTicketLimits`,
+  `blockAwayChain`, `unblockAwayChain`, `refuseWaitingReceipt`, `bringHome` and `closeByHand`. `setIssuancePaused`
+  is gone, and `cancelTickets` is open to anyone, so neither is in the set. `Token.spec` lists `setTicketRoute`
+  and the three-parameter `setPeer(bytes32,bytes,bool)`. Neither spec has been re-run since these changes.
 
 ## Modelling assumptions
 

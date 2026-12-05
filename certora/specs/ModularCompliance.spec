@@ -92,7 +92,18 @@ definition isRestricted(method f) returns bool =
     || f.selector == sig:addModule(address).selector
     || f.selector == sig:callModuleFunction(bytes,address).selector
     || f.selector == sig:resyncModuleTypes(address).selector
-    || f.selector == sig:setIssuancePaused(bytes32,bool).selector;
+    || f.selector == sig:setValidityWindows(uint64,uint64).selector
+    || f.selector == sig:setWaitingTime(bytes32,uint64).selector
+    || f.selector == sig:setMeasuredTimes(bytes32,ITickets.MeasuredTimes).selector
+    || f.selector == sig:setAsksPaused(bytes32,bool).selector
+    || f.selector == sig:setAskLimits(ITickets.AskLimits).selector
+    || f.selector == sig:setAskLimitOf(address,uint32).selector
+    || f.selector == sig:setTicketLimits(bytes32,uint256,uint256).selector
+    || f.selector == sig:blockAwayChain(bytes32).selector
+    || f.selector == sig:unblockAwayChain(bytes32).selector
+    || f.selector == sig:refuseWaitingReceipt(bytes32).selector
+    || f.selector == sig:bringHome(bytes,uint256,address,bytes32).selector
+    || f.selector == sig:closeByHand(bytes32,bytes,ITickets.AwayChainReading).selector;
 
 /* MC-4: bindToken is restricted to the owner, or a self-binding token while the slot is empty. */
 rule bindTokenAccessControl(env e, address newToken) {

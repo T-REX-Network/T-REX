@@ -53,6 +53,7 @@ import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-Intero
 import { IERC3643 } from "contracts/ERC-3643/IERC3643.sol";
 import { IERC3643IdentityRegistry } from "contracts/ERC-3643/IERC3643IdentityRegistry.sol";
 import { ModularCompliance } from "contracts/compliance/modular/ModularCompliance.sol";
+import { AsyncApprovalModule } from "contracts/compliance/modular/modules/AsyncApprovalModule.sol";
 import { IModule } from "contracts/compliance/modular/modules/IModule.sol";
 import { ModuleProxy } from "contracts/compliance/modular/modules/ModuleProxy.sol";
 import { ITREXFactory, TREXFactory } from "contracts/factory/TREXFactory.sol";
@@ -274,6 +275,37 @@ contract TREXFactoryTest is TREXSuiteTest {
         assertNotEq(tokenAddress, address(0), "Token should be deployed");
 
         _assertDeployTREXSuiteSuccess(tokenAddress, claimTopic, address(claimIssuer));
+    }
+
+    /// @notice An approval module is bound only while asks are paused, but no ask exists while the compliance is
+    ///         being set up: a suite deployed with one in its initial modules binds it, and leaves asks running.
+    function test_deployTREXSuite_bindsAnApprovalModule_fromTheInitialModules() public {
+        AsyncApprovalModule approvalModule = AsyncApprovalModule(
+            address(
+                new ModuleProxy(
+                    address(new AsyncApprovalModule()),
+                    abi.encodeCall(AsyncApprovalModule.initialize, (address(suiteManager)))
+                )
+            )
+        );
+        address approver = makeAddr("approver");
+        address[] memory approvers = new address[](1);
+        approvers[0] = approver;
+        address[] memory complianceModules = new address[](1);
+        complianceModules[0] = address(approvalModule);
+        bytes[] memory complianceSettings = new bytes[](1);
+        complianceSettings[0] = abi.encodeCall(AsyncApprovalModule.setApprovers, (approvers));
+        ITREXFactory.TokenDetails memory tokenDetails = _createEmptyTokenDetails();
+        tokenDetails.complianceModules = complianceModules;
+        tokenDetails.complianceSettings = complianceSettings;
+
+        _deploySuite("approval-salt", tokenDetails, _createEmptyClaimDetails());
+
+        Token deployedToken = Token(trexFactory.getToken("approval-salt"));
+        ModularCompliance deployedCompliance = ModularCompliance(address(deployedToken.compliance()));
+        assertTrue(deployedCompliance.isModuleBound(address(approvalModule)), "the approval module is bound");
+        assertEq(approvalModule.approversOf(address(deployedCompliance))[0], approver, "its approver is set");
+        assertFalse(deployedCompliance.areAsksPaused(bytes32(0)), "asks run once the suite is deployed");
     }
 
     // Replaces the removed AddressPredictionMismatch require: CREATE3 makes each suite contract's
