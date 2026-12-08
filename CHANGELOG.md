@@ -12,7 +12,8 @@ All notable changes to this project will be documented in this file.
   `erc3643.storage.TrustedGatewayRegistry`. The implementation authority's five beacon addresses, immutables until
   now, are stored there; the beacons are created while the proxy initializes, so they name the proxy as owner.
   Suite addresses derive from the factory's proxy address, so an upgrade of either moves none of them.
-- `Token.version()` returns `5.0.2`.
+- `Token.version()` stays `5.0.1`: the token code does not change in this release, so the Token implementation
+  keeps the 5.0.1 bytecode and its deterministic address.
 
 ### Breaking changes
 
