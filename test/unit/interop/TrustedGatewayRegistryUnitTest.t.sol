@@ -47,7 +47,9 @@ import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 import { EventsLib } from "contracts/libraries/EventsLib.sol";
 import { RolesLib } from "contracts/libraries/RolesLib.sol";
 
+import { ERC1967Proxy } from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import { AccessManagerHelper } from "test/integration/helpers/AccessManagerHelper.sol";
+import { SingletonProxyDeployer } from "test/unit/helpers/SingletonProxyDeployer.sol";
 
 contract TrustedGatewayRegistryUnitTest is AccessManagerHelper {
 
@@ -59,21 +61,25 @@ contract TrustedGatewayRegistryUnitTest is AccessManagerHelper {
     function setUp() public {
         _deployAccessManager();
 
-        registry = new TrustedGatewayRegistry(address(accessManager));
+        registry = SingletonProxyDeployer.deployTrustedGatewayRegistry(address(accessManager));
         AccessManagerSetupLib.setupTrustedGatewayRegistryRoles(accessManager, address(registry));
 
         _grantInteropManagerRole(interopManager);
     }
 
-    function testConstructorRevertsOnZeroAccessManager() public {
+    function testInitializeRevertsOnZeroAccessManager() public {
+        bytes memory initCall = abi.encodeCall(TrustedGatewayRegistry.initialize, (address(0)));
+        address implementation = address(new TrustedGatewayRegistry());
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.AccessManagerNotAContract.selector, address(0)));
-        new TrustedGatewayRegistry(address(0));
+        new ERC1967Proxy(implementation, initCall);
     }
 
-    function testConstructorRevertsOnAnAccessManagerWithNoCode() public {
+    function testInitializeRevertsOnAnAccessManagerWithNoCode() public {
         address eoa = makeAddr("NotAManager");
+        bytes memory initCall = abi.encodeCall(TrustedGatewayRegistry.initialize, (eoa));
+        address implementation = address(new TrustedGatewayRegistry());
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.AccessManagerNotAContract.selector, eoa));
-        new TrustedGatewayRegistry(eoa);
+        new ERC1967Proxy(implementation, initCall);
     }
 
     function testGatewayIsNotTrustedByDefault() public view {

@@ -72,6 +72,7 @@ import { IdentityModulesHelper } from "test/helpers/IdentityModulesHelper.sol";
 
 import { AccessManagerHelper } from "test/integration/helpers/AccessManagerHelper.sol";
 import { Countries } from "test/integration/helpers/Countries.sol";
+import { SingletonProxyDeployer } from "test/unit/helpers/SingletonProxyDeployer.sol";
 
 contract TREXSuiteTest is AccessManagerHelper {
 
@@ -187,7 +188,7 @@ contract TREXSuiteTest is AccessManagerHelper {
         returns (TREXFactory factory)
     {
         vm.startPrank(deployer);
-        factory = new TREXFactory(
+        factory = SingletonProxyDeployer.deployTREXFactory(
             implementationAuthority, address(idFactory), address(trustedGatewayRegistry), accessManagerAddress
         );
         vm.stopPrank();
@@ -335,7 +336,7 @@ contract TREXSuiteTest is AccessManagerHelper {
         trexImplementationAuthority = _deployTREXImplementationAuthority();
 
         // Network-level, shared by every suite. Deployed before the factory, which wires it into every token.
-        trustedGatewayRegistry = new TrustedGatewayRegistry(address(accessManager));
+        trustedGatewayRegistry = SingletonProxyDeployer.deployTrustedGatewayRegistry(address(accessManager));
         AccessManagerSetupLib.setupTrustedGatewayRegistryRoles(accessManager, address(trustedGatewayRegistry));
         _grantInteropManagerRole(address(this));
 
@@ -348,11 +349,11 @@ contract TREXSuiteTest is AccessManagerHelper {
         _setupFactoryRoles(address(trexFactory));
     }
 
-    /// @dev Deploys an authority seeded with version 5.0.0. The constructor deploys and owns the 4
-    ///      beacons, so there is no separate version-pinning call; `publish` / `upgrade` are then wired
+    /// @dev Deploys an authority seeded with version 5.0.0. The initializer deploys the beacons, owned by
+    ///      the proxy, so there is no separate version-pinning call; `publish` / `upgrade` are then wired
     ///      to VERSION_MANAGER, which the deployer holds.
     function _deployTREXImplementationAuthority() internal returns (TREXImplementationAuthority) {
-        TREXImplementationAuthority ia = new TREXImplementationAuthority(
+        TREXImplementationAuthority ia = SingletonProxyDeployer.deployTREXImplementationAuthority(
             address(accessManager), VersionLib.pack(5, 0, 0), _suiteImplementations()
         );
 

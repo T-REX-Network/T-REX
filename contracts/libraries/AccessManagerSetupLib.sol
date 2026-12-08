@@ -62,6 +62,7 @@ pragma solidity 0.8.30;
 import { IIdentityFactory } from "@onchain-id/solidity/contracts/factory/IIdentityFactory.sol";
 import { IdentityTypes } from "@onchain-id/solidity/contracts/libraries/IdentityTypes.sol";
 import { IAccessManager } from "@openzeppelin/contracts/access/manager/IAccessManager.sol";
+import { UUPSUpgradeable } from "@openzeppelin/contracts/proxy/utils/UUPSUpgradeable.sol";
 
 import { IERC3643 } from "../ERC-3643/IERC3643.sol";
 import { IERC3643ClaimTopicsRegistry } from "../ERC-3643/IERC3643ClaimTopicsRegistry.sol";
@@ -270,14 +271,15 @@ library AccessManagerSetupLib {
         _commission(accessManager, token, registry, _storageOf(registry), domainId);
     }
 
-    /// @notice Maps the factory's five functions to the roles that own their subjects. `suiteDeployerRole` uses the
+    /// @notice Maps the factory's six functions to the roles that own their subjects. `suiteDeployerRole` uses the
     ///         factory: it deploys suites. Each setter decides something for every later suite, so it goes to the
     ///         role that already owns that subject: `versionManagerRole` repoints the implementation authority,
-    ///         which decides the code new suites run; `interopManagerRole` repoints the trusted gateway registry,
-    ///         which decides the bridges new tokens trust; `platformOwnerRole` repoints the identity factory, which
-    ///         creates new tokens' identities. No role exists only to configure the factory, so nobody can go
-    ///         around the version manager or the interop manager by repointing the factory. The ids are data, not
-    ///         constants: a {RolesLib.PlatformRole}, a name through {RolesLib.platform(bytes32)} or a raw id.
+    ///         which decides the code new suites run, and upgrades the factory itself; `interopManagerRole`
+    ///         repoints the trusted gateway registry, which decides the bridges new tokens trust;
+    ///         `platformOwnerRole` repoints the identity factory, which creates new tokens' identities. No role
+    ///         exists only to configure the factory, so nobody can go around the version manager or the interop
+    ///         manager by repointing the factory. The ids are data, not constants: a {RolesLib.PlatformRole}, a
+    ///         name through {RolesLib.platform(bytes32)} or a raw id.
     /// @dev Refuses the shapes that would let a suite deployer change what later suites get: the suite deployer
     ///      role as any of the three setter roles, `ADMIN_ROLE` as the suite deployer role (an admin can grant
     ///      itself any role), and the public role for any of the four. `ADMIN_ROLE` as a setter role is fine,
@@ -310,9 +312,10 @@ library AccessManagerSetupLib {
         deployFunctions[1] = ITREXFactory.deployTREXSuiteIsolated.selector;
         accessManager.setTargetFunctionRole(trexFactory, deployFunctions, suiteDeployerRole);
 
-        // Which code new suites run.
-        bytes4[] memory versionFunctions = new bytes4[](1);
+        // Which code new suites run, and the factory's own code.
+        bytes4[] memory versionFunctions = new bytes4[](2);
         versionFunctions[0] = ITREXFactory.setImplementationAuthority.selector;
+        versionFunctions[1] = UUPSUpgradeable.upgradeToAndCall.selector;
         accessManager.setTargetFunctionRole(trexFactory, versionFunctions, versionManagerRole);
 
         // Which bridges new tokens trust.
@@ -331,11 +334,19 @@ library AccessManagerSetupLib {
         require(role != PUBLIC_ROLE, ErrorsLib.PlatformRoleCannotBePublic());
     }
 
+    /// @dev The registry's code is a code change like any other, so its upgrade waits on VERSION_MANAGER, not on
+    ///      the role that picks the gateways. Left unmapped it would resolve to `ADMIN_ROLE` and skip that delay.
     function setupTrustedGatewayRegistryRoles(IAccessManager accessManager, address trustedGatewayRegistry) internal {
         bytes4[] memory functions = new bytes4[](1);
         functions[0] = TrustedGatewayRegistry.setTrustedGateway.selector;
         accessManager.setTargetFunctionRole(
             trustedGatewayRegistry, functions, RolesLib.platform(RolesLib.PlatformRole.INTEROP_MANAGER)
+        );
+
+        bytes4[] memory upgradeFunctions = new bytes4[](1);
+        upgradeFunctions[0] = UUPSUpgradeable.upgradeToAndCall.selector;
+        accessManager.setTargetFunctionRole(
+            trustedGatewayRegistry, upgradeFunctions, RolesLib.platform(RolesLib.PlatformRole.VERSION_MANAGER)
         );
     }
 
@@ -373,10 +384,11 @@ library AccessManagerSetupLib {
     function setupTREXImplementationAuthorityRoles(IAccessManager accessManager, address trexImplementationAuthority)
         internal
     {
-        bytes4[] memory functions = new bytes4[](3);
+        bytes4[] memory functions = new bytes4[](4);
         functions[0] = TREXImplementationAuthority.publish.selector;
         functions[1] = TREXImplementationAuthority.upgrade.selector;
         functions[2] = TREXImplementationAuthority.publishAndUpgrade.selector;
+        functions[3] = UUPSUpgradeable.upgradeToAndCall.selector;
         accessManager.setTargetFunctionRole(
             trexImplementationAuthority, functions, RolesLib.platform(RolesLib.PlatformRole.VERSION_MANAGER)
         );

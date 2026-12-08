@@ -154,6 +154,28 @@ contract DomainsTest is Test {
         );
     }
 
+    /// @dev The network singletons, each behind its own ERC-1967 proxy.
+    function test_trexFactoryNamespace() public pure {
+        assertEq(
+            Utils.erc7201("erc3643.storage.TREXFactory"),
+            0x7e5cfccd8f60d0d605773e8e86d4a5eb1bcd4b5c74a6381cb8b59ad15a7b6600
+        );
+    }
+
+    function test_trexImplementationAuthorityNamespace() public pure {
+        assertEq(
+            Utils.erc7201("erc3643.storage.TREXImplementationAuthority"),
+            0xbf9c2a9d375c26e3eea68d9f0a7409e78481c1a64ac7dbf8ef1b50e501e99d00
+        );
+    }
+
+    function test_trustedGatewayRegistryNamespace() public pure {
+        assertEq(
+            Utils.erc7201("erc3643.storage.TrustedGatewayRegistry"),
+            0x1e4cfbd968323fe088331052bb4d8bdef23ae6fc286a3b1f4b5f9a0e0e5e8000
+        );
+    }
+
     /// @dev The ERC-20 slot the token base reaches into for name and symbol. Declared by
     ///  `ERC20Upgradeable`, which keeps its own accessor private.
     function test_erc20DomainReachedByTokenBase() public pure {

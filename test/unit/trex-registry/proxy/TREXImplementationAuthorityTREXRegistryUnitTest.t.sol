@@ -44,6 +44,7 @@ import { AccessManager } from "@openzeppelin/contracts/access/manager/AccessMana
 import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import { UpgradeableBeacon } from "@openzeppelin/contracts/proxy/beacon/UpgradeableBeacon.sol";
 
+import { ERC1967Proxy } from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import { AccessManagerSetupLib } from "contracts/libraries/AccessManagerSetupLib.sol";
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 import { EventsLib } from "contracts/libraries/EventsLib.sol";
@@ -53,6 +54,7 @@ import {
     ITREXImplementationAuthority,
     TREXImplementationAuthority
 } from "contracts/proxy/beacon/TREXImplementationAuthority.sol";
+import { SingletonProxyDeployer } from "test/unit/helpers/SingletonProxyDeployer.sol";
 
 /// @notice Unit tests for the merged-registry slot of `TREXImplementationAuthority`.
 /// @dev    Covers the `trexRegistryImplementation` field of `SuiteImplementations`, the registry beacon
@@ -84,7 +86,7 @@ contract TREXImplementationAuthorityTREXRegistryUnitTest is Test {
 
         accessManager = new AccessManager(accessManagerAdmin);
 
-        ia = new TREXImplementationAuthority(address(accessManager), v0, _baseImpls());
+        ia = SingletonProxyDeployer.deployTREXImplementationAuthority(address(accessManager), v0, _baseImpls());
 
         vm.startPrank(accessManagerAdmin);
         AccessManagerSetupLib.setupTREXImplementationAuthorityRoles(accessManager, address(ia));
@@ -208,8 +210,11 @@ contract TREXImplementationAuthorityTREXRegistryUnitTest is Test {
         ITREXImplementationAuthority.SuiteImplementations memory impls = _baseImpls();
         impls.trexRegistryImplementation = address(0);
 
+        bytes memory initCall =
+            abi.encodeCall(TREXImplementationAuthority.initialize, (address(accessManager), v0, impls));
+        address implementation = address(new TREXImplementationAuthority());
         vm.expectRevert(ErrorsLib.EmptyImplementations.selector);
-        new TREXImplementationAuthority(address(accessManager), v0, impls);
+        new ERC1967Proxy(implementation, initCall);
     }
 
 }
