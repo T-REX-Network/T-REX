@@ -57,6 +57,7 @@ import { RolesLib } from "contracts/libraries/RolesLib.sol";
 import { IdentityRegistryStorage } from "contracts/registry/implementation/IdentityRegistryStorage.sol";
 import { TREXRegistry } from "contracts/registry/implementation/TREXRegistry.sol";
 import { IdentityModulesHelper } from "test/helpers/IdentityModulesHelper.sol";
+import { OnchainIdDeployHelper } from "test/helpers/OnchainIdDeployHelper.sol";
 
 import { IERC3643ClaimTopicsRegistry } from "contracts/ERC-3643/IERC3643ClaimTopicsRegistry.sol";
 import { IERC3643IdentityRegistry } from "contracts/ERC-3643/IERC3643IdentityRegistry.sol";
@@ -173,10 +174,12 @@ abstract contract TREXRegistryBaseUnitTest is Test, AccessManagerHelper {
     ///      its enshrined registry immutable) -> `initializeBeacon`.
     function _deployOnchainId() internal {
         vm.startPrank(deployer);
-        idFactory = new IdentityFactory(address(accessManager));
+        idFactory = OnchainIdDeployHelper.deployIdentityFactory(address(accessManager));
         keyApprovalModule = new KeyApprovalModule();
-        reputationRegistry = new ReputationRegistry(address(accessManager), address(idFactory));
-        validatorModule = new ERC734Validator(address(idFactory), address(reputationRegistry));
+        reputationRegistry = OnchainIdDeployHelper.deployReputationRegistry(address(accessManager), address(idFactory));
+        validatorModule = OnchainIdDeployHelper.deployERC734Validator(
+            address(accessManager), address(idFactory), address(reputationRegistry)
+        );
         identityImplementation = new Identity(address(validatorModule), address(idFactory));
         vm.stopPrank();
 

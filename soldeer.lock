@@ -23,6 +23,6 @@ integrity = "5fb4325b60d7d4194bd0481e2f94398cf1d9c6561dd12a66fb2748ef4a68205f"
 
 [[dependencies]]
 name = "onchain-id"
-version = "develop"
+version = "3.1.0-beta2"
 git = "https://github.com/T-REX-Network/ONCHAINID.git"
-rev = "4c6d074cec62b286804519a594c91a2136fce798"
+rev = "3d94307acdc0ed3cb550fcaf33f549fc0d05a54a"

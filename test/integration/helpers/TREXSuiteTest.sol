@@ -69,6 +69,7 @@ import { TREXRegistry } from "contracts/registry/implementation/TREXRegistry.sol
 import { Token } from "contracts/token/Token.sol";
 import { TREXAccessManager } from "contracts/utils/TREXAccessManager.sol";
 import { IdentityModulesHelper } from "test/helpers/IdentityModulesHelper.sol";
+import { OnchainIdDeployHelper } from "test/helpers/OnchainIdDeployHelper.sol";
 
 import { AccessManagerHelper } from "test/integration/helpers/AccessManagerHelper.sol";
 import { Countries } from "test/integration/helpers/Countries.sol";
@@ -161,10 +162,12 @@ contract TREXSuiteTest is AccessManagerHelper {
     ///      immutable) -> factory.initializeBeacon (deploys the beacon at its predetermined CREATE3 slot).
     function _deployOnchainId() internal {
         vm.startPrank(deployer);
-        idFactory = new IdentityFactory(address(accessManager));
+        idFactory = OnchainIdDeployHelper.deployIdentityFactory(address(accessManager));
         keyApprovalModule = new KeyApprovalModule();
-        reputationRegistry = new ReputationRegistry(address(accessManager), address(idFactory));
-        validatorModule = new ERC734Validator(address(idFactory), address(reputationRegistry));
+        reputationRegistry = OnchainIdDeployHelper.deployReputationRegistry(address(accessManager), address(idFactory));
+        validatorModule = OnchainIdDeployHelper.deployERC734Validator(
+            address(accessManager), address(idFactory), address(reputationRegistry)
+        );
         identityImplementation = new Identity(address(validatorModule), address(idFactory));
         vm.stopPrank();
 
@@ -200,7 +203,7 @@ contract TREXSuiteTest is AccessManagerHelper {
     ///      directly.
     function _newIdentityFactory() internal returns (IdentityFactory factory) {
         vm.startPrank(deployer);
-        factory = new IdentityFactory(address(accessManager));
+        factory = OnchainIdDeployHelper.deployIdentityFactory(address(accessManager));
         vm.stopPrank();
 
         _registerIdentityTypePolicies(factory);

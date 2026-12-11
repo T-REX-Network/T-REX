@@ -1,6 +1,24 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- **ONCHAINID dependency pinned to a published release**: `onchain-id` moves from the `develop` merge commit
+  `4c6d074` to the `3.1.0-beta2` release (`3d94307`), which contains it. `TREXRegistry.isVerified` and
+  `UtilityChecker` call `IIdentityFactory.identityTypeOf` (ONCHAINID #87), which ONCHAINID 3.0.0 does not have:
+  building against `@t-rex-network/onchainid@3.0.0` fails with `Member "identityTypeOf" not found`. The npm
+  package now declares `@t-rex-network/onchainid@^3.1.0-beta2` as a peer dependency, so the mismatch shows at
+  install time instead of at compile time.
+- Test harness follows the ONCHAINID changes between the two pins. No change to `contracts/`:
+  - `IdentityFactory`, `ReputationRegistry` and `ERC734Validator` are deployed behind an `ERC1967Proxy` and
+    initialized, through the new `test/helpers/OnchainIdDeployHelper.sol`.
+  - Claim revocation uses `revokeClaim(subject, topic, data)` and `isClaimRevoked`, which replace
+    `revokeClaimByDigest` and `isDigestRevoked` (ONCHAINID SR-03).
+  - The identity module bundle installs the `removeClaimFrom` fallback, in step with ONCHAINID's
+    `legacyQueueModules` (ONCHAINID L-01).
+
 ## [5.0.2]
 
 ### Changed

@@ -1,4 +1,4 @@
 @forge-std/=dependencies/forge-std-1.16.2/src/
-@onchain-id/solidity/=dependencies/onchain-id-develop/
+@onchain-id/solidity/=dependencies/onchain-id-3.1.0-beta2/
 @openzeppelin/contracts-upgradeable/=dependencies/@openzeppelin-contracts-upgradeable-5.7.0/
 @openzeppelin/contracts/=dependencies/@openzeppelin-contracts-5.7.0/

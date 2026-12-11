@@ -71,9 +71,9 @@ import {
 library IdentityModulesHelper {
 
     /// @notice Number of module installs in {legacyQueueModules}: 1 validator install for the merged
-    ///         ERC734Validator, 4 for the KeyApprovalModule (1 executor + 3 fallbacks), and 14 for the
-    ///         ERC734Validator claim/getter surface (1 executor + 13 fallbacks).
-    uint256 private constant MODULE_INSTALL_COUNT = 19;
+    ///         ERC734Validator, 4 for the KeyApprovalModule (1 executor + 3 fallbacks), and 15 for the
+    ///         ERC734Validator claim/getter surface (1 executor + 14 fallbacks).
+    uint256 private constant MODULE_INSTALL_COUNT = 20;
 
     /// @notice Builds the module bundle that restores the legacy ERC-734/735 surface on a new identity.
     /// @param keyApprovalModule the KeyApprovalModule singleton (executor + execute/approve/getCurrentNonce
@@ -104,7 +104,7 @@ library IdentityModulesHelper {
         installs[3] = _fallback(keyApprovalModule, IKeyExecutor.approve.selector);
         installs[4] = _fallback(keyApprovalModule, IKeyExecutor.getCurrentNonce.selector);
 
-        // ----- ERC734Validator claim surface: 1 executor + 9 claim fallbacks -----
+        // ----- ERC734Validator claim surface: 1 executor + 10 claim fallbacks -----
         installs[5] = Structs.ModuleInstall({
             moduleType: MODULE_TYPE_EXECUTOR, module: validatorModule, initData: "", purpose: 0
         });
@@ -114,15 +114,16 @@ library IdentityModulesHelper {
         installs[9] = _fallback(validatorModule, IERC735.getClaimIdsByTopic.selector);
         installs[10] = _fallback(validatorModule, IIdentity.isClaimValid.selector);
         installs[11] = _fallback(validatorModule, IIdentity.getClaimHash.selector);
-        installs[12] = _fallback(validatorModule, IClaimIssuer.revokeClaimByDigest.selector);
-        installs[13] = _fallback(validatorModule, IClaimIssuer.isDigestRevoked.selector);
+        installs[12] = _fallback(validatorModule, IClaimIssuer.revokeClaim.selector);
+        installs[13] = _fallback(validatorModule, IClaimIssuer.isClaimRevoked.selector);
         installs[14] = _fallback(validatorModule, IClaimIssuer.addClaimTo.selector);
+        installs[15] = _fallback(validatorModule, IClaimIssuer.removeClaimFrom.selector);
 
         // ----- ERC-734 getters served by the merged module via fallback -----
-        installs[15] = _fallback(validatorModule, IERC734.keyHasPurpose.selector);
-        installs[16] = _fallback(validatorModule, IERC734.getKey.selector);
-        installs[17] = _fallback(validatorModule, IERC734.getKeyPurposes.selector);
-        installs[18] = _fallback(validatorModule, IERC734.getKeysByPurpose.selector);
+        installs[16] = _fallback(validatorModule, IERC734.keyHasPurpose.selector);
+        installs[17] = _fallback(validatorModule, IERC734.getKey.selector);
+        installs[18] = _fallback(validatorModule, IERC734.getKeyPurposes.selector);
+        installs[19] = _fallback(validatorModule, IERC734.getKeysByPurpose.selector);
     }
 
     function _fallback(address module, bytes4 selector) private pure returns (Structs.ModuleInstall memory) {

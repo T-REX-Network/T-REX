@@ -225,12 +225,11 @@ contract TREXRegistryTest is TREXSuiteTest {
 
         uint256[] memory topics = registry.getClaimTopics();
         bytes32[] memory claimIds = aliceIdentity.getClaimIdsByTopic(topics[0]);
-        // Revocation is now keyed by the EIP-712 claim digest rather than the raw signature.
+        // Revocation is keyed by the claim itself: subject, topic and claim data.
         (,,,, Structs.ClaimData memory data,) = aliceIdentity.getClaim(claimIds[0]);
-        bytes32 digest = IIdentity(address(claimIssuer)).getClaimHash(address(aliceIdentity), topics[0], data);
 
         vm.prank(claimIssuerSigner.addr);
-        IClaimIssuer(address(claimIssuer)).revokeClaimByDigest(digest);
+        IClaimIssuer(address(claimIssuer)).revokeClaim(address(aliceIdentity), topics[0], data);
 
         assertFalse(registry.isVerified(alice));
     }

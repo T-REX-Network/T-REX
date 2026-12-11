@@ -64,11 +64,11 @@ remappings_regenerate = false
 forge-std = "1.16.2"
 "@openzeppelin-contracts" = "5.7.0"
 "@openzeppelin-contracts-upgradeable" = "5.7.0"
-# A develop merge commit, not a release tag. The v5 audit froze T-REX at `audit-2026-09-28`, whose pin was
-# `edcc9f3`; this moves past it, so `4935eb1` (ONCHAINID #97) belongs in the diff-pass scope the auditors
-# were given, and the freeze tag needs recutting against this pin.
-# TODO: repin to the ONCHAINID v3 release tag once it is cut, and drop this note with it.
-onchain-id = { version = "develop", git = "https://github.com/T-REX-Network/ONCHAINID.git", rev = "4c6d074cec62b286804519a594c91a2136fce798" }
+# ONCHAINID 3.1.0-beta2, the first published release line carrying `IIdentityFactory.identityTypeOf`
+# (ONCHAINID #87), which `TREXRegistry.isVerified` and `UtilityChecker` call. ONCHAINID 3.0.0 does not have it
+# and does not compile against this repository. 3.1.0-beta2 contains `4c6d074`, the previous pin.
+# TODO: repin to 3.1.0 once it is released.
+onchain-id = { version = "3.1.0-beta2", git = "https://github.com/T-REX-Network/ONCHAINID.git", rev = "3d94307acdc0ed3cb550fcaf33f549fc0d05a54a" }
 
 [rpc_endpoints]
 ethereum = "https://eth-mainnet.g.alchemy.com/v2/${ALCHEMY_KEY}"
