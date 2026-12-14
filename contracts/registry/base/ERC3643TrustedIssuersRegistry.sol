@@ -61,12 +61,12 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { EnumerableSet } from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 
-import { ERC3643ErrorsLib } from "../ERC3643ErrorsLib.sol";
-import { IERC3643TrustedIssuersRegistry } from "../IERC3643TrustedIssuersRegistry.sol";
+import { ERC3643ErrorsLib } from "../../libraries/ERC3643ErrorsLib.sol";
+import { IERC3643ClaimIssuer, IERC3643TrustedIssuersRegistry } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 
 /// @title ERC3643TrustedIssuersRegistry
 /// @dev The ERC-3643 Trusted Issuers Registry surface and nothing else, over its own ERC-7201 namespace.
@@ -94,31 +94,39 @@ abstract contract ERC3643TrustedIssuersRegistry is IERC3643TrustedIssuersRegistr
         0x58a7ad278b8ace1eb0e9c3892258e09577cfdd8d75b47f8418fdf561b2770b00;
 
     /// @inheritdoc IERC3643TrustedIssuersRegistry
-    function addTrustedIssuer(address _trustedIssuer, uint256[] calldata _claimTopics) external virtual {
+    function addTrustedIssuer(IERC3643ClaimIssuer _trustedIssuer, uint256[] calldata _claimTopics) external virtual {
         _authorizeIssuersUpdate();
-        _addTrustedIssuer(_trustedIssuer, _claimTopics);
+        _addTrustedIssuer(address(_trustedIssuer), _claimTopics);
     }
 
     /// @inheritdoc IERC3643TrustedIssuersRegistry
-    function removeTrustedIssuer(address _trustedIssuer) external virtual {
+    function removeTrustedIssuer(IERC3643ClaimIssuer _trustedIssuer) external virtual {
         _authorizeIssuersUpdate();
-        _removeTrustedIssuer(_trustedIssuer);
+        _removeTrustedIssuer(address(_trustedIssuer));
     }
 
     /// @inheritdoc IERC3643TrustedIssuersRegistry
-    function updateIssuerClaimTopics(address _trustedIssuer, uint256[] calldata _claimTopics) external virtual {
+    function updateIssuerClaimTopics(IERC3643ClaimIssuer _trustedIssuer, uint256[] calldata _claimTopics)
+        external
+        virtual
+    {
         _authorizeIssuersUpdate();
-        _updateIssuerClaimTopics(_trustedIssuer, _claimTopics);
+        _updateIssuerClaimTopics(address(_trustedIssuer), _claimTopics);
     }
 
     /// @inheritdoc IERC3643TrustedIssuersRegistry
-    function getTrustedIssuers() external view virtual returns (address[] memory) {
-        return _erc3643TrustedIssuersRegistryStorage().trustedIssuers.values();
+    function getTrustedIssuers() external view virtual returns (IERC3643ClaimIssuer[] memory) {
+        return _asClaimIssuers(_erc3643TrustedIssuersRegistryStorage().trustedIssuers.values());
     }
 
     /// @inheritdoc IERC3643TrustedIssuersRegistry
-    function getTrustedIssuersForClaimTopic(uint256 claimTopic) external view virtual returns (address[] memory) {
-        return _trustedIssuersForClaimTopic(claimTopic);
+    function getTrustedIssuersForClaimTopic(uint256 claimTopic)
+        external
+        view
+        virtual
+        returns (IERC3643ClaimIssuer[] memory)
+    {
+        return _asClaimIssuers(_trustedIssuersForClaimTopic(claimTopic));
     }
 
     /// @inheritdoc IERC3643TrustedIssuersRegistry
@@ -128,8 +136,13 @@ abstract contract ERC3643TrustedIssuersRegistry is IERC3643TrustedIssuersRegistr
 
     /// @inheritdoc IERC3643TrustedIssuersRegistry
     /// @dev Unlike the reference implementation this never reverts: an unknown issuer yields an empty array.
-    function getTrustedIssuerClaimTopics(address _trustedIssuer) external view virtual returns (uint256[] memory) {
-        return _erc3643TrustedIssuersRegistryStorage().trustedIssuerClaimTopics[_trustedIssuer].values();
+    function getTrustedIssuerClaimTopics(IERC3643ClaimIssuer _trustedIssuer)
+        external
+        view
+        virtual
+        returns (uint256[] memory)
+    {
+        return _erc3643TrustedIssuersRegistryStorage().trustedIssuerClaimTopics[address(_trustedIssuer)].values();
     }
 
     /// @inheritdoc IERC3643TrustedIssuersRegistry
@@ -175,7 +188,7 @@ abstract contract ERC3643TrustedIssuersRegistry is IERC3643TrustedIssuersRegistr
 
         // This event re-emits any duplicated topics. They are not added to storage (`.add` ignores them)
         // but are emitted here regardless, matching the reference implementation.
-        emit TrustedIssuerAdded(trustedIssuer, claimTopics);
+        emit TrustedIssuerAdded(IERC3643ClaimIssuer(trustedIssuer), claimTopics);
     }
 
     /// @dev Removes a trusted issuer and every reverse-index entry pointing at it.
@@ -191,7 +204,7 @@ abstract contract ERC3643TrustedIssuersRegistry is IERC3643TrustedIssuersRegistr
         }
         issuerTopics.clear();
 
-        emit TrustedIssuerRemoved(trustedIssuer);
+        emit TrustedIssuerRemoved(IERC3643ClaimIssuer(trustedIssuer));
     }
 
     /// @dev Replaces the topics an issuer is trusted for, rebuilding its reverse-index entries.
@@ -216,12 +229,21 @@ abstract contract ERC3643TrustedIssuersRegistry is IERC3643TrustedIssuersRegistr
                 s.claimTopicsToTrustedIssuers[claimTopics[i]].add(trustedIssuer);
             }
         }
-        emit ClaimTopicsUpdated(trustedIssuer, claimTopics);
+        emit ClaimTopicsUpdated(IERC3643ClaimIssuer(trustedIssuer), claimTopics);
     }
 
     /// @dev Issuers trusted for `claimTopic`. Used by identity verification to avoid scanning all issuers.
     function _trustedIssuersForClaimTopic(uint256 claimTopic) internal view virtual returns (address[] memory) {
         return _erc3643TrustedIssuersRegistryStorage().claimTopicsToTrustedIssuers[claimTopic].values();
+    }
+
+    /// @dev The stored issuer addresses, typed as the standard interface returns them.
+    function _asClaimIssuers(address[] memory issuerAddresses) private pure returns (IERC3643ClaimIssuer[] memory) {
+        IERC3643ClaimIssuer[] memory claimIssuers = new IERC3643ClaimIssuer[](issuerAddresses.length);
+        for (uint256 i = 0; i < issuerAddresses.length; i++) {
+            claimIssuers[i] = IERC3643ClaimIssuer(issuerAddresses[i]);
+        }
+        return claimIssuers;
     }
 
     function _erc3643TrustedIssuersRegistryStorage()

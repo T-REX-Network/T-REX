@@ -41,6 +41,7 @@ pragma solidity ^0.8.30;
 
 import { IIdentityFactory } from "@onchain-id/solidity/contracts/factory/IIdentityFactory.sol";
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
+import { IERC3643Identity } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { ERC1967Proxy } from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 
@@ -93,7 +94,7 @@ contract TREXRegistrySharedStorageUnitTest is TREXRegistryBaseUnitTest {
 
         address dave = makeAddr("dave");
         vm.prank(agent);
-        registry.registerIdentity(dave, bobIdentity, 0);
+        registry.registerIdentity(dave, IERC3643Identity(address(bobIdentity)), 0);
 
         assertEq(address(sameFactoryRegistry.identity(dave)), address(bobIdentity));
     }
@@ -101,7 +102,7 @@ contract TREXRegistrySharedStorageUnitTest is TREXRegistryBaseUnitTest {
     /// @notice Unbinding one registry from the storage does not change who a wallet is in another registry.
     function test_identity_StaysTheSame_WhenAnotherRegistryIsUnbound() public {
         _otherFactoryBindsAliceTo(otherIdentity);
-        IIdentity before = otherRegistry.identity(alice);
+        IERC3643Identity before = otherRegistry.identity(alice);
 
         vm.prank(deployer);
         identityRegistryStorage.unbindIdentityRegistry(address(registry));

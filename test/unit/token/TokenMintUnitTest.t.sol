@@ -37,12 +37,12 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
+import { ERC3643Upgradeable } from "@openzeppelin/contracts-upgradeable/token/ERC3643/ERC3643Upgradeable.sol";
 import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 
-import { IERC3643Compliance } from "contracts/ERC-3643/IERC3643Compliance.sol";
-import { IERC3643IdentityRegistry } from "contracts/ERC-3643/IERC3643IdentityRegistry.sol";
+import { IERC3643Compliance, IERC3643IdentityRegistry } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 import { RolesLib } from "contracts/libraries/RolesLib.sol";
 
@@ -83,7 +83,7 @@ contract TokenMintUnitTest is TokenBaseUnitTest {
             abi.encode(false)
         );
 
-        vm.expectRevert(ErrorsLib.UnverifiedIdentity.selector);
+        vm.expectRevert(abi.encodeWithSelector(ERC3643Upgradeable.ERC3643UnverifiedRecipient.selector, user1));
         vm.prank(agent);
         token.mint(user1, mintAmount);
     }
@@ -95,7 +95,11 @@ contract TokenMintUnitTest is TokenBaseUnitTest {
             abi.encode(false)
         );
 
-        vm.expectRevert(ErrorsLib.ComplianceNotFollowed.selector);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                ERC3643Upgradeable.ERC3643ComplianceViolation.selector, address(0), user1, mintAmount
+            )
+        );
         vm.prank(agent);
         token.mint(user1, mintAmount);
     }

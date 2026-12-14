@@ -1,117 +1,124 @@
-# Swapping the ERC-3643 bases for OpenZeppelin's
+# The ERC-3643 bases and OpenZeppelin
 
-This is the procedure for replacing the local standard bases in `contracts/ERC-3643/base/` with
-OpenZeppelin's implementation once it ships, and the record of what that swap will cost. It is part of
-the deliverable of issue #65.
+`Token` inherits OpenZeppelin's `ERC3643Upgradeable` (v5.8.0-rc.0), and every contract uses
+OpenZeppelin's ERC-3643 interfaces from `@openzeppelin/contracts/interfaces/IERC3643.sol`. The local
+`contracts/ERC-3643/` folder is gone. OpenZeppelin ships no base for the other five contracts, so they
+stay in the T-REX layer. This file records what the swap changed and what is still ours.
 
 ## The layering in one paragraph
 
-`contracts/ERC-3643/` holds the standard interfaces and, under `base/`, one abstract contract per
-interface implementing exactly that interface over its own ERC-7201 namespace. The T-REX contracts
-inherit those bases and add everything T-REX-specific through internal virtual hooks. No base refers to
-anything in the T-REX layer; no extension writes a base namespace directly.
+Each standard contract has one abstract base implementing exactly its ERC-3643 interface over its own
+ERC-7201 namespace. The token base is OpenZeppelin's. The other five are ours:
+`contracts/registry/base/` holds the identity registry, identity registry storage, trusted issuers
+registry and claim topics registry bases, and `contracts/compliance/base/` the compliance base. Their
+errors live in `contracts/libraries/ERC3643ErrorsLib.sol`. The T-REX contracts inherit the bases and add
+everything T-REX-specific through internal virtual hooks.
 
 Two exceptions to "extensions never change a standard function's semantics". First, `TREXRegistry` reverts
 the inherited `setClaimTopicsRegistry` and `setTrustedIssuersRegistry` with `Deprecated`, because it is
-its own topics and issuers registry and there is nothing for either setter to point at. Both reverted
-before the split too. Splitting the registries apart would restore the base implementations unchanged.
-Second, identity bindings are sticky, see below.
+its own topics and issuers registry and there is nothing for either setter to point at. Second, identity
+bindings are sticky, see below.
 
-## Procedure
+## What the token keeps from T-REX
 
-1. Replace the layer-2 import in the T-REX contract with OpenZeppelin's base.
-2. Recompile. The compiler reports every hook whose name or signature moved.
-3. Run `forge test --match-path "test/standard/*"` against the new base. This suite exercises the
-   standard surface only, so it is the regression net that turns the swap into a diff.
-4. Run the full suite. Failures here are T-REX behavior that the new base changed.
-5. Apply the storage migration for any contract whose namespace string differs (see the table). The
-   base sections of `test/standard/NamespaceFields.t.sol` stop compiling at the swap, since they name the
-   local base structs; rewrite them against OpenZeppelin's structs once the migration is decided.
+`Token` overrides the OpenZeppelin base where T-REX behaviour differs. Each override is a deliberate
+T-REX policy, not a gap upstream.
+
+| Behaviour | OpenZeppelin base | T-REX `Token` |
+|---|---|---|
+| Admin check | `_checkAdmin()` with no selector | Checks the caller's role for the called function; a batch is checked against its single-item function |
+| Forced transfer and recovery while paused | Allowed | Revert with `EnforcedPause` |
+| Reentrancy | No guard | `nonReentrant` on every balance change, forced transfer and recovery |
+| Freeze above the free balance | Clamped silently | Reverts with `ERC20InsufficientBalance` |
+| Unfreeze above the frozen amount | Panics on underflow | Reverts with `AmountAboveFrozenTokens` |
+| Recovery | Checks the lost wallet's identity, then moves | `TokenRecoveryLib` policy: registers the new wallet before moving tokens, so compliance sees both ends resolve to the same identity (#70) |
+| Setting compliance | Writes the address | Prepares and binds the compliance in the same call |
+| Forced transfer above the balance | Skips the unfreeze and leaves the check to ERC-20, which treats a zero sender as a mint | Reverts with `ERC20InsufficientBalance` before moving anything, so a zero sender cannot mint |
+
+## Behaviour that changed with the swap
+
+These now come from the OpenZeppelin base. Every one is a revert that already happened before, with a
+different error, an extra event, or a different ERC-165 answer.
+
+| Path | Before | After |
+|---|---|---|
+| Transfer or mint to an unverified wallet | `UnverifiedIdentity()` | `ERC3643UnverifiedRecipient(to)` |
+| Transfer from or to a frozen wallet | `FrozenWallet(account)` | `ERC3643FrozenWallet(account)`; the recipient is checked first |
+| Transfer above the free balance, within the balance | `ERC20InsufficientBalance(from, free, value)` | `ERC3643InsufficientUnfrozenBalance(from, value, free)` |
+| Transfer above the whole balance | `ERC20InsufficientBalance(from, free, value)` | `ERC20InsufficientBalance(from, balance, value)` |
+| Compliance refuses a transfer or mint | `ComplianceNotFollowed()` | `ERC3643ComplianceViolation(from, to, value)` |
+| Token batch with arrays of different lengths | `ArrayLengthMismatch()` | `ERC3643InvalidArrayLength()` |
+| `setIdentityRegistry(address(0))` / `setCompliance(address(0))` | `AuthorityMismatch()` | `ERC3643MissingIdentityRegistry()` / `ERC3643MissingCompliance()` |
+| `init` | Emits `UpdatedTokenInformation` | Also emits `IdentityRegistryAdded` |
+| `Token.supportsInterface` for `IERC3643` | `0xb97d944c` | `0xe5eacef7`, OpenZeppelin's interface; the old ID now answers false |
+| `IdentityRegistryStorage.supportsInterface` for `IERC3643IdentityRegistryStorage` | `0x9fba9d68` | `0x57defe0d`; the linked-registry views moved to `IIdentityRegistryStorage`, which is advertised too |
+
+The registry and compliance errors are unchanged, because those bases are still ours.
+
+## Toolchain
+
+OpenZeppelin 5.8 needs solc 0.8.31 and EVM `osaka`: `Math` uses the `CLZ` opcode. Every target chain
+must support Osaka before deployment. Solc 0.8.31 deprecates comparing contract-typed values; the code
+compares addresses instead.
 
 ## Namespace status
 
-A base's ERC-7201 slot is derived from its namespace string, so a string that differs from
-OpenZeppelin's means a one-time storage migration for every live proxy. Swapping before mainnet, with no
-live state, removes the problem entirely.
+A base's ERC-7201 slot is derived from its namespace string. Nothing is deployed to mainnet, so moving a
+namespace means redeploying, not migrating.
 
-| Contract | Namespace today | OpenZeppelin's | Status |
-|---|---|---|---|
-| `ERC3643Token` | `erc3643.storage.ERC3643Token` | `openzeppelin.storage.ERC3643` (proposed, slot TBD) | Provisional. Migration needed at swap unless adopted first. |
-| `ERC3643IdentityRegistry` | `erc3643.storage.IdentityRegistry` | none published | Provisional. |
-| `ERC3643IdentityRegistryStorage` | `erc3643.storage.IdentityRegistryStorage` | none published | Provisional. |
-| `ERC3643TrustedIssuersRegistry` | `erc3643.storage.TrustedIssuersRegistry` | none published | Provisional. |
-| `ERC3643ClaimTopicsRegistry` | `erc3643.storage.ClaimTopicsRegistry` | none published | Provisional. |
-| `ERC3643Compliance` | `erc3643.storage.Compliance` | none published | Provisional. |
+| Contract | Namespace | Status |
+|---|---|---|
+| `ERC3643Upgradeable` (OpenZeppelin) | `openzeppelin.storage.ERC3643` | Upstream. Replaces `erc3643.storage.ERC3643Token`; same field order. |
+| `ERC3643IdentityRegistry` | `erc3643.storage.IdentityRegistry` | Ours, no upstream base. |
+| `ERC3643IdentityRegistryStorage` | `erc3643.storage.IdentityRegistryStorage` | Ours, no upstream base. |
+| `ERC3643TrustedIssuersRegistry` | `erc3643.storage.TrustedIssuersRegistry` | Ours, no upstream base. |
+| `ERC3643ClaimTopicsRegistry` | `erc3643.storage.ClaimTopicsRegistry` | Ours, no upstream base. |
+| `ERC3643Compliance` | `erc3643.storage.Compliance` | Ours, no upstream base. |
 
-Extension namespaces are T-REX's own, so the OpenZeppelin swap will not move them. The split itself did
-move all of them, which is the migration below.
+Extension namespaces are T-REX's own and did not move.
 
-### Migration the split itself incurs
+### Migration the split itself incurred
 
-Every contract's layout changed, because state that used to sit at the head of a T-REX struct now lives
-in a standard base. **Every namespace string had to change with it.** Reusing a namespace over a changed
-struct does not fail loudly: it relocates every field after the one that moved, and the contract reads
-neighbouring data as if it were its own.
-
-Two of these were caught in review rather than by tests, because the test suite always deploys fresh and
-so never exercises an in-place upgrade. The `TREXRegistry` case was the dangerous one: `checksDisabled`
-would have been read from the low byte of the old identity-storage address, which is non-zero for 255 of
-every 256 addresses, silently disabling eligibility checks and verifying every address.
-`test/unit/registries/RegistryStorageLayout.t.sol` reads the deployed registry's storage to keep that
-reasoning executable for the new layout.
+Every contract's layout changed when standard state moved into the bases, so every namespace string
+changed with it. Reusing a namespace over a changed struct does not fail loudly: it relocates every field
+after the one that moved, and the contract reads neighbouring data as if it were its own. The
+`TREXRegistry` case was the dangerous one: `checksDisabled` would have been read from the low byte of the
+old identity-storage address, silently disabling eligibility checks.
 
 | Contract | Before | After |
 |---|---|---|
-| Token | `token.storage.main` | `erc3643.storage.ERC3643Token` for standard state, `erc3643.storage.TREXToken` for `decimals`; name and symbol move to the ERC-20 base |
+| Token | `token.storage.main` | `openzeppelin.storage.ERC3643` for standard state, `erc3643.storage.TREXToken` for `decimals` and the bridged ledger; name and symbol live in the ERC-20 base |
 | IdentityRegistryStorage | `ERC3643.storage.IdentityRegistryStorage` | `erc3643.storage.IdentityRegistryStorage` |
 | TREXRegistry | `erc3643.storage.TREXRegistry` | `erc3643.storage.TREXEligibility` |
 | ModularCompliance | `ERC3643.storage.ModularCompliance` | `erc3643.storage.TREXCompliance` |
 
-Nothing is deployed to mainnet, so this is recorded rather than scheduled. Any proxy deployed from an
-earlier commit must be redeployed, not upgraded in place.
+Any proxy deployed from an earlier commit must be redeployed, not upgraded in place.
 
-`test/standard/Namespaces.t.sol` records the expected slot for every namespace, and
+`test/standard/Namespaces.t.sol` pins the expected slot for every namespace, and
 `test/unit/token/TokenStorageLocationUnitTests.t.sol`, `test/unit/registries/RegistryStorageLayout.t.sol`
 and a layout test in `test/unit/compliance/ModularComplianceInitUnitTest.t.sol` read real storage with
-`vm.load` to confirm each field sits where
-the new namespace says it does. A struct that changes shape without its namespace moving is caught by
-`test/standard/NamespaceFields.t.sol`: for every namespaced struct it writes each field at the real
-namespace slot and asserts the exact slot and byte it lands in, so a field removed, reordered, retyped or
-inserted before the end fails, while a field appended at the end does not. `forge inspect <Contract>
-storage-layout` cannot do this: namespaced structs are not part of a contract's storage layout, and it
-reports nothing for them.
-
-The Token's frozen state also changed shape, per issue #54: one mapping to a packed
-`{bool addressFrozen, uint256 amount}` struct became two separate mappings, matching OpenZeppelin's
-`ERC3643Storage`. This costs one extra SSTORE when both fields are set together and removes the need to
-virtualize every internal frozen access on the upstream base.
+`vm.load`. `test/standard/NamespaceFields.t.sol` writes each field of every namespaced struct at the real
+slot and asserts where it lands, so a field removed, reordered, retyped or inserted fails.
+`forge inspect <Contract> storage-layout` cannot do this: namespaced structs are not part of a contract's
+storage layout.
 
 ### Mutable name and symbol
 
-`ERC3643Token._setName` / `_setSymbol` write into `ERC20Upgradeable`'s **private** storage through a copy
-of OpenZeppelin's struct at a hardcoded slot, because the ERC-20 base ships no setter. This depends on
-OpenZeppelin never reordering that private struct's fields: the namespace test checks the slot, not the
-order, so a reordering upstream would be silent.
-
-Upstream is adding `name` and `symbol` setters to openzeppelin-contracts#5838 (@ernestognw), which
-removes the hardcoded-slot copy at the swap. The remaining question there is how a name change interacts
-with the EIP-712 domain, since both are usually set to the same value at construction: changing the name
-rotates the domain separator and invalidates outstanding ERC-2612 permit signatures, which is why
-`Token._setName` carries that note.
+OpenZeppelin 5.8 gives `ERC20Upgradeable` internal `_setName` / `_setSymbol`, and the ERC-3643 base
+overrides them to emit `UpdatedTokenInformation`. The hardcoded-slot copy of the ERC-20 struct is gone.
+Changing the name still rotates the EIP-712 domain separator and invalidates outstanding ERC-2612 permit
+signatures, which is why `Token._setName` carries that note.
 
 ### Typed getters (#54) are not provided
 
-Issue #54 asks for `compliance()` / `identityRegistry()` getters returning the T-REX types "if callers
-still depend on them". None do: the only casts are internal (`Token.transferFrom` and `UtilityChecker`),
-and the integration tests that cast to `ModularCompliance` / `TREXRegistry` would keep casting either
-way. Returning the standard interface keeps `Token` swappable, so the getters are deliberately skipped.
+`compliance()` and `identityRegistry()` return the standard interfaces. The only casts to T-REX types are
+internal (`Token.transferFrom` and `UtilityChecker`), so typed getters are deliberately skipped.
 
 ### Caps are T-REX's, not the standard's
 
 `MAX_CLAIM_TOPICS`, `MAX_TRUSTED_ISSUERS` and `MAX_ISSUER_CLAIM_TOPICS` come from T-REX v4, not from
 ERC-3643. The bases expose `_maxClaimTopics`, `_maxTrustedIssuers` and `_maxIssuerClaimTopics`,
-defaulting to unlimited; `TREXRegistry` overrides them with the v4 values, which is what keeps them
-after the swap.
+defaulting to unlimited; `TREXRegistry` overrides them with the v4 values.
 
 ### Identity bindings are sticky (#117)
 
@@ -127,44 +134,15 @@ that rebuild the registry from events, or fix a binding by deleting and register
 
 After `deleteIdentity`, `contains` and `identity` keep answering, `isVerified` is false, and
 `localAccountStatus` is `Revoked`. A wrong binding is never corrected: register a new wallet of the right
-identity, then recover or force transfer the tokens to it. The bases keep the standard behavior; the
+identity, then recover or force transfer the tokens to it. The bases keep the standard behaviour; the
 departure lives in the T-REX layer only.
-
-## Divergences to re-decide at swap time
-
-The behavioral divergences this section used to list are closed: openzeppelin-contracts#5838 was aligned
-with what this layer 2 needs (@ernestognw, commit `55f35f91d`). Upstream now makes the contract abstract
-and gates every admin path on an abstract `_checkAdmin()` instead of `Ownable` plus `isAgent`; mint and
-burn work while paused; `created` and `destroyed` fire on mint and burn; `isVerified` / `canTransfer`
-skip a zero recipient; every batch entry point checks array lengths with `onlyAdmin` running first; and
-burn auto-unfreezes just enough to keep `frozenTokens <= balanceOf`.
-
-Two things still differ, neither a behavior change:
-
-1. **Freeze error surface.** Upstream keeps a silent clamp in `_freezePartialTokens` and the Solidity
-   panic on under-freeze in `_unfreezePartialTokens`; ours revert with named errors. Both are
-   overridable upstream, so this stays a T-REX override rather than an upstream request.
-2. **Storage field names.** Upstream's struct uses `_frozen`, `_frozenTokens`, `_identityRegistry`,
-   `_compliance` and `_onchainID`, all private, so the namespace-migration procedure above still
-   applies at the swap.
-
-Upstream also documents a deliberate ERC-173 incompatibility (`transferOwnership(address(0))` is not
-accepted), so anything needing that surface layers its own.
-
-One item is not closed and is tracked separately: the recovery flow's ordering corrupts identity-keyed
-compliance aggregates (#70). Upstream's `_recoveryAddress` already orders the steps so
-`compliance.transferred` sees both endpoints of the identity migration resolvable; **this layer 2 must
-adopt that ordering**, either when #70 is fixed or at the swap.
 
 ## Upstream status
 
-openzeppelin-contracts#5838 was closed in August 2025 in favour of the ERC-3643 Association's own
-implementation, reopened in July 2026, and last merged with master in September 2026. It ships the token
-base and the interfaces only. There is no upstream implementation for the identity registry, the identity
-registry storage, the trusted issuers registry, the claim topics registry, or the compliance; those are
-expected in `openzeppelin-community-contracts`, if anywhere. Until then the five non-token bases have
-nothing to swap to, and their namespace strings stay provisional.
+OpenZeppelin v5.8.0-rc.0 (2026-12-07) ships the token base and the interfaces. `IERC3643Identity` holds
+only `keyHasPurpose` and `IERC3643ClaimIssuer` is an empty marker, so the registry casts to ONCHAINID's
+`IIdentity` where it reads claims. The pin moves to the final 5.8.0 tag once it is released; rerun
+`test/standard/*` and the full suite when it does.
 
-As of commit `55f35f91d` that PR is aligned with this layer 2: the contract is abstract, authorization
-goes through an abstract `_checkAdmin()` hook, and the behaviors listed under divergences above match.
-It ships no ERC-3643 tests yet, so the standard suite here stays the regression net for the swap.
+The test suite under `test/standard/` runs the token tests against OpenZeppelin's base directly
+(`TokenMock`), and the other five against our bases.

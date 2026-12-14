@@ -57,18 +57,17 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { IIdentityFactory } from "@onchain-id/solidity/contracts/factory/IIdentityFactory.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 import { ERC165Checker } from "@openzeppelin/contracts/utils/introspection/ERC165Checker.sol";
 
-import { IERC3643Compliance } from "../ERC-3643/IERC3643Compliance.sol";
-import { IERC3643IdentityRegistry } from "../ERC-3643/IERC3643IdentityRegistry.sol";
 import { IModularCompliance } from "../compliance/modular/IModularCompliance.sol";
 import { ISettlementHandler } from "../interop/ISettlementHandler.sol";
 import { ErrorsLib } from "../libraries/ErrorsLib.sol";
 import { ITREXRegistry } from "../registry/interface/ITREXRegistry.sol";
+import { IERC3643Compliance, IERC3643IdentityRegistry } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 
 /**
  * @title TokenGuardsLib

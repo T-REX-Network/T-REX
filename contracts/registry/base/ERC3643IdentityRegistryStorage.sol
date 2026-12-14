@@ -61,13 +61,12 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
-import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
 import { EnumerableSet } from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 
-import { ERC3643ErrorsLib } from "../ERC3643ErrorsLib.sol";
-import { IERC3643IdentityRegistryStorage } from "../IERC3643IdentityRegistryStorage.sol";
+import { ERC3643ErrorsLib } from "../../libraries/ERC3643ErrorsLib.sol";
+import { IERC3643Identity, IERC3643IdentityRegistryStorage } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 
 /// @title ERC3643IdentityRegistryStorage
 /// @dev The ERC-3643 Identity Registry Storage surface and nothing else, over its own ERC-7201
@@ -81,7 +80,7 @@ abstract contract ERC3643IdentityRegistryStorage is IERC3643IdentityRegistryStor
     uint256 internal constant MAX_IDENTITY_REGISTRIES = 300;
 
     struct StoredIdentity {
-        IIdentity identityContract;
+        IERC3643Identity identityContract;
         uint16 investorCountry;
     }
 
@@ -97,13 +96,13 @@ abstract contract ERC3643IdentityRegistryStorage is IERC3643IdentityRegistryStor
         0x8e8aa323647c3f2580137bf922482bdf62534082dec9617ddb5e7739bad03900;
 
     /// @inheritdoc IERC3643IdentityRegistryStorage
-    function addIdentityToStorage(address _userAddress, IIdentity _identity, uint16 _country) external virtual {
+    function addIdentityToStorage(address _userAddress, IERC3643Identity _identity, uint16 _country) external virtual {
         _authorizeIdentityWrite();
         _addIdentityToStorage(_userAddress, _identity, _country);
     }
 
     /// @inheritdoc IERC3643IdentityRegistryStorage
-    function modifyStoredIdentity(address _userAddress, IIdentity _identity) external virtual {
+    function modifyStoredIdentity(address _userAddress, IERC3643Identity _identity) external virtual {
         _authorizeIdentityWrite();
         _modifyStoredIdentity(_userAddress, _identity);
     }
@@ -138,17 +137,7 @@ abstract contract ERC3643IdentityRegistryStorage is IERC3643IdentityRegistryStor
     }
 
     /// @inheritdoc IERC3643IdentityRegistryStorage
-    function linkedIdentityRegistryCount() external view virtual returns (uint256) {
-        return _linkedIdentityRegistryCount();
-    }
-
-    /// @inheritdoc IERC3643IdentityRegistryStorage
-    function linkedIdentityRegistries(uint256 _start, uint256 _end) external view virtual returns (address[] memory) {
-        return _linkedIdentityRegistries(_start, _end);
-    }
-
-    /// @inheritdoc IERC3643IdentityRegistryStorage
-    function storedIdentity(address _userAddress) external view virtual returns (IIdentity) {
+    function storedIdentity(address _userAddress) external view virtual returns (IERC3643Identity) {
         return _storedIdentity(_userAddress);
     }
 
@@ -166,7 +155,10 @@ abstract contract ERC3643IdentityRegistryStorage is IERC3643IdentityRegistryStor
     function _authorizeRegistryBinding(address identityRegistry) internal virtual;
 
     /// @dev Stores an identity and country for a wallet that has none yet.
-    function _addIdentityToStorage(address userAddress, IIdentity userIdentity, uint16 country) internal virtual {
+    function _addIdentityToStorage(address userAddress, IERC3643Identity userIdentity, uint16 country)
+        internal
+        virtual
+    {
         require(userAddress != address(0) && address(userIdentity) != address(0), ERC3643ErrorsLib.ZeroAddress());
 
         ERC3643IdentityRegistryStorageStorage storage s = _erc3643IdentityRegistryStorageStorage();
@@ -188,10 +180,10 @@ abstract contract ERC3643IdentityRegistryStorage is IERC3643IdentityRegistryStor
     }
 
     /// @dev Replaces the identity contract of an already-stored wallet.
-    function _modifyStoredIdentity(address userAddress, IIdentity userIdentity) internal virtual {
+    function _modifyStoredIdentity(address userAddress, IERC3643Identity userIdentity) internal virtual {
         require(userAddress != address(0) && address(userIdentity) != address(0), ERC3643ErrorsLib.ZeroAddress());
         ERC3643IdentityRegistryStorageStorage storage s = _erc3643IdentityRegistryStorageStorage();
-        IIdentity oldIdentity = s.identities[userAddress].identityContract;
+        IERC3643Identity oldIdentity = s.identities[userAddress].identityContract;
         require(address(oldIdentity) != address(0), ERC3643ErrorsLib.AddressNotYetStored());
         s.identities[userAddress].identityContract = userIdentity;
         emit IdentityModified(oldIdentity, userIdentity);
@@ -211,7 +203,7 @@ abstract contract ERC3643IdentityRegistryStorage is IERC3643IdentityRegistryStor
     function _removeIdentityFromStorage(address userAddress) internal virtual {
         require(userAddress != address(0), ERC3643ErrorsLib.ZeroAddress());
         ERC3643IdentityRegistryStorageStorage storage s = _erc3643IdentityRegistryStorageStorage();
-        IIdentity oldIdentity = s.identities[userAddress].identityContract;
+        IERC3643Identity oldIdentity = s.identities[userAddress].identityContract;
         require(address(oldIdentity) != address(0), ERC3643ErrorsLib.AddressNotYetStored());
         delete s.identities[userAddress];
         emit IdentityUnstored(userAddress, oldIdentity);
@@ -268,7 +260,7 @@ abstract contract ERC3643IdentityRegistryStorage is IERC3643IdentityRegistryStor
 
     /// @dev Reads the stored identity of a wallet, separate from the external getter so derived
     ///  contracts can consult the standard record without re-entering their own overridden view.
-    function _storedIdentity(address userAddress) internal view virtual returns (IIdentity) {
+    function _storedIdentity(address userAddress) internal view virtual returns (IERC3643Identity) {
         return _erc3643IdentityRegistryStorageStorage().identities[userAddress].identityContract;
     }
 

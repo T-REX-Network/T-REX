@@ -57,19 +57,18 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { IIdentityFactory } from "@onchain-id/solidity/contracts/factory/IIdentityFactory.sol";
-import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 
-import { IERC3643IdentityRegistryStorage } from "../../ERC-3643/IERC3643IdentityRegistryStorage.sol";
-import { ERC3643IdentityRegistryStorage } from "../../ERC-3643/base/ERC3643IdentityRegistryStorage.sol";
 import { ErrorsLib } from "../../libraries/ErrorsLib.sol";
 import { EventsLib } from "../../libraries/EventsLib.sol";
 import { AccessManagedOwnableUpgradeable } from "../../utils/AccessManagedOwnableUpgradeable.sol";
+import { ERC3643IdentityRegistryStorage } from "../base/ERC3643IdentityRegistryStorage.sol";
 import { IIdentityRegistryStorage } from "../interface/IIdentityRegistryStorage.sol";
 import { ITREXRegistry } from "../interface/ITREXRegistry.sol";
+import { IERC3643Identity, IERC3643IdentityRegistryStorage } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 
 /// @title IdentityRegistryStorage
 /// @notice Local wallet-to-identity bindings shared by the registries bound to it, which all resolve through one
@@ -147,7 +146,7 @@ contract IdentityRegistryStorage is
         IIdentityFactory storageFactory = _getStorage().identityFactory;
         IIdentityFactory registryFactory = ITREXRegistry(identityRegistry).identityFactory();
         require(
-            registryFactory == storageFactory,
+            address(registryFactory) == address(storageFactory),
             ErrorsLib.IdentityFactoryMismatch(address(storageFactory), address(registryFactory))
         );
         _bindIdentityRegistry(identityRegistry);
@@ -184,15 +183,27 @@ contract IdentityRegistryStorage is
         return _isIdentityRegistryBound(identityRegistry);
     }
 
-    /// @dev See {IERC165-supportsInterface}.
+    /// @inheritdoc IIdentityRegistryStorage
+    function linkedIdentityRegistryCount() external view override returns (uint256) {
+        return _linkedIdentityRegistryCount();
+    }
+
+    /// @inheritdoc IIdentityRegistryStorage
+    function linkedIdentityRegistries(uint256 _start, uint256 _end) external view override returns (address[] memory) {
+        return _linkedIdentityRegistries(_start, _end);
+    }
+
+    /// @dev See {IERC165-supportsInterface}. The T-REX interface is advertised too, because the linked-registry
+    ///  views it declares are not part of the standard one.
     function supportsInterface(bytes4 interfaceId) public view virtual override returns (bool) {
-        return interfaceId == type(IERC3643IdentityRegistryStorage).interfaceId || super.supportsInterface(interfaceId);
+        return interfaceId == type(IERC3643IdentityRegistryStorage).interfaceId
+            || interfaceId == type(IIdentityRegistryStorage).interfaceId || super.supportsInterface(interfaceId);
     }
 
     /// @dev A wallet may be bound only to the identity the storage's IdentityFactory gives it, if that factory knows
     ///  it. The check sits in the storage so it holds for every holder of the writer role, not only
     ///  for a bound registry. The country is ignored, since this storage keeps none.
-    function _addIdentityToStorage(address userAddress, IIdentity userIdentity, uint16) internal override {
+    function _addIdentityToStorage(address userAddress, IERC3643Identity userIdentity, uint16) internal override {
         require(
             _getStorage().accountStatus[userAddress] != IIdentityFactory.AccountStatus.Revoked,
             ErrorsLib.WalletAlreadyRevoked(userAddress)
@@ -209,14 +220,14 @@ contract IdentityRegistryStorage is
 
     /// @dev Always reverts, because a wallet never changes identity. To move an investor to a new identity,
     ///  register a wallet of that identity and force transfer to it.
-    function _modifyStoredIdentity(address userAddress, IIdentity userIdentity) internal view override {
-        IIdentity boundIdentity = _storedIdentity(userAddress);
+    function _modifyStoredIdentity(address userAddress, IERC3643Identity userIdentity) internal view override {
+        IERC3643Identity boundIdentity = _storedIdentity(userAddress);
         require(address(boundIdentity) != address(0), ErrorsLib.AddressNotYetStored());
         require(
             _getStorage().accountStatus[userAddress] != IIdentityFactory.AccountStatus.Revoked,
             ErrorsLib.WalletAlreadyRevoked(userAddress)
         );
-        require(boundIdentity != userIdentity, ErrorsLib.WalletAlreadyLinkedToIdentity(userAddress));
+        require(address(boundIdentity) != address(userIdentity), ErrorsLib.WalletAlreadyLinkedToIdentity(userAddress));
         revert ErrorsLib.WalletBoundToAnotherIdentity(userAddress, address(boundIdentity));
     }
 
@@ -225,7 +236,7 @@ contract IdentityRegistryStorage is
     ///  `IdentityUnstored`, since the wallet stays in the registry.
     function _removeIdentityFromStorage(address userAddress) internal override {
         require(userAddress != address(0), ErrorsLib.ZeroAddress());
-        IIdentity boundIdentity = _storedIdentity(userAddress);
+        IERC3643Identity boundIdentity = _storedIdentity(userAddress);
         require(address(boundIdentity) != address(0), ErrorsLib.AddressNotYetStored());
         require(
             _localAccountStatus(userAddress) == IIdentityFactory.AccountStatus.Active,

@@ -37,9 +37,10 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { TokenBaseUnitTest } from "./TokenBaseUnitTest.t.sol";
+import { ERC3643Upgradeable } from "@openzeppelin/contracts-upgradeable/token/ERC3643/ERC3643Upgradeable.sol";
 
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 
@@ -54,7 +55,7 @@ contract TokenBatchLengthTest is TokenBaseUnitTest {
         uint256[] memory amounts = new uint256[](2);
 
         vm.prank(agent);
-        vm.expectRevert(ErrorsLib.ArrayLengthMismatch.selector);
+        vm.expectRevert(ERC3643Upgradeable.ERC3643InvalidArrayLength.selector);
         token.batchMint(tos, amounts);
     }
 
@@ -64,7 +65,7 @@ contract TokenBatchLengthTest is TokenBaseUnitTest {
         uint256[] memory amounts = new uint256[](2);
 
         vm.prank(agent);
-        vm.expectRevert(ErrorsLib.ArrayLengthMismatch.selector);
+        vm.expectRevert(ERC3643Upgradeable.ERC3643InvalidArrayLength.selector);
         token.batchBurn(froms, amounts);
     }
 
@@ -74,7 +75,7 @@ contract TokenBatchLengthTest is TokenBaseUnitTest {
         bool[] memory freezes = new bool[](2);
 
         vm.prank(agent);
-        vm.expectRevert(ErrorsLib.ArrayLengthMismatch.selector);
+        vm.expectRevert(ERC3643Upgradeable.ERC3643InvalidArrayLength.selector);
         token.batchSetAddressFrozen(users, freezes);
     }
 
@@ -84,7 +85,7 @@ contract TokenBatchLengthTest is TokenBaseUnitTest {
         uint256[] memory amounts = new uint256[](2);
 
         vm.prank(agent);
-        vm.expectRevert(ErrorsLib.ArrayLengthMismatch.selector);
+        vm.expectRevert(ERC3643Upgradeable.ERC3643InvalidArrayLength.selector);
         token.batchFreezePartialTokens(users, amounts);
     }
 
@@ -94,7 +95,7 @@ contract TokenBatchLengthTest is TokenBaseUnitTest {
         uint256[] memory amounts = new uint256[](2);
 
         vm.prank(agent);
-        vm.expectRevert(ErrorsLib.ArrayLengthMismatch.selector);
+        vm.expectRevert(ERC3643Upgradeable.ERC3643InvalidArrayLength.selector);
         token.batchUnfreezePartialTokens(users, amounts);
     }
 
@@ -105,7 +106,7 @@ contract TokenBatchLengthTest is TokenBaseUnitTest {
         uint256[] memory amounts = new uint256[](2);
 
         vm.prank(agent);
-        vm.expectRevert(ErrorsLib.ArrayLengthMismatch.selector);
+        vm.expectRevert(ERC3643Upgradeable.ERC3643InvalidArrayLength.selector);
         token.batchForcedTransfer(froms, tos, amounts);
     }
 

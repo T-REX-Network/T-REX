@@ -37,14 +37,15 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
-import { Test } from "@forge-std/Test.sol";
+import { Test, stdError } from "@forge-std/Test.sol";
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
-import { IERC20Errors } from "@openzeppelin/contracts/interfaces/draft-IERC6093.sol";
+import { ERC3643Upgradeable } from "@openzeppelin/contracts-upgradeable/token/ERC3643/ERC3643Upgradeable.sol";
+import { IERC20Errors } from "@openzeppelin/contracts/interfaces/IERC6093.sol";
 
-import { ERC3643ErrorsLib } from "contracts/ERC-3643/ERC3643ErrorsLib.sol";
-import { IERC3643 } from "contracts/ERC-3643/IERC3643.sol";
+import { IERC3643 } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
+import { ERC3643ErrorsLib } from "contracts/libraries/ERC3643ErrorsLib.sol";
 
 import { ComplianceMock, TokenMock } from "./mocks/Mocks.sol";
 
@@ -99,9 +100,8 @@ contract StubIdentityRegistry {
 
 /// @dev ERC-3643 standard: Token.
 ///
-///  Runs against the standard base alone (issue #65), so this file must pass unchanged when
-///  OpenZeppelin's base replaces ours -- with the documented divergences of `ERC3643Token` re-decided at
-///  swap time. The three that this suite pins deliberately are: mint and burn work while paused,
+///  Runs against OpenZeppelin's `ERC3643Upgradeable` alone (issue #65), without the T-REX token on top.
+///  The three behaviours this suite pins deliberately are: mint and burn work while paused,
 ///  compliance hears `created` and `destroyed`, and a burn does not verify the zero address.
 contract TokenBaseTest is Test {
 
@@ -193,7 +193,7 @@ contract TokenBaseTest is Test {
     function test_mint_RevertWhen_RecipientNotVerified() public {
         registry.setVerified(alice, false);
 
-        vm.expectRevert(ERC3643ErrorsLib.UnverifiedIdentity.selector);
+        vm.expectRevert(abi.encodeWithSelector(ERC3643Upgradeable.ERC3643UnverifiedRecipient.selector, alice));
         token.mint(alice, 100);
     }
 
@@ -287,7 +287,7 @@ contract TokenBaseTest is Test {
         token.setAddressFrozen(alice, true);
 
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC3643ErrorsLib.FrozenWallet.selector, alice));
+        vm.expectRevert(abi.encodeWithSelector(ERC3643Upgradeable.ERC3643FrozenWallet.selector, alice));
         token.transfer(bob, 1);
     }
 
@@ -296,7 +296,7 @@ contract TokenBaseTest is Test {
         token.setAddressFrozen(bob, true);
 
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ERC3643ErrorsLib.FrozenWallet.selector, bob));
+        vm.expectRevert(abi.encodeWithSelector(ERC3643Upgradeable.ERC3643FrozenWallet.selector, bob));
         token.transfer(bob, 1);
     }
 
@@ -311,15 +311,23 @@ contract TokenBaseTest is Test {
         assertEq(token.getFrozenTokens(alice), 60);
 
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(IERC20Errors.ERC20InsufficientBalance.selector, alice, 40, 41));
+        vm.expectRevert(
+            abi.encodeWithSelector(ERC3643Upgradeable.ERC3643InsufficientUnfrozenBalance.selector, alice, 41, 40)
+        );
         token.transfer(bob, 41);
     }
 
-    function test_freezePartialTokens_RevertWhen_AboveBalance() public {
+    /// @dev The standard base clamps an over-freeze to the free balance. T-REX's Token reverts instead, which
+    ///  `TokenFreezeUnitTest` checks.
+    function test_freezePartialTokens_ClampsToTheFreeBalance_WhenAboveBalance() public {
         token.mint(alice, 100);
 
-        vm.expectRevert();
+        vm.expectEmit(true, false, false, true, address(token));
+        emit IERC3643.TokensFrozen(alice, 100);
+
         token.freezePartialTokens(alice, 101);
+
+        assertEq(token.getFrozenTokens(alice), 100);
     }
 
     function test_unfreezePartialTokens_RestoresTheFreeBalance() public {
@@ -334,11 +342,13 @@ contract TokenBaseTest is Test {
         assertEq(token.getFrozenTokens(alice), 0);
     }
 
+    /// @dev The standard base underflows on an over-unfreeze. T-REX's Token raises `AmountAboveFrozenTokens` instead,
+    ///  which `TokenFreezeUnitTest` checks.
     function test_unfreezePartialTokens_RevertWhen_AboveFrozenAmount() public {
         token.mint(alice, 100);
         token.freezePartialTokens(alice, 10);
 
-        vm.expectRevert(abi.encodeWithSelector(ERC3643ErrorsLib.AmountAboveFrozenTokens.selector, 11, 10));
+        vm.expectRevert(stdError.arithmeticError);
         token.unfreezePartialTokens(alice, 11);
     }
 
@@ -359,7 +369,7 @@ contract TokenBaseTest is Test {
         registry.setVerified(bob, false);
 
         vm.prank(alice);
-        vm.expectRevert(ERC3643ErrorsLib.UnverifiedIdentity.selector);
+        vm.expectRevert(abi.encodeWithSelector(ERC3643Upgradeable.ERC3643UnverifiedRecipient.selector, bob));
         token.transfer(bob, 1);
     }
 
@@ -397,7 +407,7 @@ contract TokenBaseTest is Test {
         token.mint(alice, 100);
         registry.setVerified(bob, false);
 
-        vm.expectRevert(ERC3643ErrorsLib.UnverifiedIdentity.selector);
+        vm.expectRevert(abi.encodeWithSelector(ERC3643Upgradeable.ERC3643UnverifiedRecipient.selector, bob));
         token.forcedTransfer(alice, bob, 1);
     }
 

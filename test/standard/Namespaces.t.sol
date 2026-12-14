@@ -37,7 +37,7 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { Test } from "@forge-std/Test.sol";
 
@@ -51,8 +51,8 @@ contract DomainsTest is Test {
 
     function test_tokenDomain() public pure {
         assertEq(
-            Utils.erc7201("erc3643.storage.ERC3643Token"),
-            0x1c6ea0581535d63a38daa138246885c0e308b5f6335af4548c056841c5c18f00
+            Utils.erc7201("openzeppelin.storage.ERC3643"),
+            0x7e536efc6dd2d0823d680b1aa49ca7a3b2331bcd18b4356feafc451a8239fe00
         );
     }
 

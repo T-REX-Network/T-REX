@@ -57,18 +57,21 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import {
     AccessManagerUpgradeable
 } from "@openzeppelin/contracts-upgradeable/access/manager/AccessManagerUpgradeable.sol";
 
-import { IERC3643 } from "../ERC-3643/IERC3643.sol";
-import { IERC3643ClaimTopicsRegistry } from "../ERC-3643/IERC3643ClaimTopicsRegistry.sol";
-import { IERC3643Compliance } from "../ERC-3643/IERC3643Compliance.sol";
-import { IERC3643IdentityRegistry } from "../ERC-3643/IERC3643IdentityRegistry.sol";
-import { IERC3643IdentityRegistryStorage } from "../ERC-3643/IERC3643IdentityRegistryStorage.sol";
-import { IERC3643TrustedIssuersRegistry } from "../ERC-3643/IERC3643TrustedIssuersRegistry.sol";
+import {
+    IERC3643,
+    IERC3643ClaimTopicsRegistry,
+    IERC3643Compliance,
+    IERC3643IdentityRegistry,
+    IERC3643IdentityRegistryStorage,
+    IERC3643TrustedIssuersRegistry
+} from "@openzeppelin/contracts/interfaces/IERC3643.sol";
+
 import { IModularCompliance } from "../compliance/modular/IModularCompliance.sol";
 import { ITransferValidation } from "../compliance/modular/ITransferValidation.sol";
 import { ITREXMessaging } from "../interop/ITREXMessaging.sol";

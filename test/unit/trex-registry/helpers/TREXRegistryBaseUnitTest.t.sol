@@ -50,6 +50,7 @@ import { ERC734Validator } from "@onchain-id/solidity/contracts/modules/validato
 import { ReputationRegistry } from "@onchain-id/solidity/contracts/reputation/ReputationRegistry.sol";
 import { Structs } from "@onchain-id/solidity/contracts/storage/Structs.sol";
 import { IAccessManager } from "@openzeppelin/contracts/access/manager/IAccessManager.sol";
+import { IERC3643Identity } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { ERC1967Proxy } from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 
 import { RolesLib } from "contracts/libraries/RolesLib.sol";
@@ -57,9 +58,6 @@ import { IdentityRegistryStorage } from "contracts/registry/implementation/Ident
 import { TREXRegistry } from "contracts/registry/implementation/TREXRegistry.sol";
 import { IdentityModulesHelper } from "test/helpers/IdentityModulesHelper.sol";
 
-import { IERC3643ClaimTopicsRegistry } from "contracts/ERC-3643/IERC3643ClaimTopicsRegistry.sol";
-import { IERC3643IdentityRegistry } from "contracts/ERC-3643/IERC3643IdentityRegistry.sol";
-import { IERC3643TrustedIssuersRegistry } from "contracts/ERC-3643/IERC3643TrustedIssuersRegistry.sol";
 import { AccessManagerHelper } from "test/integration/helpers/AccessManagerHelper.sol";
 
 /// @notice Base test harness for TREXRegistry unit tests.
@@ -270,9 +268,9 @@ abstract contract TREXRegistryBaseUnitTest is Test, AccessManagerHelper {
     /// @notice Registers all the base identities so they can be referenced by tests.
     function _registerBaseIdentities() internal {
         vm.startPrank(agent);
-        registry.registerIdentity(alice, aliceIdentity, 250);
-        registry.registerIdentity(bob, bobIdentity, 840);
-        registry.registerIdentity(charlie, charlieIdentity, 724);
+        registry.registerIdentity(alice, IERC3643Identity(address(aliceIdentity)), 250);
+        registry.registerIdentity(bob, IERC3643Identity(address(bobIdentity)), 840);
+        registry.registerIdentity(charlie, IERC3643Identity(address(charlieIdentity)), 724);
         vm.stopPrank();
     }
 

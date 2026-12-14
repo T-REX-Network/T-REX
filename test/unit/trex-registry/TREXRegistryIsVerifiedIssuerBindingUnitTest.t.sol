@@ -41,6 +41,7 @@ pragma solidity ^0.8.30;
 
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
 import { Structs } from "@onchain-id/solidity/contracts/storage/Structs.sol";
+import { IERC3643ClaimIssuer, IERC3643Identity } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 
 import { TREXRegistryBaseUnitTest } from "./helpers/TREXRegistryBaseUnitTest.t.sol";
 
@@ -105,12 +106,12 @@ contract TREXRegistryIsVerifiedIssuerBindingUnitTest is TREXRegistryBaseUnitTest
         topics[0] = CLAIM_TOPIC_1;
         vm.startPrank(deployer);
         registry.addClaimTopic(CLAIM_TOPIC_1);
-        registry.addTrustedIssuer(address(claimIssuer), topics);
+        registry.addTrustedIssuer(IERC3643ClaimIssuer(address(claimIssuer)), topics);
         vm.stopPrank();
 
         attackerIdentity = new SelfAttestingIdentity(CLAIM_TOPIC_1);
         vm.prank(agent);
-        registry.registerIdentity(another, IIdentity(address(attackerIdentity)), 250);
+        registry.registerIdentity(another, IERC3643Identity(address(IIdentity(address(attackerIdentity)))), 250);
     }
 
     /// @dev Previously true: the claim id came from the trusted issuer, the validation did not.
@@ -124,7 +125,7 @@ contract TREXRegistryIsVerifiedIssuerBindingUnitTest is TREXRegistryBaseUnitTest
 
         address spoofedWallet = makeAddr("spoofedWallet");
         vm.prank(agent);
-        registry.registerIdentity(spoofedWallet, IIdentity(address(spoofer)), 0);
+        registry.registerIdentity(spoofedWallet, IERC3643Identity(address(IIdentity(address(spoofer)))), 0);
 
         assertFalse(registry.isVerified(spoofedWallet));
     }

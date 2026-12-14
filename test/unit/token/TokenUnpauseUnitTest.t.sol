@@ -37,10 +37,11 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { PausableUpgradeable } from "@openzeppelin/contracts-upgradeable/utils/PausableUpgradeable.sol";
 import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
+import { IPausable } from "@openzeppelin/contracts/utils/IPausable.sol";
 
 import { TokenBaseUnitTest } from "./TokenBaseUnitTest.t.sol";
 
@@ -71,7 +72,7 @@ contract TokenUnpauseUnitTest is TokenBaseUnitTest {
         address account = agent;
 
         vm.expectEmit(true, true, true, true, address(token));
-        emit PausableUpgradeable.Unpaused(account);
+        emit IPausable.Unpaused(account);
         vm.prank(agent);
         token.unpause();
 

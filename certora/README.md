@@ -56,8 +56,8 @@ This branch diverged from the spec's original target. The following were changed
   was removed (`_msgSender() == msg.sender` holds unconditionally now), and `setTrustedForwarder` was removed
   from the Token access-control selector set.
 - **Default-allowance removed.** `setAllowanceForAll` was removed from the Token access-control selector set.
-- **Compiler / package pins.** Confs use `solc8.30` (was `solc8.33`) and the package versions `foundry.toml`
-  pins: OpenZeppelin 5.7.0, ONCHAINID `develop`, `forge-std` 1.16.2.
+- **Compiler / package pins.** Confs use `solc8.31` and the package versions `foundry.toml`
+  pins: OpenZeppelin 5.8.0-rc.0, ONCHAINID `develop`, `forge-std` 1.16.2.
 - The IdentityRegistry harness/spec needed no surface changes — every referenced function, selector and the IR
   `checksDisabled` ERC-7201 slot/offset were verified against the current contracts.
 - `ModularCompliance.spec` follows the typed module interface: `checkTransfer`, `checkSpender` and
@@ -86,9 +86,9 @@ This branch diverged from the spec's original target. The following were changed
    ```bash
    pip install certora-cli            # use a version matching the current Certora server
    export CERTORAKEY=<your valid key>
-   solc-select install 0.8.30         # the compiler this branch pins
-   # certoraRun resolves the conf "solc" field as an executable name; expose 0.8.30 as `solc8.30`:
-   ln -sf "$HOME/.solc-select/artifacts/solc-0.8.30/solc-0.8.30" "$HOME/.local/bin/solc8.30"
+   solc-select install 0.8.31         # the compiler this branch pins
+   # certoraRun resolves the conf "solc" field as an executable name; expose 0.8.31 as `solc8.31`:
+   ln -sf "$HOME/.solc-select/artifacts/solc-0.8.31/solc-0.8.31" "$HOME/.local/bin/solc8.31"
    ```
 2. From the **repository root** (imports resolve `contracts/…` relative to it), via the wrapper which blocks
    for results and writes a greppable summary under `.audit-cache/`:

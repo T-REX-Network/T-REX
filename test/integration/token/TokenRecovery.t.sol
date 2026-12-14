@@ -37,7 +37,7 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
 
@@ -54,7 +54,7 @@ import { RolesLib } from "contracts/libraries/RolesLib.sol";
 import { TREXRegistry } from "contracts/registry/implementation/TREXRegistry.sol";
 import { Token } from "contracts/token/Token.sol";
 
-import { IERC3643 } from "contracts/ERC-3643/IERC3643.sol";
+import { IERC3643, IERC3643Identity } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { TREXSuiteTest } from "test/integration/helpers/TREXSuiteTest.sol";
 
 contract TokenRecoveryTest is TREXSuiteTest {
@@ -195,7 +195,7 @@ contract TokenRecoveryTest is TREXSuiteTest {
     function test_recoveryAddress_Success_NewWalletAlreadyInRegistry() public {
         // Register another in identity registry
         vm.prank(agent);
-        identityRegistry.registerIdentity(another, bobIdentity, 1);
+        identityRegistry.registerIdentity(another, IERC3643Identity(address(bobIdentity)), 1);
 
         vm.prank(agent);
         vm.expectEmit(true, true, true, false, address(token));
@@ -211,7 +211,7 @@ contract TokenRecoveryTest is TREXSuiteTest {
     function test_recoveryAddress_RevertWhen_NewWalletHasDifferentIdentity() public {
         // Register another (new wallet) with a different identity than bob (lost wallet)
         vm.prank(agent);
-        identityRegistry.registerIdentity(another, charlieIdentity, 1);
+        identityRegistry.registerIdentity(another, IERC3643Identity(address(charlieIdentity)), 1);
 
         // Sanity: both wallets registered, with distinct identities, before recovery
         assertTrue(identityRegistry.contains(bob));
@@ -231,7 +231,7 @@ contract TokenRecoveryTest is TREXSuiteTest {
         vm.prank(agent);
         identityRegistry.deleteIdentity(bob);
         vm.prank(agent);
-        identityRegistry.registerIdentity(another, bobIdentity, 1);
+        identityRegistry.registerIdentity(another, IERC3643Identity(address(bobIdentity)), 1);
 
         vm.prank(agent);
         vm.expectEmit(true, true, true, false, address(token));
@@ -315,7 +315,7 @@ contract TokenRecoveryTest is TREXSuiteTest {
 
         // Register another in identity registry
         vm.prank(agent);
-        identityRegistry.registerIdentity(another, bobIdentity, 1);
+        identityRegistry.registerIdentity(another, IERC3643Identity(address(bobIdentity)), 1);
 
         // Recovery should work because new wallet is in registry
         vm.prank(agent);
@@ -361,7 +361,7 @@ contract TokenRecoveryTest is TREXSuiteTest {
         vm.expectRevert(
             abi.encodeWithSelector(ErrorsLib.WalletBoundToAnotherIdentity.selector, bob, address(bobIdentity))
         );
-        identityRegistry.updateIdentity(bob, aliceIdentity);
+        identityRegistry.updateIdentity(bob, IERC3643Identity(address(aliceIdentity)));
 
         vm.prank(agent);
         token.forcedTransfer(bob, alice, recovered);

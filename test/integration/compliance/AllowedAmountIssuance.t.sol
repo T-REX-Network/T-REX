@@ -37,7 +37,7 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { ITransferValidation } from "contracts/compliance/modular/ITransferValidation.sol";
 import { IModule } from "contracts/compliance/modular/modules/IModule.sol";

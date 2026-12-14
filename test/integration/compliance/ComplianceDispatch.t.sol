@@ -37,14 +37,15 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
-import { ERC3643ErrorsLib } from "contracts/ERC-3643/ERC3643ErrorsLib.sol";
-import { IERC3643IdentityRegistry } from "contracts/ERC-3643/IERC3643IdentityRegistry.sol";
+import { ERC3643Upgradeable } from "@openzeppelin/contracts-upgradeable/token/ERC3643/ERC3643Upgradeable.sol";
+import { IERC3643Identity, IERC3643IdentityRegistry } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { ModularCompliance } from "contracts/compliance/modular/ModularCompliance.sol";
 import { MovementKindLib } from "contracts/compliance/modular/MovementKindLib.sol";
 import { IModule } from "contracts/compliance/modular/modules/IModule.sol";
 import { ModuleProxy } from "contracts/compliance/modular/modules/ModuleProxy.sol";
+import { ERC3643ErrorsLib } from "contracts/libraries/ERC3643ErrorsLib.sol";
 import { ITREXRegistry } from "contracts/registry/interface/ITREXRegistry.sol";
 import { Token } from "contracts/token/Token.sol";
 
@@ -319,7 +320,7 @@ contract ComplianceDispatchTest is InteropSuiteTest {
         address unregistered = makeAddr("walletWithNoIdentity");
 
         vm.prank(alice);
-        vm.expectRevert(ERC3643ErrorsLib.UnverifiedIdentity.selector);
+        vm.expectRevert(abi.encodeWithSelector(ERC3643Upgradeable.ERC3643UnverifiedRecipient.selector, unregistered));
         token.transfer(unregistered, 1);
     }
 
@@ -429,7 +430,7 @@ contract ComplianceDispatchTest is InteropSuiteTest {
         IIdentity relayIdentity = _deployIdentity(address(relay), "relay");
         IERC3643IdentityRegistry identityRegistry = token.identityRegistry();
         vm.prank(agent);
-        identityRegistry.registerIdentity(address(relay), relayIdentity, Countries.SPAIN);
+        identityRegistry.registerIdentity(address(relay), IERC3643Identity(address(relayIdentity)), Countries.SPAIN);
         vm.prank(alice);
         token.approve(address(relay), 100);
 
@@ -449,7 +450,7 @@ contract ComplianceDispatchTest is InteropSuiteTest {
         token.approve(charlie, 100);
 
         vm.prank(charlie);
-        vm.expectRevert(ERC3643ErrorsLib.ComplianceNotFollowed.selector);
+        vm.expectRevert(abi.encodeWithSelector(ERC3643Upgradeable.ERC3643ComplianceViolation.selector, alice, bob, 100));
         token.transferFrom(alice, bob, 100);
 
         vm.prank(alice);

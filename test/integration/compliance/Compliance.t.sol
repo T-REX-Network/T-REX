@@ -37,7 +37,7 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import { BeaconProxy } from "@openzeppelin/contracts/proxy/beacon/BeaconProxy.sol";
@@ -61,7 +61,7 @@ import { IERC173 } from "contracts/vendor/IERC173.sol";
 import { MockContract } from "../mocks/MockContract.sol";
 import { ModuleNotPnP } from "../mocks/ModuleNotPnP.sol";
 import { TestModule } from "../mocks/TestModule.sol";
-import { IERC3643 } from "contracts/ERC-3643/IERC3643.sol";
+import { IERC3643, IERC3643Compliance } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { TREXSuiteTest } from "test/integration/helpers/TREXSuiteTest.sol";
 
 /// @dev A contract with no supply that claims a compliance for itself and reports its own registry, so it

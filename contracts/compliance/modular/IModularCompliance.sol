@@ -61,10 +61,10 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
-import { IERC3643Compliance } from "../../ERC-3643/IERC3643Compliance.sol";
 import { IModule } from "./modules/IModule.sol";
+import { IERC3643Compliance } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 
 interface IModularCompliance is IERC3643Compliance {
 

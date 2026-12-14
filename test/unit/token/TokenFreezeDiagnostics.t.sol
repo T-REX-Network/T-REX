@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
-import { IERC20Errors } from "@openzeppelin/contracts/interfaces/draft-IERC6093.sol";
+import { IERC20Errors } from "@openzeppelin/contracts/interfaces/IERC6093.sol";
 
 import { TokenBaseUnitTest } from "./TokenBaseUnitTest.t.sol";
-import { IERC3643 } from "contracts/ERC-3643/IERC3643.sol";
+import { IERC3643 } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 
 contract TokenFreezeDiagnosticsTest is TokenBaseUnitTest {
 

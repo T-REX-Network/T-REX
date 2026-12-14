@@ -37,7 +37,7 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { StdInvariant } from "@forge-std/StdInvariant.sol";
 import { console } from "@forge-std/console.sol";

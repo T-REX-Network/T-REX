@@ -37,13 +37,13 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { Test } from "@forge-std/Test.sol";
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
 
-import { ERC3643ErrorsLib } from "contracts/ERC-3643/ERC3643ErrorsLib.sol";
-import { IERC3643IdentityRegistry } from "contracts/ERC-3643/IERC3643IdentityRegistry.sol";
+import { IERC3643Identity, IERC3643IdentityRegistry } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
+import { ERC3643ErrorsLib } from "contracts/libraries/ERC3643ErrorsLib.sol";
 
 import {
     ClaimTopicsRegistryMock,
@@ -89,7 +89,7 @@ contract IdentityRegistryBaseTest is Test {
     }
 
     function test_registerIdentity_StoresThroughTheIdentityStorage() public {
-        registry.registerIdentity(investor, identity, COUNTRY);
+        registry.registerIdentity(investor, IERC3643Identity(address(identity)), COUNTRY);
 
         assertTrue(registry.contains(investor));
         assertEq(address(registry.identity(investor)), address(identity));
@@ -99,9 +99,9 @@ contract IdentityRegistryBaseTest is Test {
 
     function test_registerIdentity_EmitsIdentityRegistered() public {
         vm.expectEmit(true, true, false, true, address(registry));
-        emit IERC3643IdentityRegistry.IdentityRegistered(investor, identity);
+        emit IERC3643IdentityRegistry.IdentityRegistered(investor, IERC3643Identity(address(identity)));
 
-        registry.registerIdentity(investor, identity, COUNTRY);
+        registry.registerIdentity(investor, IERC3643Identity(address(identity)), COUNTRY);
     }
 
     function test_contains_IsFalseForUnknownInvestor() public view {
@@ -113,9 +113,9 @@ contract IdentityRegistryBaseTest is Test {
         investors[0] = investor;
         investors[1] = makeAddr("investor2");
 
-        IIdentity[] memory identities = new IIdentity[](2);
-        identities[0] = identity;
-        identities[1] = newIdentity;
+        IERC3643Identity[] memory identities = new IERC3643Identity[](2);
+        identities[0] = IERC3643Identity(address(identity));
+        identities[1] = IERC3643Identity(address(newIdentity));
 
         uint16[] memory countries = new uint16[](2);
         countries[0] = COUNTRY;
@@ -129,24 +129,26 @@ contract IdentityRegistryBaseTest is Test {
     }
 
     function test_updateIdentity_ReplacesTheIdentity() public {
-        registry.registerIdentity(investor, identity, COUNTRY);
+        registry.registerIdentity(investor, IERC3643Identity(address(identity)), COUNTRY);
 
-        registry.updateIdentity(investor, newIdentity);
+        registry.updateIdentity(investor, IERC3643Identity(address(newIdentity)));
 
         assertEq(address(registry.identity(investor)), address(newIdentity));
     }
 
     function test_updateIdentity_EmitsIdentityUpdated() public {
-        registry.registerIdentity(investor, identity, COUNTRY);
+        registry.registerIdentity(investor, IERC3643Identity(address(identity)), COUNTRY);
 
         vm.expectEmit(true, true, false, true, address(registry));
-        emit IERC3643IdentityRegistry.IdentityUpdated(identity, newIdentity);
+        emit IERC3643IdentityRegistry.IdentityUpdated(
+            IERC3643Identity(address(identity)), IERC3643Identity(address(newIdentity))
+        );
 
-        registry.updateIdentity(investor, newIdentity);
+        registry.updateIdentity(investor, IERC3643Identity(address(newIdentity)));
     }
 
     function test_updateCountry_ReplacesTheCountry() public {
-        registry.registerIdentity(investor, identity, COUNTRY);
+        registry.registerIdentity(investor, IERC3643Identity(address(identity)), COUNTRY);
 
         registry.updateCountry(investor, 99);
 
@@ -154,7 +156,7 @@ contract IdentityRegistryBaseTest is Test {
     }
 
     function test_updateCountry_EmitsCountryUpdated() public {
-        registry.registerIdentity(investor, identity, COUNTRY);
+        registry.registerIdentity(investor, IERC3643Identity(address(identity)), COUNTRY);
 
         vm.expectEmit(true, true, false, true, address(registry));
         emit IERC3643IdentityRegistry.CountryUpdated(investor, 99);
@@ -163,7 +165,7 @@ contract IdentityRegistryBaseTest is Test {
     }
 
     function test_deleteIdentity_RemovesTheInvestor() public {
-        registry.registerIdentity(investor, identity, COUNTRY);
+        registry.registerIdentity(investor, IERC3643Identity(address(identity)), COUNTRY);
 
         registry.deleteIdentity(investor);
 
@@ -171,10 +173,10 @@ contract IdentityRegistryBaseTest is Test {
     }
 
     function test_deleteIdentity_EmitsIdentityRemoved() public {
-        registry.registerIdentity(investor, identity, COUNTRY);
+        registry.registerIdentity(investor, IERC3643Identity(address(identity)), COUNTRY);
 
         vm.expectEmit(true, true, false, true, address(registry));
-        emit IERC3643IdentityRegistry.IdentityRemoved(investor, identity);
+        emit IERC3643IdentityRegistry.IdentityRemoved(investor, IERC3643Identity(address(identity)));
 
         registry.deleteIdentity(investor);
     }
@@ -224,14 +226,14 @@ contract IdentityRegistryBaseTest is Test {
 
     /// @dev With no required topics, a registered identity is verified without any claim being read.
     function test_isVerified_IsTrueWhenNoTopicsAreRequired() public {
-        registry.registerIdentity(investor, identity, COUNTRY);
+        registry.registerIdentity(investor, IERC3643Identity(address(identity)), COUNTRY);
 
         assertTrue(registry.isVerified(investor));
     }
 
     /// @dev A required topic with no trusted issuer can never be satisfied.
     function test_isVerified_IsFalseWhenTopicHasNoTrustedIssuer() public {
-        registry.registerIdentity(investor, identity, COUNTRY);
+        registry.registerIdentity(investor, IERC3643Identity(address(identity)), COUNTRY);
         topicsRegistry.addClaimTopic(1);
 
         assertFalse(registry.isVerified(investor));

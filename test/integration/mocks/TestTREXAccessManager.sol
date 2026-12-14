@@ -37,7 +37,7 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { TREXAccessManager } from "contracts/utils/TREXAccessManager.sol";
 

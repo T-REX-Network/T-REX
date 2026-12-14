@@ -37,13 +37,13 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { Test } from "@forge-std/Test.sol";
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
 
-import { ERC3643ErrorsLib } from "contracts/ERC-3643/ERC3643ErrorsLib.sol";
-import { IERC3643IdentityRegistryStorage } from "contracts/ERC-3643/IERC3643IdentityRegistryStorage.sol";
+import { IERC3643Identity, IERC3643IdentityRegistryStorage } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
+import { ERC3643ErrorsLib } from "contracts/libraries/ERC3643ErrorsLib.sol";
 
 import { IdentityRegistryStorageMock } from "./mocks/Mocks.sol";
 
@@ -72,7 +72,7 @@ contract IdentityRegistryStorageBaseTest is Test {
     }
 
     function test_addIdentityToStorage_StoresIdentityAndCountry() public {
-        storage_.addIdentityToStorage(investor, identity, COUNTRY);
+        storage_.addIdentityToStorage(investor, IERC3643Identity(address(identity)), COUNTRY);
 
         assertEq(address(storage_.storedIdentity(investor)), address(identity));
         assertEq(storage_.storedInvestorCountry(investor), COUNTRY);
@@ -80,53 +80,55 @@ contract IdentityRegistryStorageBaseTest is Test {
 
     function test_addIdentityToStorage_EmitsIdentityStored() public {
         vm.expectEmit(true, true, false, true, address(storage_));
-        emit IERC3643IdentityRegistryStorage.IdentityStored(investor, identity);
+        emit IERC3643IdentityRegistryStorage.IdentityStored(investor, IERC3643Identity(address(identity)));
 
-        storage_.addIdentityToStorage(investor, identity, COUNTRY);
+        storage_.addIdentityToStorage(investor, IERC3643Identity(address(identity)), COUNTRY);
     }
 
     function test_addIdentityToStorage_RevertWhen_InvestorZeroAddress() public {
         vm.expectRevert(ERC3643ErrorsLib.ZeroAddress.selector);
-        storage_.addIdentityToStorage(address(0), identity, COUNTRY);
+        storage_.addIdentityToStorage(address(0), IERC3643Identity(address(identity)), COUNTRY);
     }
 
     function test_addIdentityToStorage_RevertWhen_IdentityZeroAddress() public {
         vm.expectRevert(ERC3643ErrorsLib.ZeroAddress.selector);
-        storage_.addIdentityToStorage(investor, IIdentity(address(0)), COUNTRY);
+        storage_.addIdentityToStorage(investor, IERC3643Identity(address(IIdentity(address(0)))), COUNTRY);
     }
 
     function test_addIdentityToStorage_RevertWhen_AlreadyStored() public {
-        storage_.addIdentityToStorage(investor, identity, COUNTRY);
+        storage_.addIdentityToStorage(investor, IERC3643Identity(address(identity)), COUNTRY);
 
         vm.expectRevert(ERC3643ErrorsLib.AddressAlreadyStored.selector);
-        storage_.addIdentityToStorage(investor, newIdentity, COUNTRY);
+        storage_.addIdentityToStorage(investor, IERC3643Identity(address(newIdentity)), COUNTRY);
     }
 
     function test_modifyStoredIdentity_ReplacesTheIdentity() public {
-        storage_.addIdentityToStorage(investor, identity, COUNTRY);
+        storage_.addIdentityToStorage(investor, IERC3643Identity(address(identity)), COUNTRY);
 
-        storage_.modifyStoredIdentity(investor, newIdentity);
+        storage_.modifyStoredIdentity(investor, IERC3643Identity(address(newIdentity)));
 
         assertEq(address(storage_.storedIdentity(investor)), address(newIdentity));
         assertEq(storage_.storedInvestorCountry(investor), COUNTRY, "country must be untouched");
     }
 
     function test_modifyStoredIdentity_EmitsIdentityModified() public {
-        storage_.addIdentityToStorage(investor, identity, COUNTRY);
+        storage_.addIdentityToStorage(investor, IERC3643Identity(address(identity)), COUNTRY);
 
         vm.expectEmit(true, true, false, true, address(storage_));
-        emit IERC3643IdentityRegistryStorage.IdentityModified(identity, newIdentity);
+        emit IERC3643IdentityRegistryStorage.IdentityModified(
+            IERC3643Identity(address(identity)), IERC3643Identity(address(newIdentity))
+        );
 
-        storage_.modifyStoredIdentity(investor, newIdentity);
+        storage_.modifyStoredIdentity(investor, IERC3643Identity(address(newIdentity)));
     }
 
     function test_modifyStoredIdentity_RevertWhen_NotYetStored() public {
         vm.expectRevert(ERC3643ErrorsLib.AddressNotYetStored.selector);
-        storage_.modifyStoredIdentity(investor, newIdentity);
+        storage_.modifyStoredIdentity(investor, IERC3643Identity(address(newIdentity)));
     }
 
     function test_modifyStoredInvestorCountry_ReplacesTheCountry() public {
-        storage_.addIdentityToStorage(investor, identity, COUNTRY);
+        storage_.addIdentityToStorage(investor, IERC3643Identity(address(identity)), COUNTRY);
 
         storage_.modifyStoredInvestorCountry(investor, 99);
 
@@ -135,7 +137,7 @@ contract IdentityRegistryStorageBaseTest is Test {
     }
 
     function test_modifyStoredInvestorCountry_EmitsCountryModified() public {
-        storage_.addIdentityToStorage(investor, identity, COUNTRY);
+        storage_.addIdentityToStorage(investor, IERC3643Identity(address(identity)), COUNTRY);
 
         vm.expectEmit(true, true, false, true, address(storage_));
         emit IERC3643IdentityRegistryStorage.CountryModified(investor, 99);
@@ -149,7 +151,7 @@ contract IdentityRegistryStorageBaseTest is Test {
     }
 
     function test_removeIdentityFromStorage_ClearsTheRecord() public {
-        storage_.addIdentityToStorage(investor, identity, COUNTRY);
+        storage_.addIdentityToStorage(investor, IERC3643Identity(address(identity)), COUNTRY);
 
         storage_.removeIdentityFromStorage(investor);
 
@@ -158,10 +160,10 @@ contract IdentityRegistryStorageBaseTest is Test {
     }
 
     function test_removeIdentityFromStorage_EmitsIdentityUnstored() public {
-        storage_.addIdentityToStorage(investor, identity, COUNTRY);
+        storage_.addIdentityToStorage(investor, IERC3643Identity(address(identity)), COUNTRY);
 
         vm.expectEmit(true, true, false, true, address(storage_));
-        emit IERC3643IdentityRegistryStorage.IdentityUnstored(investor, identity);
+        emit IERC3643IdentityRegistryStorage.IdentityUnstored(investor, IERC3643Identity(address(identity)));
 
         storage_.removeIdentityFromStorage(investor);
     }

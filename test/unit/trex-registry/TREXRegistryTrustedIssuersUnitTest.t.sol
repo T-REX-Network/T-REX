@@ -44,7 +44,7 @@ import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessMa
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 
 import { TREXRegistryBaseUnitTest } from "./helpers/TREXRegistryBaseUnitTest.t.sol";
-import { IERC3643TrustedIssuersRegistry } from "contracts/ERC-3643/IERC3643TrustedIssuersRegistry.sol";
+import { IERC3643ClaimIssuer, IERC3643TrustedIssuersRegistry } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { Utils } from "test/unit/helpers/Utils.sol";
 
 contract TREXRegistryTrustedIssuersUnitTest is TREXRegistryBaseUnitTest {
@@ -56,7 +56,7 @@ contract TREXRegistryTrustedIssuersUnitTest is TREXRegistryBaseUnitTest {
         uint256[] memory topics = new uint256[](1);
         topics[0] = CLAIM_TOPIC_1;
         vm.prank(deployer);
-        registry.addTrustedIssuer(address(claimIssuer), topics);
+        registry.addTrustedIssuer(IERC3643ClaimIssuer(address(claimIssuer)), topics);
     }
 
     // ============ addTrustedIssuer() ============
@@ -67,7 +67,7 @@ contract TREXRegistryTrustedIssuersUnitTest is TREXRegistryBaseUnitTest {
         address anotherIssuer = Utils.addressWithCode("anotherIssuer");
         vm.prank(another);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, another));
-        registry.addTrustedIssuer(address(anotherIssuer), topics);
+        registry.addTrustedIssuer(IERC3643ClaimIssuer(address(anotherIssuer)), topics);
     }
 
     function test_addTrustedIssuer_RevertWhen_ZeroAddress() public {
@@ -75,7 +75,7 @@ contract TREXRegistryTrustedIssuersUnitTest is TREXRegistryBaseUnitTest {
         topics[0] = CLAIM_TOPIC_1;
         vm.prank(deployer);
         vm.expectRevert(ErrorsLib.ZeroAddress.selector);
-        registry.addTrustedIssuer(address(0), topics);
+        registry.addTrustedIssuer(IERC3643ClaimIssuer(address(0)), topics);
     }
 
     function test_addTrustedIssuer_RevertWhen_AlreadyRegistered() public {
@@ -83,7 +83,7 @@ contract TREXRegistryTrustedIssuersUnitTest is TREXRegistryBaseUnitTest {
         topics[0] = CLAIM_TOPIC_1;
         vm.prank(deployer);
         vm.expectRevert(ErrorsLib.TrustedIssuerAlreadyExists.selector);
-        registry.addTrustedIssuer(address(claimIssuer), topics);
+        registry.addTrustedIssuer(IERC3643ClaimIssuer(address(claimIssuer)), topics);
     }
 
     function test_addTrustedIssuer_RevertWhen_ClaimTopicsEmpty() public {
@@ -91,7 +91,7 @@ contract TREXRegistryTrustedIssuersUnitTest is TREXRegistryBaseUnitTest {
         uint256[] memory empty = new uint256[](0);
         vm.prank(deployer);
         vm.expectRevert(ErrorsLib.TrustedClaimTopicsCannotBeEmpty.selector);
-        registry.addTrustedIssuer(address(newIssuer), empty);
+        registry.addTrustedIssuer(IERC3643ClaimIssuer(address(newIssuer)), empty);
     }
 
     function test_addTrustedIssuer_RevertWhen_MoreThan15ClaimTopics() public {
@@ -102,7 +102,7 @@ contract TREXRegistryTrustedIssuersUnitTest is TREXRegistryBaseUnitTest {
         }
         vm.prank(deployer);
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.MaxClaimTopicsReached.selector, 15));
-        registry.addTrustedIssuer(address(newIssuer), topics);
+        registry.addTrustedIssuer(IERC3643ClaimIssuer(address(newIssuer)), topics);
     }
 
     function test_addTrustedIssuer_RevertWhen_MoreThan49Issuers() public {
@@ -113,13 +113,13 @@ contract TREXRegistryTrustedIssuersUnitTest is TREXRegistryBaseUnitTest {
             address issuerAddress = address(uint160(uint256(keccak256(abi.encodePacked("issuer", i)))));
             vm.etch(issuerAddress, hex"00");
             vm.prank(deployer);
-            registry.addTrustedIssuer(issuerAddress, topics);
+            registry.addTrustedIssuer(IERC3643ClaimIssuer(address(issuerAddress)), topics);
         }
 
         address overflow = Utils.addressWithCode("overflow");
         vm.prank(deployer);
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.MaxTrustedIssuersReached.selector, 50));
-        registry.addTrustedIssuer(address(overflow), topics);
+        registry.addTrustedIssuer(IERC3643ClaimIssuer(address(overflow)), topics);
     }
 
     function test_addTrustedIssuer_Success_EmitsEvent() public {
@@ -129,8 +129,8 @@ contract TREXRegistryTrustedIssuersUnitTest is TREXRegistryBaseUnitTest {
 
         vm.prank(deployer);
         vm.expectEmit(true, false, false, true, address(registry));
-        emit IERC3643TrustedIssuersRegistry.TrustedIssuerAdded(address(newIssuer), topics);
-        registry.addTrustedIssuer(address(newIssuer), topics);
+        emit IERC3643TrustedIssuersRegistry.TrustedIssuerAdded(IERC3643ClaimIssuer(address(newIssuer)), topics);
+        registry.addTrustedIssuer(IERC3643ClaimIssuer(address(newIssuer)), topics);
 
         assertTrue(registry.isTrustedIssuer(address(newIssuer)));
     }
@@ -140,20 +140,20 @@ contract TREXRegistryTrustedIssuersUnitTest is TREXRegistryBaseUnitTest {
     function test_removeTrustedIssuer_RevertWhen_NotOwner() public {
         vm.prank(another);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, another));
-        registry.removeTrustedIssuer(address(claimIssuer));
+        registry.removeTrustedIssuer(IERC3643ClaimIssuer(address(claimIssuer)));
     }
 
     function test_removeTrustedIssuer_RevertWhen_ZeroAddress() public {
         vm.prank(deployer);
         vm.expectRevert(ErrorsLib.ZeroAddress.selector);
-        registry.removeTrustedIssuer(address(0));
+        registry.removeTrustedIssuer(IERC3643ClaimIssuer(address(0)));
     }
 
     function test_removeTrustedIssuer_RevertWhen_NotRegistered() public {
         address newIssuer = Utils.addressWithCode("newIssuer");
         vm.prank(deployer);
         vm.expectRevert(ErrorsLib.NotATrustedIssuer.selector);
-        registry.removeTrustedIssuer(address(newIssuer));
+        registry.removeTrustedIssuer(IERC3643ClaimIssuer(address(newIssuer)));
     }
 
     function test_removeTrustedIssuer_Success() public {
@@ -174,21 +174,21 @@ contract TREXRegistryTrustedIssuersUnitTest is TREXRegistryBaseUnitTest {
         topicsCharlie[2] = CLAIM_TOPIC_1;
 
         vm.startPrank(deployer);
-        registry.addTrustedIssuer(address(bobIssuer), topicsBob);
-        registry.addTrustedIssuer(address(anotherIssuer), topicsAnother);
-        registry.addTrustedIssuer(address(charlieIssuer), topicsCharlie);
+        registry.addTrustedIssuer(IERC3643ClaimIssuer(address(bobIssuer)), topicsBob);
+        registry.addTrustedIssuer(IERC3643ClaimIssuer(address(anotherIssuer)), topicsAnother);
+        registry.addTrustedIssuer(IERC3643ClaimIssuer(address(charlieIssuer)), topicsCharlie);
         vm.stopPrank();
 
         assertTrue(registry.isTrustedIssuer(address(anotherIssuer)));
 
         vm.prank(deployer);
         vm.expectEmit(true, false, false, false, address(registry));
-        emit IERC3643TrustedIssuersRegistry.TrustedIssuerRemoved(address(anotherIssuer));
-        registry.removeTrustedIssuer(address(anotherIssuer));
+        emit IERC3643TrustedIssuersRegistry.TrustedIssuerRemoved(IERC3643ClaimIssuer(address(anotherIssuer)));
+        registry.removeTrustedIssuer(IERC3643ClaimIssuer(address(anotherIssuer)));
 
         assertFalse(registry.isTrustedIssuer(address(anotherIssuer)));
 
-        address[] memory trusted = registry.getTrustedIssuers();
+        IERC3643ClaimIssuer[] memory trusted = registry.getTrustedIssuers();
         assertEq(trusted.length, 3);
         assertEq(address(trusted[0]), address(claimIssuer));
         assertEq(address(trusted[1]), address(bobIssuer));
@@ -202,17 +202,17 @@ contract TREXRegistryTrustedIssuersUnitTest is TREXRegistryBaseUnitTest {
         topicsBob[1] = CLAIM_TOPIC_3;
 
         vm.prank(deployer);
-        registry.addTrustedIssuer(address(bobIssuer), topicsBob);
+        registry.addTrustedIssuer(IERC3643ClaimIssuer(address(bobIssuer)), topicsBob);
 
         vm.prank(deployer);
-        registry.removeTrustedIssuer(address(bobIssuer));
+        registry.removeTrustedIssuer(IERC3643ClaimIssuer(address(bobIssuer)));
 
         assertEq(registry.getTrustedIssuersForClaimTopic(CLAIM_TOPIC_2).length, 0);
         assertEq(registry.getTrustedIssuersForClaimTopic(CLAIM_TOPIC_3).length, 0);
         assertFalse(registry.hasClaimTopic(address(bobIssuer), CLAIM_TOPIC_2));
         assertFalse(registry.hasClaimTopic(address(bobIssuer), CLAIM_TOPIC_3));
 
-        assertEq(registry.getTrustedIssuerClaimTopics(address(bobIssuer)).length, 0);
+        assertEq(registry.getTrustedIssuerClaimTopics(IERC3643ClaimIssuer(address(bobIssuer))).length, 0);
     }
 
     function test_removeTrustedIssuer_KeepsCoIssuerOnSharedTopic() public {
@@ -222,12 +222,12 @@ contract TREXRegistryTrustedIssuersUnitTest is TREXRegistryBaseUnitTest {
         sharedTopics[0] = CLAIM_TOPIC_2;
 
         vm.startPrank(deployer);
-        registry.addTrustedIssuer(address(bobIssuer), sharedTopics);
-        registry.addTrustedIssuer(address(charlieIssuer), sharedTopics);
-        registry.removeTrustedIssuer(address(bobIssuer));
+        registry.addTrustedIssuer(IERC3643ClaimIssuer(address(bobIssuer)), sharedTopics);
+        registry.addTrustedIssuer(IERC3643ClaimIssuer(address(charlieIssuer)), sharedTopics);
+        registry.removeTrustedIssuer(IERC3643ClaimIssuer(address(bobIssuer)));
         vm.stopPrank();
 
-        address[] memory issuers = registry.getTrustedIssuersForClaimTopic(CLAIM_TOPIC_2);
+        IERC3643ClaimIssuer[] memory issuers = registry.getTrustedIssuersForClaimTopic(CLAIM_TOPIC_2);
         assertEq(issuers.length, 1);
         assertEq(address(issuers[0]), address(charlieIssuer));
         assertTrue(registry.hasClaimTopic(address(charlieIssuer), CLAIM_TOPIC_2));
@@ -240,7 +240,7 @@ contract TREXRegistryTrustedIssuersUnitTest is TREXRegistryBaseUnitTest {
         topics[0] = CLAIM_TOPIC_1;
         vm.prank(another);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, another));
-        registry.updateIssuerClaimTopics(address(claimIssuer), topics);
+        registry.updateIssuerClaimTopics(IERC3643ClaimIssuer(address(claimIssuer)), topics);
     }
 
     function test_updateIssuerClaimTopics_RevertWhen_ZeroAddress() public {
@@ -248,7 +248,7 @@ contract TREXRegistryTrustedIssuersUnitTest is TREXRegistryBaseUnitTest {
         topics[0] = CLAIM_TOPIC_1;
         vm.prank(deployer);
         vm.expectRevert(ErrorsLib.ZeroAddress.selector);
-        registry.updateIssuerClaimTopics(address(0), topics);
+        registry.updateIssuerClaimTopics(IERC3643ClaimIssuer(address(0)), topics);
     }
 
     function test_updateIssuerClaimTopics_RevertWhen_NotRegistered() public {
@@ -257,7 +257,7 @@ contract TREXRegistryTrustedIssuersUnitTest is TREXRegistryBaseUnitTest {
         topics[0] = CLAIM_TOPIC_1;
         vm.prank(deployer);
         vm.expectRevert(ErrorsLib.NotATrustedIssuer.selector);
-        registry.updateIssuerClaimTopics(address(newIssuer), topics);
+        registry.updateIssuerClaimTopics(IERC3643ClaimIssuer(address(newIssuer)), topics);
     }
 
     function test_updateIssuerClaimTopics_RevertWhen_MoreThan15ClaimTopics() public {
@@ -267,30 +267,30 @@ contract TREXRegistryTrustedIssuersUnitTest is TREXRegistryBaseUnitTest {
         }
         vm.prank(deployer);
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.MaxClaimTopicsReached.selector, 15));
-        registry.updateIssuerClaimTopics(address(claimIssuer), topics);
+        registry.updateIssuerClaimTopics(IERC3643ClaimIssuer(address(claimIssuer)), topics);
     }
 
     function test_updateIssuerClaimTopics_RevertWhen_ClaimTopicsEmpty() public {
         uint256[] memory empty = new uint256[](0);
         vm.prank(deployer);
         vm.expectRevert(ErrorsLib.ClaimTopicsCannotBeEmpty.selector);
-        registry.updateIssuerClaimTopics(address(claimIssuer), empty);
+        registry.updateIssuerClaimTopics(IERC3643ClaimIssuer(address(claimIssuer)), empty);
     }
 
     function test_updateIssuerClaimTopics_KeepsTopics_WhenEmptySetRejected() public {
         uint256[] memory empty = new uint256[](0);
         vm.prank(deployer);
         vm.expectRevert(ErrorsLib.ClaimTopicsCannotBeEmpty.selector);
-        registry.updateIssuerClaimTopics(address(claimIssuer), empty);
+        registry.updateIssuerClaimTopics(IERC3643ClaimIssuer(address(claimIssuer)), empty);
 
-        uint256[] memory topics = registry.getTrustedIssuerClaimTopics(address(claimIssuer));
+        uint256[] memory topics = registry.getTrustedIssuerClaimTopics(IERC3643ClaimIssuer(address(claimIssuer)));
         assertEq(topics.length, 1);
         assertEq(topics[0], CLAIM_TOPIC_1);
         assertTrue(registry.hasClaimTopic(address(claimIssuer), CLAIM_TOPIC_1));
     }
 
     function test_updateIssuerClaimTopics_Success() public {
-        uint256[] memory initial = registry.getTrustedIssuerClaimTopics(address(claimIssuer));
+        uint256[] memory initial = registry.getTrustedIssuerClaimTopics(IERC3643ClaimIssuer(address(claimIssuer)));
         assertGt(initial.length, 0);
 
         uint256[] memory newTopics = new uint256[](2);
@@ -299,14 +299,14 @@ contract TREXRegistryTrustedIssuersUnitTest is TREXRegistryBaseUnitTest {
 
         vm.prank(deployer);
         vm.expectEmit(true, false, false, true, address(registry));
-        emit IERC3643TrustedIssuersRegistry.ClaimTopicsUpdated(address(claimIssuer), newTopics);
-        registry.updateIssuerClaimTopics(address(claimIssuer), newTopics);
+        emit IERC3643TrustedIssuersRegistry.ClaimTopicsUpdated(IERC3643ClaimIssuer(address(claimIssuer)), newTopics);
+        registry.updateIssuerClaimTopics(IERC3643ClaimIssuer(address(claimIssuer)), newTopics);
 
         assertTrue(registry.hasClaimTopic(address(claimIssuer), CLAIM_TOPIC_3));
         assertTrue(registry.hasClaimTopic(address(claimIssuer), CLAIM_TOPIC_4));
         assertFalse(registry.hasClaimTopic(address(claimIssuer), initial[0]));
 
-        uint256[] memory after_ = registry.getTrustedIssuerClaimTopics(address(claimIssuer));
+        uint256[] memory after_ = registry.getTrustedIssuerClaimTopics(IERC3643ClaimIssuer(address(claimIssuer)));
         assertEq(after_.length, 2);
         assertEq(after_[0], CLAIM_TOPIC_3);
         assertEq(after_[1], CLAIM_TOPIC_4);
@@ -320,8 +320,8 @@ contract TREXRegistryTrustedIssuersUnitTest is TREXRegistryBaseUnitTest {
         topics[0] = CLAIM_TOPIC_1;
 
         vm.startPrank(deployer);
-        registry.addTrustedIssuer(address(firstIssuer), topics);
-        registry.addTrustedIssuer(address(secondIssuer), topics);
+        registry.addTrustedIssuer(IERC3643ClaimIssuer(address(firstIssuer)), topics);
+        registry.addTrustedIssuer(IERC3643ClaimIssuer(address(secondIssuer)), topics);
         vm.stopPrank();
 
         uint256[] memory newTopics = new uint256[](1);
@@ -329,8 +329,8 @@ contract TREXRegistryTrustedIssuersUnitTest is TREXRegistryBaseUnitTest {
 
         vm.prank(deployer);
         vm.expectEmit(true, false, false, true, address(registry));
-        emit IERC3643TrustedIssuersRegistry.ClaimTopicsUpdated(address(secondIssuer), newTopics);
-        registry.updateIssuerClaimTopics(address(secondIssuer), newTopics);
+        emit IERC3643TrustedIssuersRegistry.ClaimTopicsUpdated(IERC3643ClaimIssuer(address(secondIssuer)), newTopics);
+        registry.updateIssuerClaimTopics(IERC3643ClaimIssuer(address(secondIssuer)), newTopics);
 
         assertFalse(registry.hasClaimTopic(address(secondIssuer), CLAIM_TOPIC_1));
         assertTrue(registry.hasClaimTopic(address(secondIssuer), CLAIM_TOPIC_2));
@@ -340,11 +340,11 @@ contract TREXRegistryTrustedIssuersUnitTest is TREXRegistryBaseUnitTest {
 
     function test_getTrustedIssuerClaimTopics_ReturnsEmptyWhen_NotRegistered() public {
         address newIssuer = Utils.addressWithCode("newIssuer");
-        assertEq(registry.getTrustedIssuerClaimTopics(address(newIssuer)).length, 0);
+        assertEq(registry.getTrustedIssuerClaimTopics(IERC3643ClaimIssuer(address(newIssuer))).length, 0);
     }
 
     function test_getTrustedIssuerClaimTopics_Success_ReturnsSetTopics() public view {
-        uint256[] memory topics = registry.getTrustedIssuerClaimTopics(address(claimIssuer));
+        uint256[] memory topics = registry.getTrustedIssuerClaimTopics(IERC3643ClaimIssuer(address(claimIssuer)));
         assertEq(topics.length, 1);
         assertEq(topics[0], CLAIM_TOPIC_1);
     }
@@ -352,13 +352,13 @@ contract TREXRegistryTrustedIssuersUnitTest is TREXRegistryBaseUnitTest {
     // ============ getTrustedIssuersForClaimTopic() ============
 
     function test_getTrustedIssuersForClaimTopic_ReturnsTrustedIssuers() public view {
-        address[] memory issuers = registry.getTrustedIssuersForClaimTopic(CLAIM_TOPIC_1);
+        IERC3643ClaimIssuer[] memory issuers = registry.getTrustedIssuersForClaimTopic(CLAIM_TOPIC_1);
         assertEq(issuers.length, 1);
         assertEq(address(issuers[0]), address(claimIssuer));
     }
 
     function test_getTrustedIssuersForClaimTopic_ReturnsEmptyForUnknownTopic() public view {
-        address[] memory issuers = registry.getTrustedIssuersForClaimTopic(CLAIM_TOPIC_4);
+        IERC3643ClaimIssuer[] memory issuers = registry.getTrustedIssuersForClaimTopic(CLAIM_TOPIC_4);
         assertEq(issuers.length, 0);
     }
 

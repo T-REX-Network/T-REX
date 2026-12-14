@@ -44,7 +44,7 @@ import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessMa
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 
 import { TREXRegistryBaseUnitTest } from "./helpers/TREXRegistryBaseUnitTest.t.sol";
-import { IERC3643ClaimTopicsRegistry } from "contracts/ERC-3643/IERC3643ClaimTopicsRegistry.sol";
+import { IERC3643ClaimTopicsRegistry } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 
 contract TREXRegistryClaimTopicsUnitTest is TREXRegistryBaseUnitTest {
 

@@ -42,6 +42,7 @@ pragma solidity ^0.8.30;
 import { IClaimIssuer } from "@onchain-id/solidity/contracts/interface/IClaimIssuer.sol";
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
 import { Structs } from "@onchain-id/solidity/contracts/storage/Structs.sol";
+import { IERC3643ClaimIssuer, IERC3643Identity } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 
 import { TREXRegistryBaseUnitTest } from "./helpers/TREXRegistryBaseUnitTest.t.sol";
@@ -79,7 +80,7 @@ contract TREXRegistryIsVerifiedUnitTest is TREXRegistryBaseUnitTest {
         topics[0] = CLAIM_TOPIC_1;
         vm.startPrank(deployer);
         registry.addClaimTopic(CLAIM_TOPIC_1);
-        registry.addTrustedIssuer(address(claimIssuer), topics);
+        registry.addTrustedIssuer(IERC3643ClaimIssuer(address(claimIssuer)), topics);
         vm.stopPrank();
 
         // Attach a valid claim signed by the trusted issuer for alice and bob.
@@ -139,7 +140,7 @@ contract TREXRegistryIsVerifiedUnitTest is TREXRegistryBaseUnitTest {
     function test_isVerified_ReturnsFalse_WhenFactoryLinksTheWalletToAnotherIdentity() public {
         address wallet = makeAddr("mismatchedWallet");
         vm.prank(agent);
-        registry.registerIdentity(wallet, aliceIdentity, 0);
+        registry.registerIdentity(wallet, IERC3643Identity(address(aliceIdentity)), 0);
         assertTrue(registry.isVerified(wallet), "verified while only the storage knows it");
 
         IIdentity otherIdentity = _deployIdentity(wallet, "mismatchedWallet");
@@ -154,7 +155,7 @@ contract TREXRegistryIsVerifiedUnitTest is TREXRegistryBaseUnitTest {
     function test_isWalletVerified_ReturnsFalse_WhenFactoryLinksTheWalletToAnotherIdentity() public {
         address wallet = makeAddr("mismatchedWallet");
         vm.prank(agent);
-        registry.registerIdentity(wallet, aliceIdentity, 0);
+        registry.registerIdentity(wallet, IERC3643Identity(address(aliceIdentity)), 0);
         _deployIdentity(wallet, "mismatchedWallet");
 
         assertFalse(registry.isWalletVerified(InteroperableAddress.formatEvmV1(block.chainid, wallet)));
@@ -164,7 +165,7 @@ contract TREXRegistryIsVerifiedUnitTest is TREXRegistryBaseUnitTest {
     function test_isVerified_ReturnsFalse_WhenTheMismatchedFactoryLinkIsRevoked() public {
         address wallet = makeAddr("mismatchedWallet");
         vm.prank(agent);
-        registry.registerIdentity(wallet, aliceIdentity, 0);
+        registry.registerIdentity(wallet, IERC3643Identity(address(aliceIdentity)), 0);
         IIdentity otherIdentity = _deployIdentity(wallet, "mismatchedWallet");
 
         vm.prank(address(otherIdentity));
@@ -196,7 +197,7 @@ contract TREXRegistryIsVerifiedUnitTest is TREXRegistryBaseUnitTest {
     ///  status denies, never the absence of a factory record.
     function test_isVerified_ReturnsTrue_WhenLocallyRegisteredWalletIsUnknownToFactory() public {
         vm.prank(agent);
-        registry.registerIdentity(another, aliceIdentity, 0);
+        registry.registerIdentity(another, IERC3643Identity(address(aliceIdentity)), 0);
 
         assertEq(address(idFactory.getIdentity(InteroperableAddress.formatEvmV1(block.chainid, another))), address(0));
         assertTrue(registry.isVerified(another));
@@ -228,7 +229,7 @@ contract TREXRegistryIsVerifiedUnitTest is TREXRegistryBaseUnitTest {
     function test_isVerified_ReturnsFalse_WhenNoTrustedIssuerForClaimTopic() public {
         assertTrue(registry.isVerified(alice));
 
-        address[] memory issuers = registry.getTrustedIssuersForClaimTopic(CLAIM_TOPIC_1);
+        IERC3643ClaimIssuer[] memory issuers = registry.getTrustedIssuersForClaimTopic(CLAIM_TOPIC_1);
         for (uint256 i = 0; i < issuers.length; i++) {
             vm.prank(deployer);
             registry.removeTrustedIssuer(issuers[i]);
@@ -258,9 +259,9 @@ contract TREXRegistryIsVerifiedUnitTest is TREXRegistryBaseUnitTest {
         topics[0] = CLAIM_TOPIC_1;
 
         vm.startPrank(deployer);
-        registry.removeTrustedIssuer(address(claimIssuer));
-        registry.addTrustedIssuer(address(trickyIssuer), topics);
-        registry.addTrustedIssuer(address(claimIssuer), topics);
+        registry.removeTrustedIssuer(IERC3643ClaimIssuer(address(claimIssuer)));
+        registry.addTrustedIssuer(IERC3643ClaimIssuer(address(trickyIssuer)), topics);
+        registry.addTrustedIssuer(IERC3643ClaimIssuer(address(claimIssuer)), topics);
         vm.stopPrank();
 
         // Alice keeps her valid claim from setUp and gains a second one from the tricky issuer.
@@ -280,7 +281,7 @@ contract TREXRegistryIsVerifiedUnitTest is TREXRegistryBaseUnitTest {
         uint256[] memory topics = new uint256[](1);
         topics[0] = CLAIM_TOPIC_1;
         vm.prank(deployer);
-        registry.addTrustedIssuer(address(trickyIssuer), topics);
+        registry.addTrustedIssuer(IERC3643ClaimIssuer(address(trickyIssuer)), topics);
 
         bytes32[] memory claimIds = aliceIdentity.getClaimIdsByTopic(CLAIM_TOPIC_1);
         vm.prank(alice);

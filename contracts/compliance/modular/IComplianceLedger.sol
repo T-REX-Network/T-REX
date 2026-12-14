@@ -57,7 +57,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 /// @title IComplianceLedger
 /// @dev The four numbers the compliance keeps, and the only thing a module reads from it.

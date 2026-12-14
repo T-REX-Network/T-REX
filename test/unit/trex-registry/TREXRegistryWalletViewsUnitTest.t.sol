@@ -41,6 +41,7 @@ pragma solidity ^0.8.30;
 
 import { IIdentityFactory } from "@onchain-id/solidity/contracts/factory/IIdentityFactory.sol";
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
+import { IERC3643ClaimIssuer } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 
 import { TREXRegistryBaseUnitTest } from "./helpers/TREXRegistryBaseUnitTest.t.sol";
@@ -65,7 +66,7 @@ contract TREXRegistryWalletViewsUnitTest is TREXRegistryBaseUnitTest {
         topics[0] = CLAIM_TOPIC_1;
         vm.startPrank(deployer);
         registry.addClaimTopic(CLAIM_TOPIC_1);
-        registry.addTrustedIssuer(address(claimIssuer), topics);
+        registry.addTrustedIssuer(IERC3643ClaimIssuer(address(claimIssuer)), topics);
         vm.stopPrank();
 
         _addClaim(

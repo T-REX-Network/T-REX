@@ -37,12 +37,13 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { Vm } from "@forge-std/Vm.sol";
 import { IIdentityFactory } from "@onchain-id/solidity/contracts/factory/IIdentityFactory.sol";
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
 import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
+import { IERC3643Identity, IERC3643IdentityRegistryStorage } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { BeaconProxy } from "@openzeppelin/contracts/proxy/beacon/BeaconProxy.sol";
 import { UpgradeableBeacon } from "@openzeppelin/contracts/proxy/beacon/UpgradeableBeacon.sol";
 import { Initializable } from "@openzeppelin/contracts/proxy/utils/Initializable.sol";
@@ -55,6 +56,7 @@ import {
     IdentityRegistryStorage
 } from "contracts/registry/implementation/IdentityRegistryStorage.sol";
 import { TREXRegistry } from "contracts/registry/implementation/TREXRegistry.sol";
+import { IIdentityRegistryStorage } from "contracts/registry/interface/IIdentityRegistryStorage.sol";
 import { IERC173 } from "contracts/vendor/IERC173.sol";
 
 import { MockContract } from "../mocks/MockContract.sol";
@@ -97,7 +99,9 @@ contract IdentityRegistryStorageTest is TREXSuiteTest {
     function test_addIdentityToStorage_RevertWhen_NotAgent() public {
         vm.prank(another);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, another));
-        identityRegistryStorage.addIdentityToStorage(charlie, charlieIdentity, Countries.UNITED_STATES);
+        identityRegistryStorage.addIdentityToStorage(
+            charlie, IERC3643Identity(address(charlieIdentity)), Countries.UNITED_STATES
+        );
     }
 
     /// @notice Should revert when identity is zero address
@@ -105,7 +109,9 @@ contract IdentityRegistryStorageTest is TREXSuiteTest {
         vm.prank(agent);
         vm.expectRevert(ErrorsLib.ZeroAddress.selector);
         identityRegistryStorage.addIdentityToStorage(
-            makeAddr("walletTheFactoryDoesNotKnow"), IIdentity(address(0)), Countries.UNITED_STATES
+            makeAddr("walletTheFactoryDoesNotKnow"),
+            IERC3643Identity(address(IIdentity(address(0)))),
+            Countries.UNITED_STATES
         );
     }
 
@@ -113,7 +119,9 @@ contract IdentityRegistryStorageTest is TREXSuiteTest {
     function test_addIdentityToStorage_RevertWhen_WalletZeroAddress() public {
         vm.prank(agent);
         vm.expectRevert(ErrorsLib.ZeroAddress.selector);
-        identityRegistryStorage.addIdentityToStorage(address(0), charlieIdentity, Countries.UNITED_STATES);
+        identityRegistryStorage.addIdentityToStorage(
+            address(0), IERC3643Identity(address(charlieIdentity)), Countries.UNITED_STATES
+        );
     }
 
     /// @notice Should revert when wallet is already registered
@@ -121,14 +129,16 @@ contract IdentityRegistryStorageTest is TREXSuiteTest {
         // Try to add bob again, with the identity the factory gives him
         vm.prank(agent);
         vm.expectRevert(ErrorsLib.AddressAlreadyStored.selector);
-        identityRegistryStorage.addIdentityToStorage(bob, bobIdentity, Countries.FRANCE);
+        identityRegistryStorage.addIdentityToStorage(bob, IERC3643Identity(address(bobIdentity)), Countries.FRANCE);
     }
 
     /// @notice The country argument is ignored: only `IdentityStored` is emitted and no country is recorded.
     function test_addIdentityToStorage_IgnoresCountry() public {
         vm.recordLogs();
         vm.prank(agent);
-        identityRegistryStorage.addIdentityToStorage(another, charlieIdentity, Countries.FRANCE);
+        identityRegistryStorage.addIdentityToStorage(
+            another, IERC3643Identity(address(charlieIdentity)), Countries.FRANCE
+        );
 
         Vm.Log[] memory logs = vm.getRecordedLogs();
         assertEq(logs.length, 1);
@@ -144,7 +154,7 @@ contract IdentityRegistryStorageTest is TREXSuiteTest {
         vm.expectRevert(
             abi.encodeWithSelector(ErrorsLib.WalletBoundToAnotherIdentity.selector, bob, address(bobIdentity))
         );
-        identityRegistryStorage.modifyStoredIdentity(bob, charlieIdentity);
+        identityRegistryStorage.modifyStoredIdentity(bob, IERC3643Identity(address(charlieIdentity)));
 
         assertEq(address(identityRegistryStorage.storedIdentity(bob)), address(bobIdentity));
     }
@@ -153,7 +163,7 @@ contract IdentityRegistryStorageTest is TREXSuiteTest {
     function test_modifyStoredIdentity_RevertWhen_NotAgent() public {
         vm.prank(another);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, another));
-        identityRegistryStorage.modifyStoredIdentity(charlie, charlieIdentity);
+        identityRegistryStorage.modifyStoredIdentity(charlie, IERC3643Identity(address(charlieIdentity)));
     }
 
     /// @notice A revoked wallet keeps its binding, so it cannot be moved either.
@@ -163,14 +173,14 @@ contract IdentityRegistryStorageTest is TREXSuiteTest {
 
         vm.prank(agent);
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.WalletAlreadyRevoked.selector, charlie));
-        identityRegistryStorage.modifyStoredIdentity(charlie, bobIdentity);
+        identityRegistryStorage.modifyStoredIdentity(charlie, IERC3643Identity(address(bobIdentity)));
     }
 
     /// @notice Should revert when wallet is not registered
     function test_modifyStoredIdentity_RevertWhen_NotStored() public {
         vm.prank(agent);
         vm.expectRevert(ErrorsLib.AddressNotYetStored.selector);
-        identityRegistryStorage.modifyStoredIdentity(another, charlieIdentity);
+        identityRegistryStorage.modifyStoredIdentity(another, IERC3643Identity(address(charlieIdentity)));
     }
 
     // ============ modifyStoredInvestorCountry() — deprecated ============
@@ -590,7 +600,7 @@ contract IdentityRegistryStorageTest is TREXSuiteTest {
         vm.expectRevert(
             abi.encodeWithSelector(ErrorsLib.WalletBoundToAnotherIdentity.selector, another, address(anotherIdentity))
         );
-        identityRegistryStorage.addIdentityToStorage(another, charlieIdentity, 0);
+        identityRegistryStorage.addIdentityToStorage(another, IERC3643Identity(address(charlieIdentity)), 0);
     }
 
     /// @notice A wallet the factory links to one identity cannot be registered locally to another.
@@ -603,7 +613,7 @@ contract IdentityRegistryStorageTest is TREXSuiteTest {
         vm.expectRevert(
             abi.encodeWithSelector(ErrorsLib.WalletBoundToAnotherIdentity.selector, globalOnly, address(globalIdentity))
         );
-        registry.registerIdentity(globalOnly, charlieIdentity, 0);
+        registry.registerIdentity(globalOnly, IERC3643Identity(address(charlieIdentity)), 0);
     }
 
     /// @notice A wallet the factory revoked stays bound to its identity, so it cannot be registered to another.
@@ -618,7 +628,7 @@ contract IdentityRegistryStorageTest is TREXSuiteTest {
         vm.expectRevert(
             abi.encodeWithSelector(ErrorsLib.WalletBoundToAnotherIdentity.selector, another, address(globalIdentity))
         );
-        registry.registerIdentity(another, charlieIdentity, 0);
+        registry.registerIdentity(another, IERC3643Identity(address(charlieIdentity)), 0);
     }
 
     /// @notice A local copy of the factory's own link is allowed.
@@ -627,7 +637,7 @@ contract IdentityRegistryStorageTest is TREXSuiteTest {
 
         vm.recordLogs();
         vm.prank(agent);
-        identityRegistryStorage.addIdentityToStorage(another, globalIdentity, 0);
+        identityRegistryStorage.addIdentityToStorage(another, IERC3643Identity(address(globalIdentity)), 0);
 
         Vm.Log[] memory logs = vm.getRecordedLogs();
         assertEq(logs.length, 1);
@@ -645,7 +655,7 @@ contract IdentityRegistryStorageTest is TREXSuiteTest {
         vm.expectRevert(
             abi.encodeWithSelector(ErrorsLib.WalletBoundToAnotherIdentity.selector, bob, address(bobIdentity))
         );
-        registry.updateIdentity(bob, charlieIdentity);
+        registry.updateIdentity(bob, IERC3643Identity(address(charlieIdentity)));
 
         assertEq(address(registry.identity(bob)), address(bobIdentity));
     }
@@ -657,9 +667,9 @@ contract IdentityRegistryStorageTest is TREXSuiteTest {
         assertTrue(registry.isVerified(bob));
 
         vm.expectEmit(address(identityRegistryStorage));
-        emit EventsLib.IdentityRevoked(bob, bobIdentity);
+        emit EventsLib.IdentityRevoked(bob, IERC3643Identity(address(bobIdentity)));
         vm.expectEmit(address(registry));
-        emit EventsLib.IdentityRevoked(bob, bobIdentity);
+        emit EventsLib.IdentityRevoked(bob, IERC3643Identity(address(bobIdentity)));
         vm.prank(agent);
         registry.deleteIdentity(bob);
 
@@ -678,7 +688,7 @@ contract IdentityRegistryStorageTest is TREXSuiteTest {
 
         vm.prank(agent);
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.WalletAlreadyRevoked.selector, bob));
-        registry.registerIdentity(bob, bobIdentity, 0);
+        registry.registerIdentity(bob, IERC3643Identity(address(bobIdentity)), 0);
     }
 
     // ============ supportsInterface() Tests ============
@@ -692,6 +702,11 @@ contract IdentityRegistryStorageTest is TREXSuiteTest {
     /// @notice Should correctly identify the IERC3643IdentityRegistryStorage interface ID
     function test_supportsInterface_ReturnsTrue_ForIERC3643IdentityRegistryStorage() public view {
         assertTrue(identityRegistryStorage.supportsInterface(type(IERC3643IdentityRegistryStorage).interfaceId));
+    }
+
+    /// @notice The T-REX interface carries the linked-registry views the standard interface does not have
+    function test_supportsInterface_ReturnsTrue_ForIIdentityRegistryStorage() public view {
+        assertTrue(identityRegistryStorage.supportsInterface(type(IIdentityRegistryStorage).interfaceId));
     }
 
     /// @notice IERC173 is part of the public interface via the AccessManagerOwnable ERC-173 ownership shim
