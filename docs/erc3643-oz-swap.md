@@ -73,12 +73,12 @@ namespace means redeploying, not migrating.
 
 | Contract | Namespace | Status |
 |---|---|---|
-| `ERC3643Upgradeable` (OpenZeppelin) | `openzeppelin.storage.ERC3643` | Upstream. Replaces `erc3643.storage.ERC3643Token`; same field order. |
-| `ERC3643IdentityRegistry` | `erc3643.storage.IdentityRegistry` | Ours, no upstream base. |
-| `ERC3643IdentityRegistryStorage` | `erc3643.storage.IdentityRegistryStorage` | Ours, no upstream base. |
-| `ERC3643TrustedIssuersRegistry` | `erc3643.storage.TrustedIssuersRegistry` | Ours, no upstream base. |
-| `ERC3643ClaimTopicsRegistry` | `erc3643.storage.ClaimTopicsRegistry` | Ours, no upstream base. |
-| `ERC3643Compliance` | `erc3643.storage.Compliance` | Ours, no upstream base. |
+| `ERC3643Upgradeable` (OpenZeppelin) | `openzeppelin.storage.ERC3643` | Upstream. Same namespace and field order as the local base it replaces, which adopted them in #237. |
+| `ERC3643IdentityRegistry` | `openzeppelin.storage.ERC3643IdentityRegistry` | Ours. OpenZeppelin's namespace and field order from openzeppelin-community-contracts#305 (open), adopted in #237. |
+| `ERC3643IdentityRegistryStorage` | `openzeppelin.storage.ERC3643IdentityRegistryStorage` | Ours. OpenZeppelin's namespace and field order from #305, adopted in #237. |
+| `ERC3643TrustedIssuersRegistry` | `openzeppelin.storage.ERC3643TrustedIssuersRegistry` | Ours. OpenZeppelin's namespace and field order from #305, adopted in #237. |
+| `ERC3643ClaimTopicsRegistry` | `openzeppelin.storage.ERC3643ClaimTopicsRegistry` | Ours. OpenZeppelin's namespace and field order from #305, adopted in #237. |
+| `ERC3643Compliance` | `erc3643.storage.Compliance` | Ours. No upstream counterpart, so it keeps its namespace. |
 
 Extension namespaces are T-REX's own and did not move.
 
@@ -92,8 +92,8 @@ old identity-storage address, silently disabling eligibility checks.
 
 | Contract | Before | After |
 |---|---|---|
-| Token | `token.storage.main` | `openzeppelin.storage.ERC3643` for standard state, `erc3643.storage.TREXToken` for `decimals` and the bridged ledger; name and symbol live in the ERC-20 base |
-| IdentityRegistryStorage | `ERC3643.storage.IdentityRegistryStorage` | `erc3643.storage.IdentityRegistryStorage` |
+| Token | `token.storage.main` | `openzeppelin.storage.ERC3643` for standard state (first `erc3643.storage.ERC3643Token`, renamed by #237), `erc3643.storage.TREXToken` for `decimals` and the bridged ledger; name and symbol live in the ERC-20 base |
+| IdentityRegistryStorage | `ERC3643.storage.IdentityRegistryStorage` | `openzeppelin.storage.ERC3643IdentityRegistryStorage` (first `erc3643.storage.IdentityRegistryStorage`, renamed by #237) |
 | TREXRegistry | `erc3643.storage.TREXRegistry` | `erc3643.storage.TREXEligibility` |
 | ModularCompliance | `ERC3643.storage.ModularCompliance` | `erc3643.storage.TREXCompliance` |
 
@@ -151,3 +151,7 @@ only `keyHasPurpose` and `IERC3643ClaimIssuer` is an empty marker, so the regist
 
 The test suite under `test/standard/` runs the token tests against OpenZeppelin's base directly
 (`TokenMock`), and the other five against our bases.
+
+The four registries are proposed in openzeppelin-community-contracts#305 (open). Our registry bases use
+its `openzeppelin.storage.<ContractName>` namespaces and match its structs field for field, so swapping
+to them once #305 ships reads live state in place. Re-check the structs when #305 merges.
