@@ -56,9 +56,9 @@
 //
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
-import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
+import { IERC3643Identity } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 
 import { IModule } from "../compliance/modular/modules/IModule.sol";
 import { ITREXImplementationAuthority } from "../proxy/beacon/ITREXImplementationAuthority.sol";
@@ -155,7 +155,7 @@ library EventsLib {
     ///         `identity` but may no longer act, and it can never be bound again. Emitted by the storage and
     ///         by the registry in place of the standard `IdentityUnstored` and `IdentityRemoved`, which mean
     ///         the wallet left the registry.
-    event IdentityRevoked(address indexed investor, IIdentity indexed identity);
+    event IdentityRevoked(address indexed investor, IERC3643Identity indexed identity);
 
     // Token Events
     event ForcedTransfer(address indexed agent);

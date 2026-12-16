@@ -37,7 +37,7 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { IComplianceLedger } from "contracts/compliance/modular/IComplianceLedger.sol";
 import { MovementKindLib } from "contracts/compliance/modular/MovementKindLib.sol";

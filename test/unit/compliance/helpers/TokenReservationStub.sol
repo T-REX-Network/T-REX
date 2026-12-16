@@ -37,7 +37,7 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 /// @title TokenReservationStub
 /// @dev The part of the token the issuance layer talks to about a satellite wallet's room, with real state.

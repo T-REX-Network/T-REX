@@ -37,8 +37,9 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
+import { IERC3643Identity } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { ModularCompliance } from "contracts/compliance/modular/ModularCompliance.sol";
 import { ModuleProxy } from "contracts/compliance/modular/modules/ModuleProxy.sol";
 import { TREXRegistry } from "contracts/registry/implementation/TREXRegistry.sol";
@@ -72,9 +73,9 @@ contract TransferCheckTest is TREXSuiteTest {
 
         // Register alice and bob in IdentityRegistry
         vm.prank(agent);
-        identityRegistry.registerIdentity(alice, aliceIdentity, Countries.FRANCE);
+        identityRegistry.registerIdentity(alice, IERC3643Identity(address(aliceIdentity)), Countries.FRANCE);
         vm.prank(agent);
-        identityRegistry.registerIdentity(bob, bobIdentity, Countries.SPAIN);
+        identityRegistry.registerIdentity(bob, IERC3643Identity(address(bobIdentity)), Countries.SPAIN);
 
         // The issuer is minted with claimIssuerSigner as its CLAIM_SIGNER key, so claims are signed
         // with that key rather than one added here.
@@ -166,7 +167,7 @@ contract TransferCheckTest is TREXSuiteTest {
     function test_getTransferStatus_ReturnsFalse_WhenIdentityRegisteredWithTopics() public {
         // Register charlie (but no claims)
         vm.prank(agent);
-        identityRegistry.registerIdentity(charlie, charlieIdentity, Countries.FRANCE);
+        identityRegistry.registerIdentity(charlie, IERC3643Identity(address(charlieIdentity)), Countries.FRANCE);
 
         (bool freezeStatus, bool eligibilityStatus, bool complianceStatus) =
             utilityChecker.getTransferStatus(address(token), alice, charlie, 100);

@@ -57,24 +57,27 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { IIdentityFactory } from "@onchain-id/solidity/contracts/factory/IIdentityFactory.sol";
-import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 import { IERC165 } from "@openzeppelin/contracts/utils/introspection/IERC165.sol";
 import { EnumerableSet } from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 
-import { IERC3643ClaimTopicsRegistry } from "../../ERC-3643/IERC3643ClaimTopicsRegistry.sol";
-import { IERC3643IdentityRegistry } from "../../ERC-3643/IERC3643IdentityRegistry.sol";
-import { IERC3643TrustedIssuersRegistry } from "../../ERC-3643/IERC3643TrustedIssuersRegistry.sol";
-import { ERC3643ClaimTopicsRegistry } from "../../ERC-3643/base/ERC3643ClaimTopicsRegistry.sol";
-import { ERC3643IdentityRegistry } from "../../ERC-3643/base/ERC3643IdentityRegistry.sol";
-import { ERC3643TrustedIssuersRegistry } from "../../ERC-3643/base/ERC3643TrustedIssuersRegistry.sol";
+import {
+    IERC3643ClaimTopicsRegistry,
+    IERC3643Identity,
+    IERC3643IdentityRegistry,
+    IERC3643TrustedIssuersRegistry
+} from "@openzeppelin/contracts/interfaces/IERC3643.sol";
+
 import { ErrorsLib } from "../../libraries/ErrorsLib.sol";
 import { EventsLib } from "../../libraries/EventsLib.sol";
 import { WalletKeyLib } from "../../libraries/WalletKeyLib.sol";
 import { AccessManagedOwnableUpgradeable } from "../../utils/AccessManagedOwnableUpgradeable.sol";
+import { ERC3643ClaimTopicsRegistry } from "../base/ERC3643ClaimTopicsRegistry.sol";
+import { ERC3643IdentityRegistry } from "../base/ERC3643IdentityRegistry.sol";
+import { ERC3643TrustedIssuersRegistry } from "../base/ERC3643TrustedIssuersRegistry.sol";
 import { IIdentityRegistryStorage } from "../interface/IIdentityRegistryStorage.sol";
 import { ITREXRegistry } from "../interface/ITREXRegistry.sol";
 
@@ -228,11 +231,11 @@ contract TREXRegistry is
     /// @inheritdoc ITREXRegistry
     /// @dev Attribution lookup. A wallet on this chain is what the storage binds it to; every other wallet is known
     ///  to the IdentityFactory only, and a revoked binding still answers so a position never loses its owner.
-    function resolveIdentity(bytes calldata wallet) external view override returns (IIdentity) {
+    function resolveIdentity(bytes calldata wallet) external view override returns (IERC3643Identity) {
         (bool onReferenceChain, address userAddress) = WalletKeyLib.isReferenceChain(wallet);
         if (onReferenceChain) return _identityOf(userAddress);
         (address resolved,) = _IDENTITY_FACTORY.getIdentityIncludingRevoked(wallet);
-        return IIdentity(resolved);
+        return IERC3643Identity(resolved);
     }
 
     /// @inheritdoc ITREXRegistry
@@ -240,8 +243,8 @@ contract TREXRegistry is
     ///  on this chain or a satellite one, keeps its position but is not eligible for new activity.
     function isWalletVerified(bytes calldata wallet) external view override returns (bool) {
         (bool onReferenceChain, address userAddress) = WalletKeyLib.isReferenceChain(wallet);
-        IIdentity userIdentity =
-            onReferenceChain ? _activeIdentityOf(userAddress) : IIdentity(_IDENTITY_FACTORY.getIdentity(wallet));
+        IERC3643Identity userIdentity =
+            onReferenceChain ? _activeIdentityOf(userAddress) : IERC3643Identity(_IDENTITY_FACTORY.getIdentity(wallet));
         if (_getStorage().checksDisabled) return address(userIdentity) != address(0);
         return _identityIsVerified(userIdentity);
     }
@@ -329,7 +332,7 @@ contract TREXRegistry is
     ///  from the IdentityFactory record (`identityTypeOf`), never from the identity contract, so a
     ///  hostile identity cannot lie about its type or block the resolution. Identities the factory did
     ///  not mint have type 0 and use the default set.
-    function _requiredClaimTopics(IIdentity userIdentity) internal view override returns (uint256[] memory) {
+    function _requiredClaimTopics(IERC3643Identity userIdentity) internal view override returns (uint256[] memory) {
         uint256 identityType = _IDENTITY_FACTORY.identityTypeOf(address(userIdentity));
         if (identityType != 0) {
             // Emptiness decides which set applies, so it is asked before copying: this runs on every
@@ -346,7 +349,7 @@ contract TREXRegistry is
     /// @dev The claim check of {_isVerified}, keyed by identity rather than by address, for a wallet this
     ///  registry cannot resolve through its own storage. A zero identity never passes; an identity whose
     ///  type requires no topic always does.
-    function _identityIsVerified(IIdentity userIdentity) private view returns (bool) {
+    function _identityIsVerified(IERC3643Identity userIdentity) private view returns (bool) {
         if (address(userIdentity) == address(0)) return false;
 
         uint256[] memory requiredClaimTopics = _requiredClaimTopics(userIdentity);
@@ -365,12 +368,12 @@ contract TREXRegistry is
     ///  wallet that holds tokens must keep its owner after the investor revokes it, so the compliance can still
     ///  debit the right position on a burn, a recovery or a forced transfer. Whether the wallet may still act
     ///  is the admission read, `_activeIdentityOf`.
-    function _identityOf(address userAddress) internal view override returns (IIdentity) {
-        IIdentity localIdentity = _identityStorage().storedIdentity(userAddress);
+    function _identityOf(address userAddress) internal view override returns (IERC3643Identity) {
+        IERC3643Identity localIdentity = _identityStorage().storedIdentity(userAddress);
         if (address(localIdentity) != address(0)) return localIdentity;
 
         (address factoryIdentity,) = _factoryIdentityOf(userAddress);
-        return IIdentity(factoryIdentity);
+        return IERC3643Identity(factoryIdentity);
     }
 
     /// @dev The identity a wallet may act through, or zero. A wallet may not act when the storage or the
@@ -378,22 +381,26 @@ contract TREXRegistry is
     ///  In that last case the wallet's own signature disagrees with the agent's binding, so neither is trusted.
     ///  Attribution and admission are separate questions: `contains`, `identity` and recovery keep naming who
     ///  owns the wallet's tokens, while this read decides who may act.
-    function _activeIdentityOf(address userAddress) internal view override returns (IIdentity) {
-        if (_localAccountStatus(userAddress) == IIdentityFactory.AccountStatus.Revoked) return IIdentity(address(0));
+    function _activeIdentityOf(address userAddress) internal view override returns (IERC3643Identity) {
+        if (_localAccountStatus(userAddress) == IIdentityFactory.AccountStatus.Revoked) {
+            return IERC3643Identity(address(0));
+        }
 
         (address factoryIdentity, IIdentityFactory.AccountStatus factoryStatus) = _factoryIdentityOf(userAddress);
-        if (factoryStatus == IIdentityFactory.AccountStatus.Revoked) return IIdentity(address(0));
+        if (factoryStatus == IIdentityFactory.AccountStatus.Revoked) return IERC3643Identity(address(0));
 
-        IIdentity localIdentity = _identityStorage().storedIdentity(userAddress);
-        if (address(localIdentity) == address(0)) return IIdentity(factoryIdentity);
-        if (factoryIdentity != address(0) && factoryIdentity != address(localIdentity)) return IIdentity(address(0));
+        IERC3643Identity localIdentity = _identityStorage().storedIdentity(userAddress);
+        if (address(localIdentity) == address(0)) return IERC3643Identity(factoryIdentity);
+        if (factoryIdentity != address(0) && factoryIdentity != address(localIdentity)) {
+            return IERC3643Identity(address(0));
+        }
         return localIdentity;
     }
 
     /// @dev A local binding may not contradict this registry's IdentityFactory: binding the same identity as the
     ///  factory is allowed, another one is not. Every registration enters here, the token's recovery included.
     ///  Checked after the storage write, so a revoked or already stored wallet still fails with the storage's error.
-    function _registerIdentity(address userAddress, IIdentity userIdentity, uint16 country) internal override {
+    function _registerIdentity(address userAddress, IERC3643Identity userIdentity, uint16 country) internal override {
         super._registerIdentity(userAddress, userIdentity, country);
 
         (address factoryIdentity,) = _factoryIdentityOf(userAddress);

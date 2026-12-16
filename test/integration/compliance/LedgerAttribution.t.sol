@@ -37,17 +37,19 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { IIdentityFactory } from "@onchain-id/solidity/contracts/factory/IIdentityFactory.sol";
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
+import { ERC3643Upgradeable } from "@openzeppelin/contracts-upgradeable/token/ERC3643/ERC3643Upgradeable.sol";
+import { IERC3643Identity } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 
-import { ERC3643ErrorsLib } from "contracts/ERC-3643/ERC3643ErrorsLib.sol";
 import { IComplianceLedger } from "contracts/compliance/modular/IComplianceLedger.sol";
 import { ModularCompliance } from "contracts/compliance/modular/ModularCompliance.sol";
 import { IModule } from "contracts/compliance/modular/modules/IModule.sol";
 import { ModuleProxy } from "contracts/compliance/modular/modules/ModuleProxy.sol";
+import { ERC3643ErrorsLib } from "contracts/libraries/ERC3643ErrorsLib.sol";
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 import { EventsLib } from "contracts/libraries/EventsLib.sol";
 import { TREXRegistry } from "contracts/registry/implementation/TREXRegistry.sol";
@@ -139,7 +141,7 @@ contract LedgerAttributionTest is TREXSuiteTest {
 
         // Locked before the revocation.
         vm.prank(alice);
-        vm.expectRevert(ERC3643ErrorsLib.ComplianceNotFollowed.selector);
+        vm.expectRevert(abi.encodeWithSelector(ERC3643Upgradeable.ERC3643ComplianceViolation.selector, alice, bob, 1));
         token.transfer(bob, 1);
 
         _revokeAlice();
@@ -148,7 +150,7 @@ contract LedgerAttributionTest is TREXSuiteTest {
         assertEq(lockup.checkTransfer(_contextFrom(aliceIdentity)), 0, "the rule still refuses the sender");
 
         vm.prank(alice);
-        vm.expectRevert(ERC3643ErrorsLib.ComplianceNotFollowed.selector);
+        vm.expectRevert(abi.encodeWithSelector(ERC3643Upgradeable.ERC3643ComplianceViolation.selector, alice, bob, 1));
         token.transfer(bob, 1);
     }
 
@@ -172,7 +174,7 @@ contract LedgerAttributionTest is TREXSuiteTest {
         _unlinkAliceEverywhere();
 
         vm.prank(alice);
-        vm.expectRevert(ERC3643ErrorsLib.ComplianceNotFollowed.selector);
+        vm.expectRevert(abi.encodeWithSelector(ERC3643Upgradeable.ERC3643ComplianceViolation.selector, alice, bob, 1));
         token.transfer(bob, 1);
     }
 
@@ -230,15 +232,15 @@ contract LedgerAttributionTest is TREXSuiteTest {
         registry.disableEligibilityChecks();
 
         vm.prank(agent);
-        vm.expectRevert(ERC3643ErrorsLib.UnverifiedIdentity.selector);
+        vm.expectRevert(abi.encodeWithSelector(ERC3643Upgradeable.ERC3643UnverifiedRecipient.selector, stranger));
         token.mint(stranger, 50);
 
         vm.prank(alice);
-        vm.expectRevert(ERC3643ErrorsLib.UnverifiedIdentity.selector);
+        vm.expectRevert(abi.encodeWithSelector(ERC3643Upgradeable.ERC3643UnverifiedRecipient.selector, stranger));
         token.transfer(stranger, 50);
 
         vm.prank(agent);
-        vm.expectRevert(ERC3643ErrorsLib.UnverifiedIdentity.selector);
+        vm.expectRevert(abi.encodeWithSelector(ERC3643Upgradeable.ERC3643UnverifiedRecipient.selector, stranger));
         token.forcedTransfer(alice, stranger, 50);
     }
 
@@ -251,17 +253,17 @@ contract LedgerAttributionTest is TREXSuiteTest {
         vm.expectRevert(
             abi.encodeWithSelector(ErrorsLib.WalletBoundToAnotherIdentity.selector, alice, address(aliceIdentity))
         );
-        registry.registerIdentity(alice, charlieIdentity, 0);
+        registry.registerIdentity(alice, IERC3643Identity(address(charlieIdentity)), 0);
 
         vm.prank(agent);
         registry.deleteIdentity(alice);
         vm.prank(agent);
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.WalletAlreadyRevoked.selector, alice));
-        registry.registerIdentity(alice, charlieIdentity, 0);
+        registry.registerIdentity(alice, IERC3643Identity(address(charlieIdentity)), 0);
 
         vm.prank(agent);
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.WalletAlreadyRevoked.selector, alice));
-        registry.updateIdentity(alice, charlieIdentity);
+        registry.updateIdentity(alice, IERC3643Identity(address(charlieIdentity)));
 
         assertEq(address(registry.identity(alice)), address(aliceIdentity), "alice keeps her owner");
         assertEq(ledger.ownerOf(alice), address(aliceIdentity));

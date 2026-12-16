@@ -57,11 +57,11 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
-import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
+import { ERC3643Upgradeable } from "@openzeppelin/contracts-upgradeable/token/ERC3643/ERC3643Upgradeable.sol";
+import { IERC3643Identity, IERC3643IdentityRegistry } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 
-import { IERC3643IdentityRegistry } from "../ERC-3643/IERC3643IdentityRegistry.sol";
 import { ErrorsLib } from "../libraries/ErrorsLib.sol";
 import { ITREXRegistry } from "../registry/interface/ITREXRegistry.sol";
 
@@ -97,11 +97,11 @@ library TokenRecoveryLib {
 
         require(registry.contains(lostWallet) || registry.contains(newWallet), ErrorsLib.RecoveryNotPossible());
         require(
-            !registry.contains(lostWallet) || registry.identity(lostWallet) == IIdentity(investorOnchainId),
+            !registry.contains(lostWallet) || address(registry.identity(lostWallet)) == investorOnchainId,
             ErrorsLib.RecoveryNotPossible()
         );
         require(
-            !registry.contains(newWallet) || registry.identity(newWallet) == IIdentity(investorOnchainId),
+            !registry.contains(newWallet) || address(registry.identity(newWallet)) == investorOnchainId,
             ErrorsLib.RecoveryNotPossible()
         );
     }
@@ -121,9 +121,9 @@ library TokenRecoveryLib {
         address investorOnchainId
     ) external returns (bool lostWalletLocal) {
         if (!registry.contains(newWallet)) {
-            registry.registerIdentity(newWallet, IIdentity(investorOnchainId), 0);
+            registry.registerIdentity(newWallet, IERC3643Identity(investorOnchainId), 0);
         }
-        require(registry.isVerified(newWallet), ErrorsLib.UnverifiedIdentity());
+        require(registry.isVerified(newWallet), ERC3643Upgradeable.ERC3643UnverifiedRecipient(newWallet));
         return ITREXRegistry(address(registry)).isLocallyRegistered(lostWallet);
     }
 

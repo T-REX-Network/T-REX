@@ -37,7 +37,7 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { IIdentity, Identity } from "@onchain-id/solidity/contracts/Identity.sol";
 import { IdentityFactory } from "@onchain-id/solidity/contracts/factory/IdentityFactory.sol";
@@ -53,7 +53,7 @@ import { UpgradeableBeacon } from "@openzeppelin/contracts/proxy/beacon/Upgradea
 import { Create3 } from "@openzeppelin/contracts/utils/Create3.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 
-import { IERC3643IdentityRegistry } from "contracts/ERC-3643/IERC3643IdentityRegistry.sol";
+import { IERC3643Identity, IERC3643IdentityRegistry } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { ModularCompliance } from "contracts/compliance/modular/ModularCompliance.sol";
 import { ITREXFactory, TREXFactory } from "contracts/factory/TREXFactory.sol";
 import { TrustedGatewayRegistry } from "contracts/interop/TrustedGatewayRegistry.sol";
@@ -489,9 +489,9 @@ contract TREXSuiteTest is AccessManagerHelper {
     function _registerIdentities(Token _token) internal {
         vm.startPrank(agent);
         IERC3643IdentityRegistry ir = _token.identityRegistry();
-        ir.registerIdentity(alice, aliceIdentity, Countries.FRANCE);
-        ir.registerIdentity(bob, bobIdentity, Countries.UNITED_STATES);
-        ir.registerIdentity(charlie, charlieIdentity, Countries.SPAIN);
+        ir.registerIdentity(alice, IERC3643Identity(address(aliceIdentity)), Countries.FRANCE);
+        ir.registerIdentity(bob, IERC3643Identity(address(bobIdentity)), Countries.UNITED_STATES);
+        ir.registerIdentity(charlie, IERC3643Identity(address(charlieIdentity)), Countries.SPAIN);
         vm.stopPrank();
     }
 

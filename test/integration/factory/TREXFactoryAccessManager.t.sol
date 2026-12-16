@@ -37,7 +37,7 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { Vm } from "@forge-std/Vm.sol";
 import { KeyManager } from "@onchain-id/solidity/contracts/KeyManager.sol";
@@ -48,8 +48,7 @@ import { Ownable } from "@openzeppelin/contracts/access/Ownable.sol";
 import { IAccessManager } from "@openzeppelin/contracts/access/manager/IAccessManager.sol";
 import { UpgradeableBeacon } from "@openzeppelin/contracts/proxy/beacon/UpgradeableBeacon.sol";
 
-import { IERC3643 } from "contracts/ERC-3643/IERC3643.sol";
-import { IERC3643IdentityRegistry } from "contracts/ERC-3643/IERC3643IdentityRegistry.sol";
+import { IERC3643, IERC3643Identity, IERC3643IdentityRegistry } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { ITREXFactory } from "contracts/factory/TREXFactory.sol";
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 import { EventsLib } from "contracts/libraries/EventsLib.sol";
@@ -119,7 +118,7 @@ contract TREXFactoryAccessManagerTest is TREXSuiteTest {
         manager.grantRole(RolesLib.forDomain(ns, RolesLib.Role.AGENT_MINTER), agent, 0);
         vm.stopPrank();
         vm.startPrank(agent);
-        IERC3643IdentityRegistry(registry).registerIdentity(alice, aliceIdentity, 0);
+        IERC3643IdentityRegistry(registry).registerIdentity(alice, IERC3643Identity(address(aliceIdentity)), 0);
         deployed.unpause();
         deployed.mint(alice, 100);
         vm.stopPrank();

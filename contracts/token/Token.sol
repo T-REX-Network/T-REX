@@ -57,27 +57,27 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import {
     ERC20PermitUpgradeable,
     ERC20Upgradeable,
     IERC20Permit
 } from "@openzeppelin/contracts-upgradeable/token/ERC20/extensions/ERC20PermitUpgradeable.sol";
+import { ERC3643Upgradeable } from "@openzeppelin/contracts-upgradeable/token/ERC3643/ERC3643Upgradeable.sol";
+import { IERC3643, IERC3643Compliance, IERC3643Identity } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
+import { IERC20Errors } from "@openzeppelin/contracts/interfaces/IERC6093.sol";
 import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import { IERC20Metadata } from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
+import { ReentrancyGuardTransient } from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 
-import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
-
-import { IERC3643 } from "../ERC-3643/IERC3643.sol";
-import { IERC3643Compliance } from "../ERC-3643/IERC3643Compliance.sol";
-import { ERC3643Token } from "../ERC-3643/base/ERC3643Token.sol";
 import { IModularCompliance } from "../compliance/modular/IModularCompliance.sol";
 import { MovementKindLib } from "../compliance/modular/MovementKindLib.sol";
 import { ISettlementHandler } from "../interop/ISettlementHandler.sol";
 import { ITREXMessaging } from "../interop/ITREXMessaging.sol";
 import { TREXMessaging } from "../interop/TREXMessaging.sol";
 import { TREXMessagingLib } from "../interop/TREXMessagingLib.sol";
+import { ERC3643ErrorsLib } from "../libraries/ERC3643ErrorsLib.sol";
 import { ErrorsLib } from "../libraries/ErrorsLib.sol";
 import { EventsLib } from "../libraries/EventsLib.sol";
 import { MessageTypesLib } from "../libraries/MessageTypesLib.sol";
@@ -93,10 +93,17 @@ import { TokenLedgerLib } from "./TokenLedgerLib.sol";
 import { TokenRecoveryLib } from "./TokenRecoveryLib.sol";
 
 /// @title Token
-/// @dev The T-REX security token: {ERC3643Token} plus AccessManager authorization, validation on the
-/// collaborator setters, the spender check on `transferFrom`, the extra recovery preconditions,
+/// @dev The T-REX security token: OpenZeppelin's {ERC3643Upgradeable} plus AccessManager authorization,
+/// validation on the collaborator setters, the spender check on `transferFrom`, the T-REX recovery policy,
 /// ERC-2612 permit, ERC-165, and the bridged ledger the ERC-7786 messaging endpoint settles onto.
-contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgradeable, TREXMessaging, IToken {
+contract Token is
+    ERC3643Upgradeable,
+    ERC20PermitUpgradeable,
+    ReentrancyGuardTransient,
+    AccessManagedOwnableUpgradeable,
+    TREXMessaging,
+    IToken
+{
 
     string internal constant VERSION = "5.0.0";
 
@@ -122,15 +129,23 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
         require(bytes(tokenName).length > 0 && bytes(tokenSymbol).length > 0, ErrorsLib.EmptyString());
         require(tokenDecimals <= 18, ErrorsLib.DecimalsOutOfRange(tokenDecimals));
 
-        __ERC20_init(tokenName, tokenSymbol);
+        // Name and symbol are written through the ERC-20 setters by name, like the ERC-3643 ones below: `__ERC20_init`
+        // would go through the ERC-3643 overrides and emit `UpdatedTokenInformation` twice with no decimals yet.
+        ERC20Upgradeable._setName(tokenName);
+        ERC20Upgradeable._setSymbol(tokenSymbol);
         __ERC20Permit_init(tokenName);
         __Pausable_init();
         __AccessManaged_init(accessManagerAddress);
 
         TokenLedgerLib.layout().decimals = tokenDecimals;
-        _initERC3643(identityRegistryAddress, complianceAddress, onchainIdAddress);
-        // `_initERC3643` writes the ONCHAINID without the setter's check. A token deployed outside the factory
-        // could otherwise start out pointing at another token's identity.
+        // The base setters are called by name so that the T-REX overrides below do not run: there is no previous
+        // compliance to unbind, and the deployer binds the compliance separately. No `ComplianceAdded` is emitted
+        // for this first compliance. The ONCHAINID write is the one that emits `UpdatedTokenInformation`.
+        ERC3643Upgradeable._setIdentityRegistry(identityRegistryAddress);
+        ERC3643Upgradeable._setCompliance(complianceAddress, false);
+        ERC3643Upgradeable._setOnchainID(onchainIdAddress);
+        // The ONCHAINID was written without the setter's check. A token deployed outside the factory could
+        // otherwise start out pointing at another token's identity.
         _checkOnchainID(identityRegistryAddress, onchainIdAddress);
 
         // The network's registry, fixed for the token's lifetime: no role can move it afterwards.
@@ -142,17 +157,8 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
     /* ----- Main token properties ----- */
 
     /// @inheritdoc IERC20Metadata
-    /// @dev {IToken} re-declares the ERC-3643 surface, so `IERC20Metadata` reaches this contract by a
-    ///  second path and has to be named among the overridden bases.
-    function decimals() public view override(ERC3643Token, ERC20Upgradeable, IERC20Metadata) returns (uint8) {
+    function decimals() public view override returns (uint8) {
         return TokenLedgerLib.layout().decimals;
-    }
-
-    /// @inheritdoc IERC3643
-    /// @dev Required disambiguation between the {IToken} declaration and the base's implementation;
-    ///  the pause state itself lives in `PausableUpgradeable` and nothing is added here.
-    function paused() public view override(ERC3643Token, IERC3643) returns (bool) {
-        return super.paused();
     }
 
     /* ----- Interop Configuration ----- */
@@ -198,7 +204,7 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
         external
         returns (bytes32)
     {
-        require(_msgSender() == address(_getCompliance()), ErrorsLib.SenderNotCompliance(_msgSender()));
+        require(_msgSender() == address(compliance()), ErrorsLib.SenderNotCompliance(_msgSender()));
 
         return _sendComplianceValidation(chainKey, validationId, body);
     }
@@ -215,11 +221,11 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
         nonReentrant
         returns (bytes32)
     {
-        ITREXRegistry registry = ITREXRegistry(address(_getIdentityRegistry()));
+        ITREXRegistry registry = ITREXRegistry(address(identityRegistry()));
         if (_msgSender() != holder && _msgSender() != address(registry.identity(holder))) {
             _checkCanCallSelector(this.delegateOut.selector);
         }
-        require(!_isFrozen(holder), ErrorsLib.FrozenWallet(holder));
+        require(!isFrozen(holder), ERC3643FrozenWallet(holder));
 
         ERC20Upgradeable._update(holder, address(0), amount);
 
@@ -290,7 +296,7 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
 
     /// @inheritdoc IToken
     function freeBalanceOf(address wallet) public view returns (uint256) {
-        return balanceOf(wallet) - _getFrozenTokens(wallet);
+        return balanceOf(wallet) - getFrozenTokens(wallet);
     }
 
     /// @inheritdoc IToken
@@ -367,7 +373,7 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
         returns (bool)
     {
         require(
-            IModularCompliance(address(_getCompliance())).canSpenderCall(_msgSender(), from, to, value),
+            IModularCompliance(address(compliance())).canSpenderCall(_msgSender(), from, to, value),
             ErrorsLib.SpenderNotAllowed(_msgSender(), from, to, value)
         );
 
@@ -391,7 +397,7 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
         // An unlinked wallet resolves to the zero identity. No caller can be the zero address, so the sender
         // check alone already rejects it; the explicit guard keeps the zero identity from ever authorizing
         // itself if `_msgSender()` is later overridden.
-        IIdentity identity = _getIdentityRegistry().identity(from);
+        IERC3643Identity identity = identityRegistry().identity(from);
         require(
             address(identity) != address(0) && _msgSender() == address(identity),
             ErrorsLib.NotLinkedIdentity(from, _msgSender())
@@ -430,7 +436,7 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
 
     /// @dev The ledger entry points only the bound compliance may call, which classified the movement first.
     function _requireBoundCompliance() private view {
-        require(_msgSender() == address(_getCompliance()), ErrorsLib.OnlyBoundCompliance());
+        require(_msgSender() == address(compliance()), ErrorsLib.OnlyBoundCompliance());
     }
 
     /* ----- Utility Functions ----- */
@@ -441,27 +447,45 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
             || interfaceId == type(IERC20Permit).interfaceId || super.supportsInterface(interfaceId);
     }
 
-    /* ----- Layer-2 hook implementations ----- */
+    /* ----- OpenZeppelin ERC-3643 hook implementations ----- */
 
-    /// @dev Required disambiguation between `ERC3643Token` and `ERC20Upgradeable`; the ERC-3643 rules
-    ///  live in the former, so `super` resolves there first and nothing is added here.
-    function _update(address from, address to, uint256 value) internal override(ERC3643Token, ERC20Upgradeable) {
+    /// @dev Guards the base's compliance check, balance move and compliance notification. A module hook is arbitrary
+    ///  code: reentering, it could make a later stateful module judge two operations against accounting that
+    ///  records neither yet. Batches call this in a loop, not nested, so the guard clears between items.
+    function _update(address from, address to, uint256 value)
+        internal
+        override(ERC3643Upgradeable, ERC20Upgradeable)
+        nonReentrant
+    {
         super._update(from, to, value);
     }
 
-    function _checkTokenAdmin(bytes4 selector) internal override {
-        _checkCanCallSelector(selector);
+    /// @dev Every ERC-3643 admin function asks the AccessManager about its own selector, except the batches,
+    ///  which ask about their single-item counterpart: `batchMint` needs whatever `mint` needs.
+    function _checkAdmin() internal override {
+        _checkCanCallSelector(_singleItemSelector(msg.sig));
+    }
+
+    /// @dev The selector a batch entry point is authorized as. Any other selector is authorized as itself.
+    function _singleItemSelector(bytes4 calledSelector) private pure returns (bytes4) {
+        if (calledSelector == this.batchMint.selector) return this.mint.selector;
+        if (calledSelector == this.batchBurn.selector) return this.burn.selector;
+        if (calledSelector == this.batchForcedTransfer.selector) return this.forcedTransfer.selector;
+        if (calledSelector == this.batchSetAddressFrozen.selector) return this.setAddressFrozen.selector;
+        if (calledSelector == this.batchFreezePartialTokens.selector) return this.freezePartialTokens.selector;
+        if (calledSelector == this.batchUnfreezePartialTokens.selector) return this.unfreezePartialTokens.selector;
+        return calledSelector;
     }
 
     /// @dev T-REX rejects an empty name. Changing it rotates the EIP-712 domain separator,
     ///  invalidating outstanding ERC-2612 permit signatures.
-    function _setName(string memory tokenName) internal override {
+    function _setName(string memory tokenName) internal override(ERC20Upgradeable, ERC3643Upgradeable) {
         require(bytes(tokenName).length > 0, ErrorsLib.EmptyString());
         super._setName(tokenName);
     }
 
     /// @dev T-REX rejects an empty symbol.
-    function _setSymbol(string memory tokenSymbol) internal override {
+    function _setSymbol(string memory tokenSymbol) internal override(ERC20Upgradeable, ERC3643Upgradeable) {
         require(bytes(tokenSymbol).length > 0, ErrorsLib.EmptyString());
         super._setSymbol(tokenSymbol);
     }
@@ -469,7 +493,7 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
     /// @dev Adds T-REX validation to the standard setter. Investors find the token through its ONCHAINID, so
     ///  the token may only point at the identity the IdentityFactory binds to it, never at another token's.
     function _setOnchainID(address onchainIdAddress) internal override {
-        _checkOnchainID(address(_getIdentityRegistry()), onchainIdAddress);
+        _checkOnchainID(address(identityRegistry()), onchainIdAddress);
         super._setOnchainID(onchainIdAddress);
     }
 
@@ -491,7 +515,7 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
         onlySharedAuthority(identityRegistryAddress)
     {
         TokenGuardsLib.checkIdentityRegistry(
-            address(_getIdentityRegistry()), identityRegistryAddress, totalSupply(), _erc3643TokenStorage().onchainId
+            address(identityRegistry()), identityRegistryAddress, totalSupply(), onchainID()
         );
 
         super._setIdentityRegistry(identityRegistryAddress);
@@ -505,23 +529,56 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
     ///  token's first mint and has no seeding step, so a new one would start every holder at zero and every
     ///  rule over the ledger would be wrong from the first transfer. A circulating token's compliance is
     ///  upgraded in place through its beacon, or changed through its modules.
-    function _setCompliance(address complianceAddress) internal override onlySharedAuthority(complianceAddress) {
-        TokenGuardsLib.prepareCompliance(address(_getCompliance()), complianceAddress, totalSupply());
+    function _setCompliance(address complianceAddress, bool emitEvent)
+        internal
+        override
+        onlySharedAuthority(complianceAddress)
+    {
+        TokenGuardsLib.prepareCompliance(address(compliance()), complianceAddress, totalSupply());
 
         // The event lands after the bind so that it only ever reports a binding that succeeded.
-        _writeCompliance(complianceAddress);
+        super._setCompliance(complianceAddress, false);
         IERC3643Compliance(complianceAddress).bindToken(address(this));
-        emit ComplianceAdded(complianceAddress);
+        if (emitEvent) emit ComplianceAdded(complianceAddress);
+    }
+
+    /// @dev Rejects freezing more than the free balance, where the base would freeze less than asked without a
+    ///  word: an agent always freezes exactly the amount it named, or nothing.
+    function _freezePartialTokens(address userAddress, uint256 amount) internal override {
+        uint256 availableBalance = freeBalanceOf(userAddress);
+        require(
+            amount <= availableBalance, IERC20Errors.ERC20InsufficientBalance(userAddress, availableBalance, amount)
+        );
+        super._freezePartialTokens(userAddress, amount);
+    }
+
+    /// @dev Rejects unfreezing more than is frozen with a named error, where the base would revert with a panic.
+    function _unfreezePartialTokens(address userAddress, uint256 amount) internal override {
+        uint256 frozenAmount = getFrozenTokens(userAddress);
+        require(frozenAmount >= amount, ERC3643ErrorsLib.AmountAboveFrozenTokens(amount, frozenAmount));
+        super._unfreezePartialTokens(userAddress, amount);
+    }
+
+    /// @inheritdoc IERC3643
+    /// @dev The T-REX recovery policy replaces the base's checks: {TokenRecoveryLib-checkRecovery} also accepts a
+    ///  lost wallet the registry does not know, when the new wallet already belongs to the investor.
+    function recoveryAddress(address lostWallet, address newWallet, address investorOnchainId)
+        public
+        override(ERC3643Upgradeable, IERC3643)
+        onlyAdmin
+        returns (bool)
+    {
+        return _recoveryAddress(lostWallet, newWallet, investorOnchainId);
     }
 
     /// @dev The standard recovery with the T-REX preconditions in front, a wallet may not be recovered onto
     ///  itself, there must be something to recover, at least one of the two wallets must already be known
     ///  to the identity registry, and each known wallet must belong to `investorOnchainId`, and the move
     ///  reported to the modular compliance as an agent's movement, so the trackers can leave it out of what
-    ///  they count against the investor. The steps are the base's, see {ERC3643Token-_recoveryAddress}; only
-    ///  the compliance call differs.
-    /// @dev Carries its own `nonReentrant` and `whenNotPaused` because it reimplements the base body instead
-    ///  of calling `super`, like {_forcedTransfer}.
+    ///  they count against the investor.
+    /// @dev Reimplements the base body instead of calling `super`: the registry conversation follows the T-REX
+    ///  policy, and the compliance is told an agent's movement. The pause halts it, as it halts every movement
+    ///  between wallets, and it carries the reentrancy guard because the compliance call bypasses {_update}.
     function _recoveryAddress(address lostWallet, address newWallet, address investorOnchainId)
         internal
         override
@@ -530,22 +587,24 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
         returns (bool)
     {
         uint256 investorTokens = balanceOf(lostWallet);
-        TokenRecoveryLib.checkRecovery(_getIdentityRegistry(), lostWallet, newWallet, investorOnchainId, investorTokens);
+        TokenRecoveryLib.checkRecovery(identityRegistry(), lostWallet, newWallet, investorOnchainId, investorTokens);
 
-        uint256 frozenTokens = _erc3643TokenStorage().frozenTokens[lostWallet];
+        uint256 frozenTokens = getFrozenTokens(lostWallet);
 
         // The new wallet is registered before the move and the lost wallet is deleted after the compliance
         // call, so that during `agentTransferred` both wallets still resolve to the identities that hold and
         // receive the tokens. A module keyed by identity can then debit and credit through the registry.
-        bool migrateIdentity = _registerRecoveredWallet(lostWallet, newWallet, investorOnchainId);
+        bool lostWalletLocal =
+            TokenRecoveryLib.registerRecoveredWallet(identityRegistry(), lostWallet, newWallet, investorOnchainId);
 
+        // The lost wallet's frozen amount is read above, before the move auto-unfreezes and zeroes it.
         _forceUpdate(lostWallet, newWallet, investorTokens);
-        _migrateFrozenAmount(newWallet, frozenTokens);
-        _migrateAddressFrozen(lostWallet, newWallet);
+        if (frozenTokens > 0) _freezePartialTokens(newWallet, frozenTokens);
+        _moveAddressFrozen(lostWallet, newWallet);
 
         _reportAgentMovement(lostWallet, newWallet, investorTokens, MovementKindLib.RECOVERY);
 
-        if (migrateIdentity) _getIdentityRegistry().deleteIdentity(lostWallet);
+        if (lostWalletLocal) identityRegistry().deleteIdentity(lostWallet);
 
         emit RecoverySuccess(lostWallet, newWallet, investorOnchainId);
         return true;
@@ -563,7 +622,7 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
         nonReentrant
         returns (bool)
     {
-        require(_getIdentityRegistry().isVerified(to), ErrorsLib.UnverifiedIdentity());
+        require(identityRegistry().isVerified(to), ERC3643UnverifiedRecipient(to));
         _forceUpdate(from, to, amount);
         emit EventsLib.ForcedTransfer(_msgSender());
         // Reported as an agent's movement, so a module counting what the investor does can leave it out.
@@ -571,19 +630,22 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
         return true;
     }
 
-    /// @dev The new wallet is registered only when it resolves nowhere, so a wallet the global registry
-    ///  already binds keeps following that binding rather than a local copy. Only local entries can be
-    ///  deleted, so the lost wallet is reported for deletion only when it is locally registered. Country is
-    ///  passed as 0 rather than read from the lost wallet, because T-REX stores none; drop this override if
-    ///  country storage comes back, so the base reads the real value again.
-    function _registerRecoveredWallet(address lostWallet, address newWallet, address investorOnchainID)
-        internal
-        override
-        returns (bool)
-    {
-        return TokenRecoveryLib.registerRecoveredWallet(
-            _getIdentityRegistry(), lostWallet, newWallet, investorOnchainID
-        );
+    /// @dev Moves tokens without the pause, freeze, identity and compliance checks of {_update}, unfreezing just
+    ///  enough of `from`'s frozen balance to cover the amount. Rejects the zero address on either side, as the
+    ///  base's `_forcedTransfer` does, so a forced move never mints or burns.
+    function _forceUpdate(address from, address to, uint256 amount) private {
+        require(from != address(0), ERC20InvalidSender(address(0)));
+        require(to != address(0), ERC20InvalidReceiver(address(0)));
+        _autoUnfreezeFor(from, amount);
+        ERC20Upgradeable._update(from, to, amount);
+    }
+
+    /// @dev Carries the lost wallet's frozen flag onto the new wallet, leaving a new wallet that is frozen already
+    ///  as it is. The token is recorded as the actor in both events.
+    function _moveAddressFrozen(address lostWallet, address newWallet) private {
+        if (!isFrozen(lostWallet)) return;
+        _setAddressFrozen(lostWallet, false, address(this));
+        if (!isFrozen(newWallet)) _setAddressFrozen(newWallet, true, address(this));
     }
 
     /// @inheritdoc TREXMessaging
@@ -600,7 +662,7 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
     ///      validation id is a function of the request, so an unknown one is that chain's to explain, see
     ///      {ISettlementHandler-handleSettlement}.
     function _handleSettlement(bytes32 chainKey, bytes memory body) internal override whenNotPaused nonReentrant {
-        _applyVerdict(chainKey, TREXMessagingLib.forwardSettlement(address(_getCompliance()), chainKey, body));
+        _applyVerdict(chainKey, TREXMessagingLib.forwardSettlement(address(compliance()), chainKey, body));
     }
 
     /// @inheritdoc TREXMessaging
@@ -641,7 +703,7 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
     ///  count against the investor. One function for the forced transfer, the recovery and the recall, for the
     ///  reason {_checkOnchainID} gives.
     function _reportAgentMovement(address from, address to, uint256 amount, uint8 kind) private {
-        IModularCompliance(address(_getCompliance())).agentTransferred(from, to, amount, kind);
+        IModularCompliance(address(compliance())).agentTransferred(from, to, amount, kind);
     }
 
     /// @dev The two brakes a handler can ask for, see {ISettlementHandler-Verdict}.
@@ -650,8 +712,8 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
         else if (verdict == ISettlementHandler.Verdict.PauseChain) _setInboundPaused(chainKey, true);
     }
 
-    /// @inheritdoc ERC3643Token
-    function _version() internal pure override returns (string memory) {
+    /// @inheritdoc IERC3643
+    function version() public pure override(ERC3643Upgradeable, IERC3643) returns (string memory) {
         return VERSION;
     }
 

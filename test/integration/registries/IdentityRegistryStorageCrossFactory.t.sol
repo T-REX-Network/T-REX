@@ -37,10 +37,11 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { IdentityFactory } from "@onchain-id/solidity/contracts/factory/IdentityFactory.sol";
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
+import { IERC3643Identity } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { ERC1967Proxy } from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import { AccessManagerSetupLib } from "contracts/libraries/AccessManagerSetupLib.sol";
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
@@ -94,7 +95,7 @@ contract IdentityRegistryStorageCrossFactoryTest is TREXSuiteTest {
         vm.expectRevert(
             abi.encodeWithSelector(ErrorsLib.WalletBoundToAnotherIdentity.selector, victim, address(victimIdentity))
         );
-        otherRegistry.registerIdentity(victim, agentIdentity, 0);
+        otherRegistry.registerIdentity(victim, IERC3643Identity(address(agentIdentity)), 0);
 
         assertEq(address(suiteRegistry.identity(victim)), address(victimIdentity));
         assertEq(token.balanceOf(victim), 1000);
@@ -118,7 +119,7 @@ contract IdentityRegistryStorageCrossFactoryTest is TREXSuiteTest {
         vm.expectRevert(
             abi.encodeWithSelector(ErrorsLib.WalletBoundToAnotherIdentity.selector, victim, address(victimIdentity))
         );
-        otherRegistry.registerIdentity(victim, agentIdentity, 0);
+        otherRegistry.registerIdentity(victim, IERC3643Identity(address(agentIdentity)), 0);
 
         assertEq(address(suiteRegistry.identity(victim)), address(victimIdentity));
         assertEq(token.balanceOf(victim), 1000);
@@ -154,7 +155,7 @@ contract IdentityRegistryStorageCrossFactoryTest is TREXSuiteTest {
         vm.expectRevert(
             abi.encodeWithSelector(ErrorsLib.WalletBoundToAnotherIdentity.selector, victim, address(victimIdentity))
         );
-        registryOnSuiteFactory.registerIdentity(victim, agentIdentity, 0);
+        registryOnSuiteFactory.registerIdentity(victim, IERC3643Identity(address(agentIdentity)), 0);
 
         assertEq(address(registryOnSuiteFactory.identity(victim)), address(victimIdentity));
     }

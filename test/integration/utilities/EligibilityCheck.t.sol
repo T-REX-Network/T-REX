@@ -37,7 +37,7 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { Identity } from "@onchain-id/solidity/contracts/Identity.sol";
 import { IIdentityFactory } from "@onchain-id/solidity/contracts/factory/IIdentityFactory.sol";
@@ -46,9 +46,14 @@ import { IdentityTypes } from "@onchain-id/solidity/contracts/libraries/Identity
 import { Structs } from "@onchain-id/solidity/contracts/storage/Structs.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 
-import { IERC3643ClaimTopicsRegistry } from "contracts/ERC-3643/IERC3643ClaimTopicsRegistry.sol";
-import { IERC3643IdentityRegistry } from "contracts/ERC-3643/IERC3643IdentityRegistry.sol";
-import { IERC3643TrustedIssuersRegistry } from "contracts/ERC-3643/IERC3643TrustedIssuersRegistry.sol";
+import {
+    IERC3643ClaimIssuer,
+    IERC3643ClaimTopicsRegistry,
+    IERC3643Identity,
+    IERC3643IdentityRegistry,
+    IERC3643TrustedIssuersRegistry
+} from "@openzeppelin/contracts/interfaces/IERC3643.sol";
+
 import { TREXRegistry } from "contracts/registry/implementation/TREXRegistry.sol";
 import { UtilityChecker } from "contracts/utils/UtilityChecker.sol";
 import { UtilityCheckerProxy } from "contracts/utils/UtilityCheckerProxy.sol";
@@ -80,7 +85,7 @@ contract EligibilityCheckTest is TREXSuiteTest {
 
         // Register alice in IdentityRegistry
         vm.prank(agent);
-        identityRegistry.registerIdentity(alice, aliceIdentity, Countries.FRANCE);
+        identityRegistry.registerIdentity(alice, IERC3643Identity(address(aliceIdentity)), Countries.FRANCE);
 
         // Add claim to alice's identity
         bytes memory claimData = "Some claim public data.";
@@ -100,7 +105,7 @@ contract EligibilityCheckTest is TREXSuiteTest {
     function test_getVerifiedDetails_ReturnsFalse_WhenIdentityRegisteredWithTopics() public {
         // Register charlie, but we did net add claims for charlie
         vm.prank(agent);
-        identityRegistry.registerIdentity(charlie, charlieIdentity, 0);
+        identityRegistry.registerIdentity(charlie, IERC3643Identity(address(charlieIdentity)), 0);
 
         (UtilityChecker.EligibilityCheckDetails[] memory results,) =
             utilityChecker.getVerifiedDetails(address(token), charlie);
@@ -130,7 +135,7 @@ contract EligibilityCheckTest is TREXSuiteTest {
     function test_getVerifiedDetails_ReturnsEmpty_WhenNoClaimTopics() public {
         // Register charlie
         vm.prank(agent);
-        identityRegistry.registerIdentity(charlie, charlieIdentity, 0);
+        identityRegistry.registerIdentity(charlie, IERC3643Identity(address(charlieIdentity)), 0);
 
         // Remove all claim topics
         uint256[] memory topics = claimTopicsRegistry.getClaimTopics();
@@ -152,7 +157,7 @@ contract EligibilityCheckTest is TREXSuiteTest {
 
         assertEq(results.length, 1);
         uint256[] memory topics = claimTopicsRegistry.getClaimTopics();
-        address[] memory trustedIssuers = trustedIssuersRegistry.getTrustedIssuersForClaimTopic(topics[0]);
+        IERC3643ClaimIssuer[] memory trustedIssuers = trustedIssuersRegistry.getTrustedIssuersForClaimTopic(topics[0]);
 
         assertEq(address(results[0].issuer), address(trustedIssuers[0]));
         assertEq(results[0].topic, topics[0]);
@@ -180,7 +185,7 @@ contract EligibilityCheckTest is TREXSuiteTest {
         newTopics[0] = claimTopic2;
         newTopics[1] = claimTopic3;
         vm.prank(deployer);
-        trustedIssuersRegistry.addTrustedIssuer(address(newclaimIssuer), newTopics);
+        trustedIssuersRegistry.addTrustedIssuer(IERC3643ClaimIssuer(address(newclaimIssuer)), newTopics);
 
         // Add claims to alice's identity for the new topics using the new claim issuer
         bytes memory claimData = "Some claim public data 2.";
@@ -198,7 +203,8 @@ contract EligibilityCheckTest is TREXSuiteTest {
 
         uint256[] memory allTopics = claimTopicsRegistry.getClaimTopics();
         for (uint256 i = 0; i < allTopics.length; i++) {
-            address[] memory trustedIssuers = trustedIssuersRegistry.getTrustedIssuersForClaimTopic(allTopics[i]);
+            IERC3643ClaimIssuer[] memory trustedIssuers =
+                trustedIssuersRegistry.getTrustedIssuersForClaimTopic(allTopics[i]);
             assertEq(address(results[i].issuer), address(trustedIssuers[0]));
             assertEq(results[i].topic, allTopics[i]);
             assertTrue(results[i].pass);
@@ -215,7 +221,7 @@ contract EligibilityCheckTest is TREXSuiteTest {
 
         // Add tricky issuer as trusted
         vm.prank(deployer);
-        trustedIssuersRegistry.addTrustedIssuer(address(trickyClaimIssuer), topics);
+        trustedIssuersRegistry.addTrustedIssuer(IERC3643ClaimIssuer(address(trickyClaimIssuer)), topics);
 
         // Get alice's existing claim and remove it
         bytes32[] memory claimIds = aliceIdentity.getClaimIdsByTopic(topic);
@@ -251,7 +257,7 @@ contract EligibilityCheckTest is TREXSuiteTest {
         uint256[] memory topics = claimTopicsRegistry.getClaimTopics();
         uint256 topic = topics[0];
         vm.prank(deployer);
-        trustedIssuersRegistry.addTrustedIssuer(address(trickyClaimIssuer), topics);
+        trustedIssuersRegistry.addTrustedIssuer(IERC3643ClaimIssuer(address(trickyClaimIssuer)), topics);
 
         Structs.ClaimData memory trickyData = Structs.ClaimData({
             issuedAt: block.timestamp,
@@ -280,7 +286,7 @@ contract EligibilityCheckTest is TREXSuiteTest {
         address business = makeAddr("business");
         IIdentity businessIdentity = _deployCorporateIdentity(business, "business");
         vm.prank(agent);
-        identityRegistry.registerIdentity(business, businessIdentity, Countries.FRANCE);
+        identityRegistry.registerIdentity(business, IERC3643Identity(address(businessIdentity)), Countries.FRANCE);
         _addClaim(businessIdentity, CLAIM_TOPIC_1, "KYC data", claimIssuerSigner.key, address(claimIssuer), business);
 
         // Trust the issuer for KYB as well, then require KYC + KYB of corporates only.
@@ -288,7 +294,7 @@ contract EligibilityCheckTest is TREXSuiteTest {
         issuerTopics[0] = CLAIM_TOPIC_1;
         issuerTopics[1] = claimTopicKyb;
         vm.startPrank(deployer);
-        trustedIssuersRegistry.updateIssuerClaimTopics(address(claimIssuer), issuerTopics);
+        trustedIssuersRegistry.updateIssuerClaimTopics(IERC3643ClaimIssuer(address(claimIssuer)), issuerTopics);
         identityRegistry.addClaimTopicForIdentityType(IdentityTypes.CORPORATE, CLAIM_TOPIC_1);
         identityRegistry.addClaimTopicForIdentityType(IdentityTypes.CORPORATE, claimTopicKyb);
         vm.stopPrank();
@@ -378,7 +384,7 @@ contract EligibilityCheckTest is TREXSuiteTest {
     function test_getVerifiedDetails_ReportsFailing_WhenTheFactoryLinksTheWalletToAnotherIdentity() public {
         address wallet = makeAddr("mismatchedWallet");
         vm.prank(agent);
-        identityRegistry.registerIdentity(wallet, aliceIdentity, Countries.FRANCE);
+        identityRegistry.registerIdentity(wallet, IERC3643Identity(address(aliceIdentity)), Countries.FRANCE);
         assertTrue(identityRegistry.isVerified(wallet), "verified while only the storage knows it");
 
         _deployIdentity(wallet, "mismatchedWallet");
@@ -430,7 +436,7 @@ contract EligibilityCheckTest is TREXSuiteTest {
     function test_getVerifiedDetails_ReportsNone_WhenTheFactoryNeverLinkedTheWallet() public {
         address unlinked = makeAddr("unlinked");
         vm.prank(agent);
-        identityRegistry.registerIdentity(unlinked, aliceIdentity, Countries.FRANCE);
+        identityRegistry.registerIdentity(unlinked, IERC3643Identity(address(aliceIdentity)), Countries.FRANCE);
 
         (UtilityChecker.EligibilityCheckDetails[] memory results, IIdentityFactory.AccountStatus walletStatus) =
             utilityChecker.getVerifiedDetails(address(token), unlinked);

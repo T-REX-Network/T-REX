@@ -57,9 +57,10 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
-import { IERC3643 } from "../ERC-3643/IERC3643.sol";
+import { IERC3643 } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
+
 import { ISettlementHandler } from "../interop/ISettlementHandler.sol";
 import { TokenLedgerLib } from "./TokenLedgerLib.sol";
 
@@ -228,7 +229,7 @@ interface IToken is IERC3643 {
     ///  back is a validation to a native wallet through the compliance, or an agent's {instructRecall}.
     /// @dev Callable by `holder`, by the identity `holder` is linked to, or by an address the AccessManager authorises
     ///  for this selector; otherwise reverts with `AccessManagedUnauthorized`. Reverts with `EnforcedPause`,
-    ///  `FrozenWallet`, `ZeroValue`, `WalletsNotLinked`, `UnverifiedWallet`, `NotASatelliteWallet`,
+    ///  `ERC3643FrozenWallet`, `ZeroValue`, `WalletsNotLinked`, `UnverifiedWallet`, `NotASatelliteWallet`,
     ///  `ERC20InsufficientBalance`, `ChainInboundPaused` and `ChainNotOpen`; nothing moves in any of these cases.
     ///  Emits `Transfer`,
     ///  `DelegatedOut` and `ProtocolMessageSent`.

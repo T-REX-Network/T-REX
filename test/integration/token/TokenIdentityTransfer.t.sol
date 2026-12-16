@@ -37,14 +37,16 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
-import { IERC20Errors } from "@openzeppelin/contracts/interfaces/draft-IERC6093.sol";
+import { ERC3643Upgradeable } from "@openzeppelin/contracts-upgradeable/token/ERC3643/ERC3643Upgradeable.sol";
+import { IERC20Errors } from "@openzeppelin/contracts/interfaces/IERC6093.sol";
 import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 
 import { PausableUpgradeable } from "@openzeppelin/contracts-upgradeable/utils/PausableUpgradeable.sol";
+import { IERC3643Identity } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 import { EventsLib } from "contracts/libraries/EventsLib.sol";
@@ -66,7 +68,7 @@ contract TokenIdentityTransferTest is TREXSuiteTest {
         identityRegistry = TREXRegistry(address(token.identityRegistry()));
 
         vm.startPrank(agent);
-        identityRegistry.registerIdentity(aliceSecondWallet, aliceIdentity, Countries.FRANCE);
+        identityRegistry.registerIdentity(aliceSecondWallet, IERC3643Identity(address(aliceIdentity)), Countries.FRANCE);
         token.mint(alice, 1000);
         token.unpause();
         vm.stopPrank();
@@ -165,7 +167,7 @@ contract TokenIdentityTransferTest is TREXSuiteTest {
     }
 
     function test_identityTransfer_RevertWhen_DestinationIsNotRegistered() public {
-        vm.expectRevert(ErrorsLib.UnverifiedIdentity.selector);
+        vm.expectRevert(abi.encodeWithSelector(ERC3643Upgradeable.ERC3643UnverifiedRecipient.selector, david));
         vm.prank(address(aliceIdentity));
         token.identityTransfer(alice, david, 100);
     }
@@ -182,7 +184,7 @@ contract TokenIdentityTransferTest is TREXSuiteTest {
             abi.encodeWithSelector(ErrorsLib.WalletBoundToAnotherIdentity.selector, alice, address(aliceIdentity))
         );
         vm.prank(registryAgent);
-        identityRegistry.updateIdentity(alice, agentIdentity);
+        identityRegistry.updateIdentity(alice, IERC3643Identity(address(agentIdentity)));
 
         _assertIdentityCannotSpend(agentIdentity, alice);
     }
@@ -194,7 +196,7 @@ contract TokenIdentityTransferTest is TREXSuiteTest {
         identityRegistry.deleteIdentity(alice);
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.WalletAlreadyRevoked.selector, alice));
         vm.prank(registryAgent);
-        identityRegistry.registerIdentity(alice, agentIdentity, Countries.FRANCE);
+        identityRegistry.registerIdentity(alice, IERC3643Identity(address(agentIdentity)), Countries.FRANCE);
 
         assertEq(address(identityRegistry.identity(alice)), address(aliceIdentity), "the wallet kept its identity");
         _assertIdentityCannotSpend(agentIdentity, alice);
@@ -215,7 +217,9 @@ contract TokenIdentityTransferTest is TREXSuiteTest {
             )
         );
         vm.prank(registryAgent);
-        identityRegistry.registerIdentity(factoryLinkedWallet, agentIdentity, Countries.FRANCE);
+        identityRegistry.registerIdentity(
+            factoryLinkedWallet, IERC3643Identity(address(agentIdentity)), Countries.FRANCE
+        );
 
         _assertIdentityCannotSpend(agentIdentity, factoryLinkedWallet);
     }
@@ -256,7 +260,9 @@ contract TokenIdentityTransferTest is TREXSuiteTest {
         vm.prank(agent);
         token.freezePartialTokens(alice, 800);
 
-        vm.expectRevert(abi.encodeWithSelector(IERC20Errors.ERC20InsufficientBalance.selector, alice, 200, 300));
+        vm.expectRevert(
+            abi.encodeWithSelector(ERC3643Upgradeable.ERC3643InsufficientUnfrozenBalance.selector, alice, 300, 200)
+        );
         vm.prank(address(aliceIdentity));
         token.identityTransfer(alice, bob, 300);
     }

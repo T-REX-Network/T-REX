@@ -57,9 +57,10 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
-import { IERC3643 } from "../ERC-3643/IERC3643.sol";
+import { IERC3643 } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
+
 import { IModularCompliance } from "../compliance/modular/IModularCompliance.sol";
 import { MovementKindLib } from "../compliance/modular/MovementKindLib.sol";
 import { ISettlementHandler } from "../interop/ISettlementHandler.sol";

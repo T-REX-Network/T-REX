@@ -37,7 +37,7 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { ERC20Upgradeable } from "@openzeppelin/contracts-upgradeable/token/ERC20/ERC20Upgradeable.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
@@ -54,8 +54,8 @@ import { TokenLedgerLib } from "contracts/token/TokenLedgerLib.sol";
 ///         only the bound-compliance and pause checks skipped.
 contract TokenLedgerHarness is Token {
 
-    /// @dev The batch-authorization shape the ERC-3643 base reaches through `_checkTokenAdmin`, restated
-    ///  here as a modifier so each entry point authorizes against the mint role rather than its own selector.
+    /// @dev The selector-mapped check `Token._checkAdmin` runs, restated here as a modifier so each entry
+    ///  point authorizes against the mint role rather than its own selector.
     modifier restrictedFor(bytes4 selector) {
         _checkCanCallSelector(selector);
         _;

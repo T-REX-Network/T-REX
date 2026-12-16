@@ -57,7 +57,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { MessageTypesLib } from "./MessageTypesLib.sol";
 
@@ -81,10 +81,8 @@ library ErrorsLib {
 
     // Token Errors
     error AmountAboveFrozenTokens(uint256 amount, uint256 maxAmount);
-    error ComplianceNotFollowed();
     error DecimalsOutOfRange(uint256 decimals);
     error EmptyString();
-    error FrozenWallet(address user);
     error ComplianceAlreadyBoundToToken();
     error TokenCirculating();
     error ValidationsPending();
@@ -98,7 +96,6 @@ library ErrorsLib {
     error RecoveryNotPossible();
     error SameWalletRecovery();
     error SpenderNotAllowed(address spender, address from, address to, uint256 value);
-    error UnverifiedIdentity();
     /// @dev Only a wallet on another chain can hold a bridged position; this envelope designates this chain.
     error NotASatelliteWallet(bytes wallet);
     /// @dev Only the bound compliance applies a settlement to the ledger.

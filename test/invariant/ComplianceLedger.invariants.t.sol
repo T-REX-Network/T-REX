@@ -37,20 +37,21 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { StdInvariant } from "@forge-std/StdInvariant.sol";
 import { console } from "@forge-std/console.sol";
 import { IIdentityFactory } from "@onchain-id/solidity/contracts/factory/IIdentityFactory.sol";
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
+import { ERC3643Upgradeable } from "@openzeppelin/contracts-upgradeable/token/ERC3643/ERC3643Upgradeable.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 
-import { ERC3643ErrorsLib } from "contracts/ERC-3643/ERC3643ErrorsLib.sol";
-import { IERC3643IdentityRegistry } from "contracts/ERC-3643/IERC3643IdentityRegistry.sol";
+import { IERC3643Identity, IERC3643IdentityRegistry } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { IComplianceLedger } from "contracts/compliance/modular/IComplianceLedger.sol";
 import { ITransferValidation } from "contracts/compliance/modular/ITransferValidation.sol";
 import { MaxBalancePerIdentityModule } from "contracts/compliance/modular/modules/MaxBalancePerIdentityModule.sol";
 import { ModuleProxy } from "contracts/compliance/modular/modules/ModuleProxy.sol";
+import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 import { WalletKeyLib } from "contracts/libraries/WalletKeyLib.sol";
 import { ITREXRegistry } from "contracts/registry/interface/ITREXRegistry.sol";
 
@@ -301,7 +302,9 @@ contract ComplianceLedgerInvariants is StdInvariant, InteropSuiteTest {
         vm.prank(deployer);
         registry.disableEligibilityChecks();
         vm.prank(agent);
-        if (!linked) vm.expectRevert(ERC3643ErrorsLib.UnverifiedIdentity.selector);
+        if (!linked) {
+            vm.expectRevert(abi.encodeWithSelector(ERC3643Upgradeable.ERC3643UnverifiedRecipient.selector, stranger));
+        }
         token.forcedTransfer(from, stranger, amount);
         vm.prank(deployer);
         registry.enableEligibilityChecks();
@@ -315,7 +318,7 @@ contract ComplianceLedgerInvariants is StdInvariant, InteropSuiteTest {
 
         callsLinkStranger++;
         vm.prank(agent);
-        registry.registerIdentity(stranger, identity, 0);
+        registry.registerIdentity(stranger, IERC3643Identity(address(identity)), 0);
         strangerIdentity = address(identity);
     }
 

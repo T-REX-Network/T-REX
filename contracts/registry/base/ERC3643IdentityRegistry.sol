@@ -61,18 +61,21 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
-import { IClaimIssuer } from "@onchain-id/solidity/contracts/interface/IClaimIssuer.sol";
-import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
+import { IClaimIssuer, IIdentity } from "@onchain-id/solidity/contracts/interface/IClaimIssuer.sol";
 import { Structs } from "@onchain-id/solidity/contracts/storage/Structs.sol";
+import {
+    IERC3643ClaimIssuer,
+    IERC3643ClaimTopicsRegistry,
+    IERC3643Identity,
+    IERC3643IdentityRegistry,
+    IERC3643IdentityRegistryStorage,
+    IERC3643TrustedIssuersRegistry
+} from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { LowLevelCall } from "@openzeppelin/contracts/utils/LowLevelCall.sol";
 
-import { ERC3643ErrorsLib } from "../ERC3643ErrorsLib.sol";
-import { IERC3643ClaimTopicsRegistry } from "../IERC3643ClaimTopicsRegistry.sol";
-import { IERC3643IdentityRegistry } from "../IERC3643IdentityRegistry.sol";
-import { IERC3643IdentityRegistryStorage } from "../IERC3643IdentityRegistryStorage.sol";
-import { IERC3643TrustedIssuersRegistry } from "../IERC3643TrustedIssuersRegistry.sol";
+import { ERC3643ErrorsLib } from "../../libraries/ERC3643ErrorsLib.sol";
 
 /// @dev Gas given to each trusted issuer's `isClaimValid`. Without a cap an issuer that burns its gas leaves the
 ///  loop 1/64 of what remained, too little to ask the next issuer or topic. The heaviest honest check measured
@@ -145,7 +148,7 @@ abstract contract ERC3643IdentityRegistry is IERC3643IdentityRegistry {
     }
 
     /// @inheritdoc IERC3643IdentityRegistry
-    function registerIdentity(address _userAddress, IIdentity _identity, uint16 _country) external virtual {
+    function registerIdentity(address _userAddress, IERC3643Identity _identity, uint16 _country) external virtual {
         _authorizeIdentityUpdate(this.registerIdentity.selector);
         _registerIdentity(_userAddress, _identity, _country);
     }
@@ -163,7 +166,7 @@ abstract contract ERC3643IdentityRegistry is IERC3643IdentityRegistry {
     }
 
     /// @inheritdoc IERC3643IdentityRegistry
-    function updateIdentity(address _userAddress, IIdentity _identity) external virtual {
+    function updateIdentity(address _userAddress, IERC3643Identity _identity) external virtual {
         _authorizeIdentityUpdate(this.updateIdentity.selector);
         _updateIdentity(_userAddress, _identity);
     }
@@ -171,7 +174,7 @@ abstract contract ERC3643IdentityRegistry is IERC3643IdentityRegistry {
     /// @inheritdoc IERC3643IdentityRegistry
     function batchRegisterIdentity(
         address[] calldata _userAddresses,
-        IIdentity[] calldata _identities,
+        IERC3643Identity[] calldata _identities,
         uint16[] calldata _countries
     ) external virtual {
         _authorizeIdentityUpdate(this.registerIdentity.selector);
@@ -195,7 +198,7 @@ abstract contract ERC3643IdentityRegistry is IERC3643IdentityRegistry {
     }
 
     /// @inheritdoc IERC3643IdentityRegistry
-    function identity(address _userAddress) external view virtual returns (IIdentity) {
+    function identity(address _userAddress) external view virtual returns (IERC3643Identity) {
         return _identityOf(_userAddress);
     }
 
@@ -249,14 +252,14 @@ abstract contract ERC3643IdentityRegistry is IERC3643IdentityRegistry {
     }
 
     /// @dev Registers an identity through the identity storage.
-    function _registerIdentity(address userAddress, IIdentity userIdentity, uint16 country) internal virtual {
+    function _registerIdentity(address userAddress, IERC3643Identity userIdentity, uint16 country) internal virtual {
         _identityStorage().addIdentityToStorage(userAddress, userIdentity, country);
         emit IdentityRegistered(userAddress, userIdentity);
     }
 
     /// @dev Removes an identity through the identity storage.
     function _deleteIdentity(address userAddress) internal virtual {
-        IIdentity oldIdentity = _identityOf(userAddress);
+        IERC3643Identity oldIdentity = _identityOf(userAddress);
         _identityStorage().removeIdentityFromStorage(userAddress);
         emit IdentityRemoved(userAddress, oldIdentity);
     }
@@ -268,8 +271,8 @@ abstract contract ERC3643IdentityRegistry is IERC3643IdentityRegistry {
     }
 
     /// @dev Replaces an investor's identity contract through the identity storage.
-    function _updateIdentity(address userAddress, IIdentity userIdentity) internal virtual {
-        IIdentity oldIdentity = _identityOf(userAddress);
+    function _updateIdentity(address userAddress, IERC3643Identity userIdentity) internal virtual {
+        IERC3643Identity oldIdentity = _identityOf(userAddress);
         _identityStorage().modifyStoredIdentity(userAddress, userIdentity);
         emit IdentityUpdated(oldIdentity, userIdentity);
     }
@@ -282,7 +285,7 @@ abstract contract ERC3643IdentityRegistry is IERC3643IdentityRegistry {
     ///  hostile or broken issuer cannot halt verification by reverting, burning its gas or returning
     ///  oversized data.
     function _isVerified(address userAddress) internal view virtual returns (bool) {
-        IIdentity userIdentity = _activeIdentityOf(userAddress);
+        IERC3643Identity userIdentity = _activeIdentityOf(userAddress);
         if (address(userIdentity) == address(0)) return false;
 
         uint256[] memory requiredClaimTopics = _requiredClaimTopics(userIdentity);
@@ -301,20 +304,28 @@ abstract contract ERC3643IdentityRegistry is IERC3643IdentityRegistry {
     ///  change here can skip that load: an expired claim of that size costs about 450,000 gas inside `getClaim`
     ///  alone, so about 30 of them from issuers trusted ahead of the valid one exceed a 16,777,216-gas transaction
     ///  and transfers to the holder revert. The holder recovers by removing the stale claims.
-    function _hasValidClaimForTopic(IIdentity userIdentity, uint256 claimTopic) internal view virtual returns (bool) {
+    function _hasValidClaimForTopic(IERC3643Identity userIdentity, uint256 claimTopic)
+        internal
+        view
+        virtual
+        returns (bool)
+    {
         address[] memory trustedIssuersForTopic = _trustedIssuersForTopic(claimTopic);
         if (trustedIssuersForTopic.length == 0) return false;
+
+        // The standard types the identity by the one function it needs; reading claims needs ONCHAINID's own.
+        IIdentity onchainIdentity = IIdentity(address(userIdentity));
 
         for (uint256 j = 0; j < trustedIssuersForTopic.length; j++) {
             address trustedIssuer = trustedIssuersForTopic[j];
             bytes32 claimId = keccak256(abi.encode(trustedIssuer, claimTopic));
             (uint256 foundClaimTopic,, address issuer, bytes memory sig, Structs.ClaimData memory data,) =
-                userIdentity.getClaim(claimId);
+                onchainIdentity.getClaim(claimId);
 
             if (foundClaimTopic != claimTopic || issuer != trustedIssuer) continue;
 
             bytes memory isClaimValidCall =
-                abi.encodeCall(IClaimIssuer.isClaimValid, (userIdentity, claimTopic, sig, data));
+                abi.encodeCall(IClaimIssuer.isClaimValid, (onchainIdentity, claimTopic, sig, data));
             if (issuerConfirmsClaim(trustedIssuer, isClaimValidCall)) return true;
         }
         return false;
@@ -324,7 +335,7 @@ abstract contract ERC3643IdentityRegistry is IERC3643IdentityRegistry {
     ///  Extensions override this to vary the requirement (per identity type, for instance) without
     ///  reimplementing the verification loop.
     function _requiredClaimTopics(
-        IIdentity /* userIdentity */
+        IERC3643Identity /* userIdentity */
     )
         internal
         view
@@ -336,12 +347,17 @@ abstract contract ERC3643IdentityRegistry is IERC3643IdentityRegistry {
 
     /// @dev The issuers trusted for `claimTopic`. Defaults to the configured issuers registry.
     function _trustedIssuersForTopic(uint256 claimTopic) internal view virtual returns (address[] memory) {
-        return _issuersRegistry().getTrustedIssuersForClaimTopic(claimTopic);
+        IERC3643ClaimIssuer[] memory claimIssuers = _issuersRegistry().getTrustedIssuersForClaimTopic(claimTopic);
+        address[] memory issuerAddresses = new address[](claimIssuers.length);
+        for (uint256 i = 0; i < claimIssuers.length; i++) {
+            issuerAddresses[i] = address(claimIssuers[i]);
+        }
+        return issuerAddresses;
     }
 
     /// @dev The identity of a wallet, read through the identity storage. This is the attribution read
     ///  behind `contains` and `identity`: it answers who owns what the wallet holds.
-    function _identityOf(address userAddress) internal view virtual returns (IIdentity) {
+    function _identityOf(address userAddress) internal view virtual returns (IERC3643Identity) {
         return _identityStorage().storedIdentity(userAddress);
     }
 
@@ -349,7 +365,7 @@ abstract contract ERC3643IdentityRegistry is IERC3643IdentityRegistry {
     ///  behind `isVerified`: it is kept apart from `_identityOf` so an extension can deny new activity to a
     ///  wallet (a revoked one, for instance) while `contains` and `identity` keep attributing its holdings.
     ///  Defaults to `_identityOf`.
-    function _activeIdentityOf(address userAddress) internal view virtual returns (IIdentity) {
+    function _activeIdentityOf(address userAddress) internal view virtual returns (IERC3643Identity) {
         return _identityOf(userAddress);
     }
 

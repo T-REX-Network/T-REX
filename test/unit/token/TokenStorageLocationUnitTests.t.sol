@@ -37,7 +37,7 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 
@@ -49,8 +49,8 @@ import { TokenBaseUnitTest } from "./TokenBaseUnitTest.t.sol";
 import { Utils } from "../helpers/Utils.sol";
 
 /// @dev Pins the two ERC-7201 namespaces the Token spans after the ERC-3643 / T-REX split (issue #65):
-///  the standard state lives in the ERC3643Token base's namespace, which is OpenZeppelin's, while the
-///  T-REX namespace holds `decimals` and the bridged ledger. Issue #54 records why the layout changed from the single
+///  the standard state lives in OpenZeppelin's ERC3643Upgradeable namespace, while the T-REX namespace holds
+///  `decimals` and the bridged ledger. Issue #54 records why the layout changed from the single
 ///  `token.storage.main` struct: name and symbol are now owned by the ERC-20 base, and the frozen state
 ///  follows OpenZeppelin's two-mapping shape rather than one packed struct.
 contract TokenStorageLocationUnitTest is TokenBaseUnitTest {
@@ -59,7 +59,7 @@ contract TokenStorageLocationUnitTest is TokenBaseUnitTest {
         bytes32 expectedLocation = Utils.erc7201("openzeppelin.storage.ERC3643");
         bytes32 actualLocation = 0x7e536efc6dd2d0823d680b1aa49ca7a3b2331bcd18b4356feafc451a8239fe00;
 
-        assertEq(expectedLocation, actualLocation, "ERC3643_TOKEN_STORAGE_LOCATION does not match computed value");
+        assertEq(expectedLocation, actualLocation, "ERC3643StorageLocation does not match computed value");
     }
 
     function testTREXTokenStorageLocationComputation() public pure {
@@ -79,8 +79,8 @@ contract TokenStorageLocationUnitTest is TokenBaseUnitTest {
     }
 
     function testERC3643TokenStorageOnchainId() public view {
-        // ERC3643TokenStorage: frozen (0), frozenTokens (1), identityRegistry (2), compliance (3),
-        // onchainId (4). The two mappings occupy a slot each; the three addresses do not pack together
+        // ERC3643Storage: _frozen (0), _frozenTokens (1), _identityRegistry (2), _compliance (3),
+        // _onchainID (4). The two mappings occupy a slot each; the three addresses do not pack together
         // because each is written independently.
         bytes32 storageSlot = bytes32(uint256(Utils.erc7201("openzeppelin.storage.ERC3643")) + 4);
 

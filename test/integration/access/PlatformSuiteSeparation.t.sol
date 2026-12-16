@@ -37,11 +37,11 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 
-import { IERC3643IdentityRegistry } from "contracts/ERC-3643/IERC3643IdentityRegistry.sol";
+import { IERC3643Identity, IERC3643IdentityRegistry } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { ModularCompliance } from "contracts/compliance/modular/ModularCompliance.sol";
 import { AccessManagerSetupLib } from "contracts/libraries/AccessManagerSetupLib.sol";
 import { RolesLib } from "contracts/libraries/RolesLib.sol";
@@ -102,7 +102,7 @@ contract PlatformSuiteSeparationTest is TREXSuiteTest {
 
         vm.prank(platformAdmin);
         vm.expectRevert(unauthorized);
-        registry.registerIdentity(david, aliceIdentity, 0);
+        registry.registerIdentity(david, IERC3643Identity(address(aliceIdentity)), 0);
     }
 
     /// @notice The suite OWNER decides the suite's rules and nothing about what future suites inherit.

@@ -37,14 +37,15 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
-import { ERC3643ErrorsLib } from "contracts/ERC-3643/ERC3643ErrorsLib.sol";
+import { ERC3643Upgradeable } from "@openzeppelin/contracts-upgradeable/token/ERC3643/ERC3643Upgradeable.sol";
 import { IComplianceLedger } from "contracts/compliance/modular/IComplianceLedger.sol";
 import { ITransferValidation } from "contracts/compliance/modular/ITransferValidation.sol";
 import { IModule } from "contracts/compliance/modular/modules/IModule.sol";
 import { MaxBalancePerIdentityModule } from "contracts/compliance/modular/modules/MaxBalancePerIdentityModule.sol";
 import { ModuleProxy } from "contracts/compliance/modular/modules/ModuleProxy.sol";
+import { ERC3643ErrorsLib } from "contracts/libraries/ERC3643ErrorsLib.sol";
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 import { Version, VersionLib } from "contracts/libraries/VersionLib.sol";
 import { ITREXImplementationAuthority } from "contracts/proxy/beacon/ITREXImplementationAuthority.sol";
@@ -52,6 +53,7 @@ import { TREXRegistry } from "contracts/registry/implementation/TREXRegistry.sol
 
 import { IIdentityFactory } from "@onchain-id/solidity/contracts/factory/IIdentityFactory.sol";
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
+import { IERC3643Identity } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 
 import { InteropSuiteTest } from "test/integration/helpers/InteropSuiteTest.sol";
@@ -164,7 +166,9 @@ contract MaxBalancePerIdentityModuleTest is InteropSuiteTest {
         assertEq(rule.maxBalanceOf(address(boundCompliance)), 0);
 
         vm.prank(agent);
-        vm.expectRevert(ERC3643ErrorsLib.ComplianceNotFollowed.selector);
+        vm.expectRevert(
+            abi.encodeWithSelector(ERC3643Upgradeable.ERC3643ComplianceViolation.selector, address(0), alice, 1)
+        );
         token.mint(alice, 1);
     }
 
@@ -184,7 +188,9 @@ contract MaxBalancePerIdentityModuleTest is InteropSuiteTest {
         assertEq(_position(address(bobIdentity)), CAP);
 
         vm.prank(agent);
-        vm.expectRevert(ERC3643ErrorsLib.ComplianceNotFollowed.selector);
+        vm.expectRevert(
+            abi.encodeWithSelector(ERC3643Upgradeable.ERC3643ComplianceViolation.selector, address(0), bob, 1)
+        );
         token.mint(bob, 1);
     }
 
@@ -202,7 +208,7 @@ contract MaxBalancePerIdentityModuleTest is InteropSuiteTest {
         assertEq(_position(address(bobIdentity)), CAP);
 
         vm.prank(charlie);
-        vm.expectRevert(ERC3643ErrorsLib.ComplianceNotFollowed.selector);
+        vm.expectRevert(abi.encodeWithSelector(ERC3643Upgradeable.ERC3643ComplianceViolation.selector, charlie, bob, 1));
         token.transfer(bob, 1);
     }
 
@@ -219,19 +225,19 @@ contract MaxBalancePerIdentityModuleTest is InteropSuiteTest {
         vm.expectRevert(
             abi.encodeWithSelector(ErrorsLib.WalletBoundToAnotherIdentity.selector, bob, address(bobIdentity))
         );
-        registry.updateIdentity(bob, charlieIdentity);
+        registry.updateIdentity(bob, IERC3643Identity(address(charlieIdentity)));
 
         vm.expectRevert(
             abi.encodeWithSelector(ErrorsLib.WalletBoundToAnotherIdentity.selector, bob, address(bobIdentity))
         );
-        registry.registerIdentity(bob, charlieIdentity, 0);
+        registry.registerIdentity(bob, IERC3643Identity(address(charlieIdentity)), 0);
 
         vm.expectRevert(ErrorsLib.Deprecated.selector);
         registry.setIdentityRegistryStorage(makeAddr("anotherStorage"));
 
         registry.deleteIdentity(bob);
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.WalletAlreadyRevoked.selector, bob));
-        registry.registerIdentity(bob, charlieIdentity, 0);
+        registry.registerIdentity(bob, IERC3643Identity(address(charlieIdentity)), 0);
         vm.stopPrank();
 
         assertEq(address(registry.identity(bob)), address(bobIdentity));
@@ -290,7 +296,7 @@ contract MaxBalancePerIdentityModuleTest is InteropSuiteTest {
     function test_transfer_Success_WhenRelocatingBetweenOwnWallets() public {
         address charlieSecond = makeAddr("charlieSecondWallet");
         vm.startPrank(agent);
-        token.identityRegistry().registerIdentity(charlieSecond, charlieIdentity, 1);
+        token.identityRegistry().registerIdentity(charlieSecond, IERC3643Identity(address(charlieIdentity)), 1);
         token.mint(charlie, CAP);
         vm.stopPrank();
 

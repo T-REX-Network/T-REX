@@ -616,6 +616,28 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- **The token runs on OpenZeppelin's ERC-3643 base.** `Token` inherits `ERC3643Upgradeable` from OpenZeppelin
+  Contracts Upgradeable 5.8.0-rc.0, and every contract uses the ERC-3643 interfaces from
+  `@openzeppelin/contracts/interfaces/IERC3643.sol`. `contracts/ERC-3643/` is deleted: the five bases
+  OpenZeppelin does not ship move to `contracts/registry/base/` and `contracts/compliance/base/`, and their
+  errors to `contracts/libraries/ERC3643ErrorsLib.sol`. The compiler is solc 0.8.31 with EVM `osaka`, which
+  5.8 needs. The token's standard state moves to OpenZeppelin's namespace `openzeppelin.storage.ERC3643`,
+  same field order, so earlier proxies must be redeployed. `Token` keeps T-REX's per-function admin check,
+  the pause on forced transfers and recovery, the reentrancy guard, the named freeze and unfreeze errors and
+  its recovery order. Paths the base now runs revert with OpenZeppelin's errors: `ERC3643UnverifiedRecipient`,
+  `ERC3643FrozenWallet`, `ERC3643InsufficientUnfrozenBalance`, `ERC3643ComplianceViolation`,
+  `ERC3643InvalidArrayLength`, and `ERC3643MissingIdentityRegistry` / `ERC3643MissingCompliance` for a zero
+  address. Forced transfer, recovery and `delegateOut` use the same `ERC3643UnverifiedRecipient` and
+  `ERC3643FrozenWallet`. A forced transfer from the zero address reverts with `ERC20InvalidSender` as in the base;
+  one to the zero address is refused by the registry check with `ERC3643UnverifiedRecipient`, and with
+  `ERC20InvalidReceiver` if a registry verified it. `ErrorsLib` drops `ComplianceNotFollowed`, `FrozenWallet` and
+  `UnverifiedIdentity`. `init` also emits `IdentityRegistryAdded`. The ERC-165 IDs follow OpenZeppelin's interfaces:
+  the token answers `0xe5eacef7` for `IERC3643` (was `0xb97d944c`), and the identity registry storage
+  `0x57defe0d` for `IERC3643IdentityRegistryStorage` (was `0x9fba9d68`). `IIdentityRegistryStorage` declares
+  `linkedIdentityRegistryCount` and `linkedIdentityRegistries`, which OpenZeppelin's interface does not have,
+  and the storage advertises it. Trusted issuer functions take and return `IERC3643ClaimIssuer`.
+  `docs/erc3643-oz-swap.md` lists every difference.
+
 - **The compliance's cross-chain flows live in linked libraries.** `ModularCompliance` was 35 bytes under the
   EIP-170 limit and is now 15,663 bytes, 8,913 under. The questions `requestTransferValidation` asks moved into
   `TransferValidationLib`, next to the issuance they lead to; settlement, discard and the resolution of a stuck

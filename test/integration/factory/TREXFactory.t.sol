@@ -37,7 +37,7 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { IdentityFactory } from "@onchain-id/solidity/contracts/factory/IdentityFactory.sol";
 import { Errors } from "@onchain-id/solidity/contracts/libraries/Errors.sol";
@@ -50,8 +50,11 @@ import { BeaconProxy } from "@openzeppelin/contracts/proxy/beacon/BeaconProxy.so
 import { Create3 } from "@openzeppelin/contracts/utils/Create3.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 
-import { IERC3643 } from "contracts/ERC-3643/IERC3643.sol";
-import { IERC3643IdentityRegistry } from "contracts/ERC-3643/IERC3643IdentityRegistry.sol";
+import {
+    IERC3643,
+    IERC3643ClaimIssuer,
+    IERC3643IdentityRegistry
+} from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { ModularCompliance } from "contracts/compliance/modular/ModularCompliance.sol";
 import { IModule } from "contracts/compliance/modular/modules/IModule.sol";
 import { ModuleProxy } from "contracts/compliance/modular/modules/ModuleProxy.sol";
@@ -463,12 +466,12 @@ contract TREXFactoryTest is TREXSuiteTest {
         assertTrue(tir.isTrustedIssuer(address(issuerA)), "issuerA must be registered after init");
         assertTrue(tir.isTrustedIssuer(address(issuerB)), "issuerB must be registered after init");
 
-        uint256[] memory storedTopicsA = tir.getTrustedIssuerClaimTopics(address(issuerA));
+        uint256[] memory storedTopicsA = tir.getTrustedIssuerClaimTopics(IERC3643ClaimIssuer(address(issuerA)));
         assertEq(storedTopicsA.length, 2, "TIR topics length for issuerA must match input");
         assertEq(storedTopicsA[0], 42, "first topic for issuerA must match input");
         assertEq(storedTopicsA[1], 1337, "second topic for issuerA must match input");
 
-        uint256[] memory storedTopicsB = tir.getTrustedIssuerClaimTopics(address(issuerB));
+        uint256[] memory storedTopicsB = tir.getTrustedIssuerClaimTopics(IERC3643ClaimIssuer(address(issuerB)));
         assertEq(storedTopicsB.length, 1, "TIR topics length for issuerB must match input");
         assertEq(storedTopicsB[0], 99, "topic for issuerB must match input");
     }

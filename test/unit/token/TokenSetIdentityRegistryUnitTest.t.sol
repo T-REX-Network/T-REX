@@ -37,20 +37,23 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { IIdentityFactory } from "@onchain-id/solidity/contracts/factory/IIdentityFactory.sol";
+import { ERC3643Upgradeable } from "@openzeppelin/contracts-upgradeable/token/ERC3643/ERC3643Upgradeable.sol";
 import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 
-import { IERC3643Compliance } from "contracts/ERC-3643/IERC3643Compliance.sol";
-import { IERC3643IdentityRegistry } from "contracts/ERC-3643/IERC3643IdentityRegistry.sol";
+import {
+    IERC3643,
+    IERC3643Compliance,
+    IERC3643IdentityRegistry
+} from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 import { RolesLib } from "contracts/libraries/RolesLib.sol";
 import { ITREXRegistry } from "contracts/registry/interface/ITREXRegistry.sol";
 
 import { TokenBaseUnitTest } from "./TokenBaseUnitTest.t.sol";
-import { IERC3643 } from "contracts/ERC-3643/IERC3643.sol";
 
 contract TokenSetIdentityRegistryUnitTest is TokenBaseUnitTest {
 
@@ -74,7 +77,7 @@ contract TokenSetIdentityRegistryUnitTest is TokenBaseUnitTest {
     function testTokenSetIdentityRegistryRevertsWhenZeroAddress() public {
         // The onlySharedAuthority guard rejects the zero address before the in-body ZeroAddress check,
         // since address(0) cannot share the Token's authority.
-        vm.expectRevert(ErrorsLib.AuthorityMismatch.selector);
+        vm.expectRevert(ERC3643Upgradeable.ERC3643MissingIdentityRegistry.selector);
         token.setIdentityRegistry(address(0));
     }
 

@@ -37,23 +37,23 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { Test } from "@forge-std/Test.sol";
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
 import { EnumerableSet } from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 
-import { IERC3643ClaimTopicsRegistry } from "contracts/ERC-3643/IERC3643ClaimTopicsRegistry.sol";
-import { IERC3643Compliance } from "contracts/ERC-3643/IERC3643Compliance.sol";
-import { IERC3643IdentityRegistry } from "contracts/ERC-3643/IERC3643IdentityRegistry.sol";
-import { IERC3643IdentityRegistryStorage } from "contracts/ERC-3643/IERC3643IdentityRegistryStorage.sol";
-import { IERC3643TrustedIssuersRegistry } from "contracts/ERC-3643/IERC3643TrustedIssuersRegistry.sol";
-import { ERC3643ClaimTopicsRegistry } from "contracts/ERC-3643/base/ERC3643ClaimTopicsRegistry.sol";
-import { ERC3643Compliance } from "contracts/ERC-3643/base/ERC3643Compliance.sol";
-import { ERC3643IdentityRegistry } from "contracts/ERC-3643/base/ERC3643IdentityRegistry.sol";
-import { ERC3643IdentityRegistryStorage } from "contracts/ERC-3643/base/ERC3643IdentityRegistryStorage.sol";
-import { ERC3643Token } from "contracts/ERC-3643/base/ERC3643Token.sol";
-import { ERC3643TrustedIssuersRegistry } from "contracts/ERC-3643/base/ERC3643TrustedIssuersRegistry.sol";
+import {
+    IERC3643ClaimTopicsRegistry,
+    IERC3643Compliance,
+    IERC3643Identity,
+    IERC3643IdentityRegistry,
+    IERC3643IdentityRegistryStorage,
+    IERC3643TrustedIssuersRegistry
+} from "@openzeppelin/contracts/interfaces/IERC3643.sol";
+
+import { ERC3643Upgradeable } from "@openzeppelin/contracts-upgradeable/token/ERC3643/ERC3643Upgradeable.sol";
+import { ERC3643Compliance } from "contracts/compliance/base/ERC3643Compliance.sol";
 import { ComplianceLedgerLib } from "contracts/compliance/modular/ComplianceLedgerLib.sol";
 import { ITransferValidation } from "contracts/compliance/modular/ITransferValidation.sol";
 import { ModuleSetLib } from "contracts/compliance/modular/ModuleSetLib.sol";
@@ -65,6 +65,10 @@ import { MaxBalancePerIdentityModule } from "contracts/compliance/modular/module
 import { SpenderWhitelistModule } from "contracts/compliance/modular/modules/SpenderWhitelistModule.sol";
 import { ITrustedGatewayRegistry } from "contracts/interop/ITrustedGatewayRegistry.sol";
 import { TREXMessagingLib } from "contracts/interop/TREXMessagingLib.sol";
+import { ERC3643ClaimTopicsRegistry } from "contracts/registry/base/ERC3643ClaimTopicsRegistry.sol";
+import { ERC3643IdentityRegistry } from "contracts/registry/base/ERC3643IdentityRegistry.sol";
+import { ERC3643IdentityRegistryStorage } from "contracts/registry/base/ERC3643IdentityRegistryStorage.sol";
+import { ERC3643TrustedIssuersRegistry } from "contracts/registry/base/ERC3643TrustedIssuersRegistry.sol";
 import { TREXRegistry } from "contracts/registry/implementation/TREXRegistry.sol";
 import { TokenLedgerLib } from "contracts/token/TokenLedgerLib.sol";
 import { TREXAccessManager } from "contracts/utils/TREXAccessManager.sol";
@@ -93,16 +97,16 @@ contract NamespaceFieldsTest is Test {
 
     function test_ERC3643Token() public {
         bytes32 base = Utils.erc7201("openzeppelin.storage.ERC3643");
-        ERC3643Token.ERC3643TokenStorage storage tokenStorage;
+        ERC3643Upgradeable.ERC3643Storage storage tokenStorage;
         assembly ("memory-safe") {
             tokenStorage.slot := base
         }
 
-        tokenStorage.frozen[ALICE] = true;
-        tokenStorage.frozenTokens[ALICE] = 11;
-        tokenStorage.identityRegistry = IERC3643IdentityRegistry(address(0x1));
-        tokenStorage.compliance = IERC3643Compliance(address(0x2));
-        tokenStorage.onchainId = address(0x3);
+        tokenStorage._frozen[ALICE] = true;
+        tokenStorage._frozenTokens[ALICE] = 11;
+        tokenStorage._identityRegistry = IERC3643IdentityRegistry(address(0x1));
+        tokenStorage._compliance = IERC3643Compliance(address(0x2));
+        tokenStorage._onchainID = address(0x3);
 
         assertEq(_word(_entry(_field(base, 0), _key(ALICE))), 1, "frozen");
         assertEq(_word(_entry(_field(base, 1), _key(ALICE))), 11, "frozenTokens");
@@ -134,7 +138,7 @@ contract NamespaceFieldsTest is Test {
             identityStorage.slot := base
         }
 
-        identityStorage.identities[ALICE].identityContract = IIdentity(address(0x1));
+        identityStorage.identities[ALICE].identityContract = IERC3643Identity(address(IIdentity(address(0x1))));
         identityStorage.identities[ALICE].investorCountry = 42;
         identityStorage.identityRegistries.add(BOB);
 

@@ -37,9 +37,9 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
-import { ERC3643ErrorsLib } from "contracts/ERC-3643/ERC3643ErrorsLib.sol";
+import { ERC3643Upgradeable } from "@openzeppelin/contracts-upgradeable/token/ERC3643/ERC3643Upgradeable.sol";
 import { IComplianceLedger } from "contracts/compliance/modular/IComplianceLedger.sol";
 import { ITransferValidation } from "contracts/compliance/modular/ITransferValidation.sol";
 import { ModularCompliance } from "contracts/compliance/modular/ModularCompliance.sol";
@@ -47,6 +47,7 @@ import { AsyncApprovalModule, IAsyncApprover } from "contracts/compliance/modula
 import { IModule } from "contracts/compliance/modular/modules/IModule.sol";
 import { MaxBalancePerIdentityModule } from "contracts/compliance/modular/modules/MaxBalancePerIdentityModule.sol";
 import { ModuleProxy } from "contracts/compliance/modular/modules/ModuleProxy.sol";
+import { ERC3643ErrorsLib } from "contracts/libraries/ERC3643ErrorsLib.sol";
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 import { EventsLib } from "contracts/libraries/EventsLib.sol";
 import { MessageTypesLib } from "contracts/libraries/MessageTypesLib.sol";
@@ -653,7 +654,9 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
         assertEq(module.approvalOf(address(boundCompliance), charlie, bob, 100).count, 0, "used up");
 
         vm.prank(charlie);
-        vm.expectRevert(ERC3643ErrorsLib.ComplianceNotFollowed.selector);
+        vm.expectRevert(
+            abi.encodeWithSelector(ERC3643Upgradeable.ERC3643ComplianceViolation.selector, charlie, bob, 100)
+        );
         token.transfer(bob, 100);
     }
 
@@ -676,7 +679,9 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
         _approveNative(charlie, bob, 100, uint64(block.timestamp + 1 days));
 
         vm.prank(charlie);
-        vm.expectRevert(ERC3643ErrorsLib.ComplianceNotFollowed.selector);
+        vm.expectRevert(
+            abi.encodeWithSelector(ERC3643Upgradeable.ERC3643ComplianceViolation.selector, charlie, bob, 99)
+        );
         token.transfer(bob, 99);
     }
 
@@ -687,7 +692,9 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
         vm.warp(expiry);
 
         vm.prank(charlie);
-        vm.expectRevert(ERC3643ErrorsLib.ComplianceNotFollowed.selector);
+        vm.expectRevert(
+            abi.encodeWithSelector(ERC3643Upgradeable.ERC3643ComplianceViolation.selector, charlie, bob, 100)
+        );
         token.transfer(bob, 100);
 
         vm.prank(backend);
