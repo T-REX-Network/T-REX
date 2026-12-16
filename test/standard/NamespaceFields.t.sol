@@ -92,7 +92,7 @@ contract NamespaceFieldsTest is Test {
     uint256 internal constant NUMBER = 7;
 
     function test_ERC3643Token() public {
-        bytes32 base = Utils.erc7201("erc3643.storage.ERC3643Token");
+        bytes32 base = Utils.erc7201("openzeppelin.storage.ERC3643");
         ERC3643Token.ERC3643TokenStorage storage tokenStorage;
         assembly ("memory-safe") {
             tokenStorage.slot := base
@@ -112,7 +112,7 @@ contract NamespaceFieldsTest is Test {
     }
 
     function test_IdentityRegistry() public {
-        bytes32 base = Utils.erc7201("erc3643.storage.IdentityRegistry");
+        bytes32 base = Utils.erc7201("openzeppelin.storage.ERC3643IdentityRegistry");
         ERC3643IdentityRegistry.ERC3643IdentityRegistryStorage storage registryStorage;
         assembly ("memory-safe") {
             registryStorage.slot := base
@@ -128,7 +128,7 @@ contract NamespaceFieldsTest is Test {
     }
 
     function test_IdentityRegistryStorage() public {
-        bytes32 base = Utils.erc7201("erc3643.storage.IdentityRegistryStorage");
+        bytes32 base = Utils.erc7201("openzeppelin.storage.ERC3643IdentityRegistryStorage");
         ERC3643IdentityRegistryStorage.ERC3643IdentityRegistryStorageStorage storage identityStorage;
         assembly ("memory-safe") {
             identityStorage.slot := base
@@ -144,7 +144,7 @@ contract NamespaceFieldsTest is Test {
     }
 
     function test_TrustedIssuersRegistry() public {
-        bytes32 base = Utils.erc7201("erc3643.storage.TrustedIssuersRegistry");
+        bytes32 base = Utils.erc7201("openzeppelin.storage.ERC3643TrustedIssuersRegistry");
         ERC3643TrustedIssuersRegistry.ERC3643TrustedIssuersRegistryStorage storage issuersStorage;
         assembly ("memory-safe") {
             issuersStorage.slot := base
@@ -161,7 +161,7 @@ contract NamespaceFieldsTest is Test {
     }
 
     function test_ClaimTopicsRegistry() public {
-        bytes32 base = Utils.erc7201("erc3643.storage.ClaimTopicsRegistry");
+        bytes32 base = Utils.erc7201("openzeppelin.storage.ERC3643ClaimTopicsRegistry");
         ERC3643ClaimTopicsRegistry.ERC3643ClaimTopicsRegistryStorage storage topicsStorage;
         assembly ("memory-safe") {
             topicsStorage.slot := base

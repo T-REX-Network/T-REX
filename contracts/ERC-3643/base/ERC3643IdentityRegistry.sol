@@ -113,16 +113,18 @@ function issuerConfirmsClaim(address trustedIssuer, bytes memory isClaimValidCal
 /// issuers apply without rewriting the claim loop.
 abstract contract ERC3643IdentityRegistry is IERC3643IdentityRegistry {
 
-    /// @custom:storage-location erc7201:erc3643.storage.IdentityRegistry
+    /// @dev OpenZeppelin's namespace and field order, so swapping in its upgradeable registry reads this
+    ///  state in place instead of needing a per-contract storage migration.
+    /// @custom:storage-location erc7201:openzeppelin.storage.ERC3643IdentityRegistry
     struct ERC3643IdentityRegistryStorage {
         IERC3643IdentityRegistryStorage identityStorage;
         IERC3643TrustedIssuersRegistry issuersRegistry;
         IERC3643ClaimTopicsRegistry topicsRegistry;
     }
 
-    // keccak256(abi.encode(uint256(keccak256("erc3643.storage.IdentityRegistry")) - 1)) & ~bytes32(uint256(0xff));
+    // keccak256(abi.encode(uint256(keccak256("openzeppelin.storage.ERC3643IdentityRegistry")) - 1)) & ~bytes32(uint256(0xff));
     bytes32 private constant IDENTITY_REGISTRY_STORAGE_LOCATION =
-        0x7677ac510b853691f250873636359d7d7673c26ecc94050f9c8f5810c4b61e00;
+        0xe4f0f1b199db74b020e09a694a262055c0f56863acc04566eeae8a562c00fe00;
 
     /// @inheritdoc IERC3643IdentityRegistry
     function setIdentityRegistryStorage(address _identityRegistryStorage) external virtual {

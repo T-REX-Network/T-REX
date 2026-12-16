@@ -85,16 +85,18 @@ abstract contract ERC3643IdentityRegistryStorage is IERC3643IdentityRegistryStor
         uint16 investorCountry;
     }
 
-    /// @custom:storage-location erc7201:erc3643.storage.IdentityRegistryStorage
+    /// @dev OpenZeppelin's namespace and field order, so swapping in its upgradeable registry reads this
+    ///  state in place instead of needing a per-contract storage migration.
+    /// @custom:storage-location erc7201:openzeppelin.storage.ERC3643IdentityRegistryStorage
     struct ERC3643IdentityRegistryStorageStorage {
         mapping(address user => StoredIdentity) identities;
 
         EnumerableSet.AddressSet identityRegistries;
     }
 
-    // keccak256(abi.encode(uint256(keccak256("erc3643.storage.IdentityRegistryStorage")) - 1)) & ~bytes32(uint256(0xff));
+    // keccak256(abi.encode(uint256(keccak256("openzeppelin.storage.ERC3643IdentityRegistryStorage")) - 1)) & ~bytes32(uint256(0xff));
     bytes32 private constant IDENTITY_REGISTRY_STORAGE_STORAGE_LOCATION =
-        0x8e8aa323647c3f2580137bf922482bdf62534082dec9617ddb5e7739bad03900;
+        0xb0e2138ac37656a111a1c2b7ffab00f2e94062481b3435dccb8899e794d20400;
 
     /// @inheritdoc IERC3643IdentityRegistryStorage
     function addIdentityToStorage(address _userAddress, IIdentity _identity, uint16 _country) external virtual {
