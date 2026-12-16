@@ -43,6 +43,7 @@ import { StdInvariant } from "@forge-std/StdInvariant.sol";
 import { console } from "@forge-std/console.sol";
 import { IIdentityFactory } from "@onchain-id/solidity/contracts/factory/IIdentityFactory.sol";
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
+import { ERC3643Upgradeable } from "@openzeppelin/contracts-upgradeable/token/ERC3643/ERC3643Upgradeable.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 
 import { IERC3643Identity, IERC3643IdentityRegistry } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
@@ -301,7 +302,9 @@ contract ComplianceLedgerInvariants is StdInvariant, InteropSuiteTest {
         vm.prank(deployer);
         registry.disableEligibilityChecks();
         vm.prank(agent);
-        if (!linked) vm.expectRevert(ErrorsLib.UnverifiedIdentity.selector);
+        if (!linked) {
+            vm.expectRevert(abi.encodeWithSelector(ERC3643Upgradeable.ERC3643UnverifiedRecipient.selector, stranger));
+        }
         token.forcedTransfer(from, stranger, amount);
         vm.prank(deployer);
         registry.enableEligibilityChecks();

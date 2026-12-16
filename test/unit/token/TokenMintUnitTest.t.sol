@@ -88,7 +88,7 @@ contract TokenMintUnitTest is TokenBaseUnitTest {
         token.mint(user1, mintAmount);
     }
 
-    function testTokenMintRevertsWhenComplianceNotFollowed() public {
+    function testTokenMintRevertsWhenComplianceRefuses() public {
         vm.mockCall(
             compliance,
             abi.encodeWithSelector(IERC3643Compliance.canTransfer.selector, address(0), user1, mintAmount),

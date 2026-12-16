@@ -40,6 +40,7 @@
 pragma solidity 0.8.31;
 
 import { Vm } from "@forge-std/Vm.sol";
+import { ERC3643Upgradeable } from "@openzeppelin/contracts-upgradeable/token/ERC3643/ERC3643Upgradeable.sol";
 import { PausableUpgradeable } from "@openzeppelin/contracts-upgradeable/utils/PausableUpgradeable.sol";
 import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import { IERC20Errors } from "@openzeppelin/contracts/interfaces/IERC6093.sol";
@@ -107,14 +108,31 @@ contract TokenTransferUnitTest is TokenBaseUnitTest {
     function test_forcedTransfer_RevertWhen_TheSenderIsTheZeroAddress() public {
         uint256 supplyBefore = token.totalSupply();
 
-        vm.expectRevert(
-            abi.encodeWithSelector(IERC20Errors.ERC20InsufficientBalance.selector, address(0), 0, transferAmount)
-        );
+        vm.expectRevert(abi.encodeWithSelector(IERC20Errors.ERC20InvalidSender.selector, address(0)));
         vm.prank(agent);
         token.forcedTransfer(address(0), to, transferAmount);
 
         assertEq(token.totalSupply(), supplyBefore);
         assertEq(token.balanceOf(to), 0);
+    }
+
+    function test_forcedTransfer_RevertWhen_TheSenderIsTheZeroAddressAndTheAmountIsZero() public {
+        uint256 zeroAmount = 0;
+
+        vm.expectRevert(abi.encodeWithSelector(IERC20Errors.ERC20InvalidSender.selector, address(0)));
+        vm.prank(agent);
+        token.forcedTransfer(address(0), to, zeroAmount);
+    }
+
+    function test_forcedTransfer_RevertWhen_TheReceiverIsTheZeroAddress() public {
+        uint256 supplyBefore = token.totalSupply();
+
+        vm.expectRevert(abi.encodeWithSelector(IERC20Errors.ERC20InvalidReceiver.selector, address(0)));
+        vm.prank(agent);
+        token.forcedTransfer(from, address(0), transferAmount);
+
+        assertEq(token.totalSupply(), supplyBefore);
+        assertEq(token.balanceOf(from), mintAmount);
     }
 
     function testTokenForcedTransferRevertsWhenReceiverNotVerified() public {
@@ -124,7 +142,7 @@ contract TokenTransferUnitTest is TokenBaseUnitTest {
             abi.encode(false)
         );
 
-        vm.expectRevert(ErrorsLib.UnverifiedIdentity.selector);
+        vm.expectRevert(abi.encodeWithSelector(ERC3643Upgradeable.ERC3643UnverifiedRecipient.selector, to));
         vm.prank(agent);
         token.forcedTransfer(from, to, transferAmount);
     }

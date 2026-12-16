@@ -61,6 +61,7 @@ pragma solidity 0.8.31;
 
 import { ErrorsLib } from "../libraries/ErrorsLib.sol";
 import { ITREXRegistry } from "../registry/interface/ITREXRegistry.sol";
+import { ERC3643Upgradeable } from "@openzeppelin/contracts-upgradeable/token/ERC3643/ERC3643Upgradeable.sol";
 import { IERC3643Identity, IERC3643IdentityRegistry } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 
 /**
@@ -121,7 +122,7 @@ library TokenRecoveryLib {
         if (!registry.contains(newWallet)) {
             registry.registerIdentity(newWallet, IERC3643Identity(investorOnchainId), 0);
         }
-        require(registry.isVerified(newWallet), ErrorsLib.UnverifiedIdentity());
+        require(registry.isVerified(newWallet), ERC3643Upgradeable.ERC3643UnverifiedRecipient(newWallet));
         return ITREXRegistry(address(registry)).isLocallyRegistered(lostWallet);
     }
 

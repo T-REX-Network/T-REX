@@ -240,7 +240,7 @@ contract LedgerAttributionTest is TREXSuiteTest {
         token.transfer(stranger, 50);
 
         vm.prank(agent);
-        vm.expectRevert(ErrorsLib.UnverifiedIdentity.selector);
+        vm.expectRevert(abi.encodeWithSelector(ERC3643Upgradeable.ERC3643UnverifiedRecipient.selector, stranger));
         token.forcedTransfer(alice, stranger, 50);
     }
 

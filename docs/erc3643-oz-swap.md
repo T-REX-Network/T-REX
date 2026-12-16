@@ -33,7 +33,11 @@ T-REX policy, not a gap upstream.
 | Unfreeze above the frozen amount | Panics on underflow | Reverts with `AmountAboveFrozenTokens` |
 | Recovery | Checks the lost wallet's identity, then moves | `TokenRecoveryLib` policy: registers the new wallet before moving tokens, so compliance sees both ends resolve to the same identity (#70) |
 | Setting compliance | Writes the address | Prepares and binds the compliance in the same call |
-| Forced transfer above the balance | Skips the unfreeze and leaves the check to ERC-20, which treats a zero sender as a mint | Reverts with `ERC20InsufficientBalance` before moving anything, so a zero sender cannot mint |
+| Forced transfer and recovery: compliance | Calls `transferred` | Calls `agentTransferred(from, to, amount, kind)` with `FORCED_TRANSFER` or `RECOVERY`, so a module can leave an agent's move out of what the investor did |
+| Forced transfer: event | `Transfer` only | Also emits `ForcedTransfer(agent)` |
+| Recovery: new wallet's country | Copies `investorCountry(lost)` | Registers the new wallet with country 0, because T-REX stores none |
+| Recovery: lost wallet | Always deleted | Deleted only when it is registered in this registry's own storage |
+| Recovery of an empty wallet | Allowed | Reverts with `NoTokenToRecover` |
 
 ## Behaviour that changed with the swap
 
@@ -42,8 +46,9 @@ different error, an extra event, or a different ERC-165 answer.
 
 | Path | Before | After |
 |---|---|---|
-| Transfer or mint to an unverified wallet | `UnverifiedIdentity()` | `ERC3643UnverifiedRecipient(to)` |
-| Transfer from or to a frozen wallet | `FrozenWallet(account)` | `ERC3643FrozenWallet(account)`; the recipient is checked first |
+| Transfer, mint, forced transfer or recovery to an unverified wallet | `UnverifiedIdentity()` | `ERC3643UnverifiedRecipient(to)` |
+| Transfer from or to a frozen wallet, `delegateOut` from a frozen wallet | `FrozenWallet(account)` | `ERC3643FrozenWallet(account)`; the recipient is checked first |
+| Forced transfer from or to the zero address | Reverted with `ERC20InsufficientBalance` when the amount was above 0 | `ERC20InvalidSender(address(0))` / `ERC20InvalidReceiver(address(0))` for any amount |
 | Transfer above the free balance, within the balance | `ERC20InsufficientBalance(from, free, value)` | `ERC3643InsufficientUnfrozenBalance(from, value, free)` |
 | Transfer above the whole balance | `ERC20InsufficientBalance(from, free, value)` | `ERC20InsufficientBalance(from, balance, value)` |
 | Compliance refuses a transfer or mint | `ComplianceNotFollowed()` | `ERC3643ComplianceViolation(from, to, value)` |

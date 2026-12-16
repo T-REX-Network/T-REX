@@ -222,7 +222,7 @@ contract Token is
         if (_msgSender() != holder && _msgSender() != address(registry.identity(holder))) {
             _checkCanCallSelector(this.delegateOut.selector);
         }
-        require(!isFrozen(holder), ErrorsLib.FrozenWallet(holder));
+        require(!isFrozen(holder), ERC3643FrozenWallet(holder));
 
         ERC20Upgradeable._update(holder, address(0), amount);
 
@@ -619,7 +619,7 @@ contract Token is
         nonReentrant
         returns (bool)
     {
-        require(identityRegistry().isVerified(to), ErrorsLib.UnverifiedIdentity());
+        require(identityRegistry().isVerified(to), ERC3643UnverifiedRecipient(to));
         _forceUpdate(from, to, amount);
         emit EventsLib.ForcedTransfer(_msgSender());
         // Reported as an agent's movement, so a module counting what the investor does can leave it out.
@@ -628,11 +628,11 @@ contract Token is
     }
 
     /// @dev Moves tokens without the pause, freeze, identity and compliance checks of {_update}, unfreezing just
-    ///  enough of `from`'s frozen balance to cover the amount. The balance check stays here because the base's
-    ///  `_autoUnfreezeFor` skips an amount above the balance, and a move from the zero address would then mint.
+    ///  enough of `from`'s frozen balance to cover the amount. Rejects the zero address on either side, as the
+    ///  base's `_forcedTransfer` does, so a forced move never mints or burns.
     function _forceUpdate(address from, address to, uint256 amount) private {
-        uint256 fromBalance = balanceOf(from);
-        require(amount <= fromBalance, IERC20Errors.ERC20InsufficientBalance(from, fromBalance, amount));
+        require(from != address(0), ERC20InvalidSender(address(0)));
+        require(to != address(0), ERC20InvalidReceiver(address(0)));
         _autoUnfreezeFor(from, amount);
         ERC20Upgradeable._update(from, to, amount);
     }

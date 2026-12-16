@@ -125,7 +125,7 @@ contract TokenTransferUnitTest is TokenBaseUnitTest {
         token.transfer(to, transferAmount);
     }
 
-    function testTokenTransferRevertsWhenComplianceNotFollowed() public {
+    function testTokenTransferRevertsWhenComplianceRefuses() public {
         vm.mockCall(
             compliance,
             abi.encodeWithSelector(IERC3643Compliance.canTransfer.selector, from, to, transferAmount),
@@ -212,7 +212,7 @@ contract TokenTransferUnitTest is TokenBaseUnitTest {
         token.transferFrom(from, to, transferAmount);
     }
 
-    function testTokenTransferFromRevertsWhenComplianceNotFollowed() public {
+    function testTokenTransferFromRevertsWhenComplianceRefuses() public {
         // Approve spender
         vm.prank(from);
         token.approve(spender, transferAmount);

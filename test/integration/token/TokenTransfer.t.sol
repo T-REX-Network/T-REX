@@ -454,7 +454,7 @@ contract TokenTransferTest is TREXSuiteTest {
     /// @notice Should revert when recipient identity is not verified
     function test_forcedTransfer_RevertWhen_RecipientNotVerified() public {
         vm.prank(agent);
-        vm.expectRevert(ErrorsLib.UnverifiedIdentity.selector);
+        vm.expectRevert(abi.encodeWithSelector(ERC3643Upgradeable.ERC3643UnverifiedRecipient.selector, another));
         token.forcedTransfer(alice, another, 100);
     }
 

@@ -40,6 +40,7 @@
 pragma solidity 0.8.31;
 
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
+import { ERC3643Upgradeable } from "@openzeppelin/contracts-upgradeable/token/ERC3643/ERC3643Upgradeable.sol";
 
 import { Identity } from "@onchain-id/solidity/contracts/Identity.sol";
 import { IIdentityFactory } from "@onchain-id/solidity/contracts/factory/IIdentityFactory.sol";
@@ -418,7 +419,9 @@ contract TokenRecoveryTest is TREXSuiteTest {
         assertFalse(identityRegistry.isVerified(revokedWallet.addr), "but the wallet is not verified");
 
         vm.prank(agent);
-        vm.expectRevert(ErrorsLib.UnverifiedIdentity.selector);
+        vm.expectRevert(
+            abi.encodeWithSelector(ERC3643Upgradeable.ERC3643UnverifiedRecipient.selector, revokedWallet.addr)
+        );
         token.recoveryAddress(bob, revokedWallet.addr, address(bobIdentity));
 
         assertEq(token.balanceOf(bob), 500, "the balance stays on the lost wallet");
@@ -437,7 +440,7 @@ contract TokenRecoveryTest is TREXSuiteTest {
         address freshWallet = makeAddr("freshWallet");
 
         vm.prank(agent);
-        vm.expectRevert(ErrorsLib.UnverifiedIdentity.selector);
+        vm.expectRevert(abi.encodeWithSelector(ERC3643Upgradeable.ERC3643UnverifiedRecipient.selector, freshWallet));
         claimed.recoveryAddress(bob, freshWallet, address(bobIdentity));
     }
 
