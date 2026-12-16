@@ -129,15 +129,18 @@ contract Token is
         require(bytes(tokenName).length > 0 && bytes(tokenSymbol).length > 0, ErrorsLib.EmptyString());
         require(tokenDecimals <= 18, ErrorsLib.DecimalsOutOfRange(tokenDecimals));
 
-        __ERC20_init(tokenName, tokenSymbol);
+        // Name and symbol are written through the ERC-20 setters by name, like the ERC-3643 ones below: `__ERC20_init`
+        // would go through the ERC-3643 overrides and emit `UpdatedTokenInformation` twice with no decimals yet.
+        ERC20Upgradeable._setName(tokenName);
+        ERC20Upgradeable._setSymbol(tokenSymbol);
         __ERC20Permit_init(tokenName);
         __Pausable_init();
         __AccessManaged_init(accessManagerAddress);
 
         TokenLedgerLib.layout().decimals = tokenDecimals;
         // The base setters are called by name so that the T-REX overrides below do not run: there is no previous
-        // compliance to unbind, the deployer binds the compliance separately, and so `ComplianceAdded` waits for
-        // that bind. The ONCHAINID write is the one that emits `UpdatedTokenInformation`.
+        // compliance to unbind, and the deployer binds the compliance separately. No `ComplianceAdded` is emitted
+        // for this first compliance. The ONCHAINID write is the one that emits `UpdatedTokenInformation`.
         ERC3643Upgradeable._setIdentityRegistry(identityRegistryAddress);
         ERC3643Upgradeable._setCompliance(complianceAddress, false);
         ERC3643Upgradeable._setOnchainID(onchainIdAddress);

@@ -63,8 +63,9 @@
 
 pragma solidity 0.8.31;
 
-import { IModule } from "./modules/IModule.sol";
 import { IERC3643Compliance } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
+
+import { IModule } from "./modules/IModule.sol";
 
 interface IModularCompliance is IERC3643Compliance {
 

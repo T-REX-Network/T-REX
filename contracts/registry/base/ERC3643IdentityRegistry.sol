@@ -65,9 +65,6 @@ pragma solidity 0.8.31;
 
 import { IClaimIssuer, IIdentity } from "@onchain-id/solidity/contracts/interface/IClaimIssuer.sol";
 import { Structs } from "@onchain-id/solidity/contracts/storage/Structs.sol";
-import { LowLevelCall } from "@openzeppelin/contracts/utils/LowLevelCall.sol";
-
-import { ERC3643ErrorsLib } from "../../libraries/ERC3643ErrorsLib.sol";
 import {
     IERC3643ClaimIssuer,
     IERC3643ClaimTopicsRegistry,
@@ -76,6 +73,9 @@ import {
     IERC3643IdentityRegistryStorage,
     IERC3643TrustedIssuersRegistry
 } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
+import { LowLevelCall } from "@openzeppelin/contracts/utils/LowLevelCall.sol";
+
+import { ERC3643ErrorsLib } from "../../libraries/ERC3643ErrorsLib.sol";
 
 /// @dev Gas given to each trusted issuer's `isClaimValid`. Without a cap an issuer that burns its gas leaves the
 ///  loop 1/64 of what remained, too little to ask the next issuer or topic. The heaviest honest check measured

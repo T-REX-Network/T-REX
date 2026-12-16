@@ -628,8 +628,9 @@ All notable changes to this project will be documented in this file.
   `ERC3643FrozenWallet`, `ERC3643InsufficientUnfrozenBalance`, `ERC3643ComplianceViolation`,
   `ERC3643InvalidArrayLength`, and `ERC3643MissingIdentityRegistry` / `ERC3643MissingCompliance` for a zero
   address. Forced transfer, recovery and `delegateOut` use the same `ERC3643UnverifiedRecipient` and
-  `ERC3643FrozenWallet`, and a forced transfer from or to the zero address reverts with `ERC20InvalidSender` /
-  `ERC20InvalidReceiver` as in the base. `ErrorsLib` drops `ComplianceNotFollowed`, `FrozenWallet` and
+  `ERC3643FrozenWallet`. A forced transfer from the zero address reverts with `ERC20InvalidSender` as in the base;
+  one to the zero address is refused by the registry check with `ERC3643UnverifiedRecipient`, and with
+  `ERC20InvalidReceiver` if a registry verified it. `ErrorsLib` drops `ComplianceNotFollowed`, `FrozenWallet` and
   `UnverifiedIdentity`. `init` also emits `IdentityRegistryAdded`. The ERC-165 IDs follow OpenZeppelin's interfaces:
   the token answers `0xe5eacef7` for `IERC3643` (was `0xb97d944c`), and the identity registry storage
   `0x57defe0d` for `IERC3643IdentityRegistryStorage` (was `0x9fba9d68`). `IIdentityRegistryStorage` declares

@@ -39,7 +39,9 @@
 
 pragma solidity 0.8.31;
 
+import { Vm } from "@forge-std/Vm.sol";
 import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
+import { IERC3643 } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { ERC1967Proxy } from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
@@ -47,7 +49,6 @@ import { EventsLib } from "contracts/libraries/EventsLib.sol";
 import { Token } from "contracts/token/Token.sol";
 
 import { TokenBaseUnitTest } from "./TokenBaseUnitTest.t.sol";
-import { IERC3643 } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 
 contract TokenInitUnitTest is TokenBaseUnitTest {
 
@@ -169,6 +170,29 @@ contract TokenInitUnitTest is TokenBaseUnitTest {
         assertEq(IAccessManaged(address(newToken)).authority(), pOwner);
 
         assertTrue(newToken.paused());
+    }
+
+    function testTokenInitEmitsUpdatedTokenInformationOnceWithTheFinalValues() public {
+        mockIdentityBoundToToken(nextDeployedAddress(), pOnchainId);
+        vm.recordLogs();
+        Token newToken = initCall();
+        Vm.Log[] memory initLogs = vm.getRecordedLogs();
+
+        uint256 updatedTokenInformationCount = 0;
+        bytes memory lastEventData;
+        for (uint256 i = 0; i < initLogs.length; i++) {
+            bool isUpdatedTokenInformation = initLogs[i].emitter == address(newToken)
+                && initLogs[i].topics[0] == IERC3643.UpdatedTokenInformation.selector;
+            if (isUpdatedTokenInformation) {
+                updatedTokenInformationCount++;
+                lastEventData = initLogs[i].data;
+            }
+        }
+
+        assertEq(updatedTokenInformationCount, 1);
+        bytes memory expectedEventData =
+            abi.encode(pName, pSymbol, pTokenDecimals, newToken.version(), address(pOnchainId));
+        assertEq(lastEventData, expectedEventData);
     }
 
     /// ----- Helpers -----

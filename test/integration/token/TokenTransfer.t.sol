@@ -42,6 +42,7 @@ pragma solidity 0.8.31;
 import { ERC3643Upgradeable } from "@openzeppelin/contracts-upgradeable/token/ERC3643/ERC3643Upgradeable.sol";
 import { PausableUpgradeable } from "@openzeppelin/contracts-upgradeable/utils/PausableUpgradeable.sol";
 import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
+import { IERC3643 } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { IERC20Errors } from "@openzeppelin/contracts/interfaces/IERC6093.sol";
 import { ERC1967Proxy } from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -53,7 +54,6 @@ import { TREXRegistry } from "contracts/registry/implementation/TREXRegistry.sol
 
 import { RecordingModule, SpenderOnlyModule } from "../mocks/CapabilityModules.sol";
 import { TestModule } from "../mocks/TestModule.sol";
-import { IERC3643 } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { TREXSuiteTest } from "test/integration/helpers/TREXSuiteTest.sol";
 
 contract TokenTransferTest is TREXSuiteTest {
@@ -456,6 +456,13 @@ contract TokenTransferTest is TREXSuiteTest {
         vm.prank(agent);
         vm.expectRevert(abi.encodeWithSelector(ERC3643Upgradeable.ERC3643UnverifiedRecipient.selector, another));
         token.forcedTransfer(alice, another, 100);
+    }
+
+    /// @notice The registry check runs before the zero-address guard, so the real registry names the cause
+    function test_forcedTransfer_RevertWhen_TheReceiverIsTheZeroAddress() public {
+        vm.prank(agent);
+        vm.expectRevert(abi.encodeWithSelector(ERC3643Upgradeable.ERC3643UnverifiedRecipient.selector, address(0)));
+        token.forcedTransfer(alice, address(0), 100);
     }
 
     /// @notice Should still transfer tokens when transfer breaks compliance rules

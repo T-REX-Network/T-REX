@@ -60,6 +60,7 @@
 pragma solidity 0.8.31;
 
 import { IIdentityFactory } from "@onchain-id/solidity/contracts/factory/IIdentityFactory.sol";
+import { IERC3643Identity, IERC3643IdentityRegistryStorage } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 
 import { ErrorsLib } from "../../libraries/ErrorsLib.sol";
@@ -68,7 +69,6 @@ import { AccessManagedOwnableUpgradeable } from "../../utils/AccessManagedOwnabl
 import { ERC3643IdentityRegistryStorage } from "../base/ERC3643IdentityRegistryStorage.sol";
 import { IIdentityRegistryStorage } from "../interface/IIdentityRegistryStorage.sol";
 import { ITREXRegistry } from "../interface/ITREXRegistry.sol";
-import { IERC3643Identity, IERC3643IdentityRegistryStorage } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 
 /// @title IdentityRegistryStorage
 /// @notice Local wallet-to-identity bindings shared by the registries bound to it, which all resolve through one

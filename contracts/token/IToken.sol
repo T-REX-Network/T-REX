@@ -59,9 +59,10 @@
 
 pragma solidity 0.8.31;
 
+import { IERC3643 } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
+
 import { ISettlementHandler } from "../interop/ISettlementHandler.sol";
 import { TokenLedgerLib } from "./TokenLedgerLib.sol";
-import { IERC3643 } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 
 /// @title IToken
 /// @notice The T-REX token surface beyond ERC-3643: the ledger views the standard does not define.

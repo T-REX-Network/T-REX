@@ -61,6 +61,7 @@ pragma solidity 0.8.31;
 
 import { AuthorityUtils } from "@openzeppelin/contracts/access/manager/AuthorityUtils.sol";
 import { IAccessManager } from "@openzeppelin/contracts/access/manager/IAccessManager.sol";
+import { IERC3643, IERC3643Compliance } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 import { EnumerableSet } from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 
@@ -84,7 +85,6 @@ import { TransferSettlementLib } from "./TransferSettlementLib.sol";
 import { TransferValidation } from "./TransferValidation.sol";
 import { TransferValidationLib } from "./TransferValidationLib.sol";
 import { IModule } from "./modules/IModule.sol";
-import { IERC3643, IERC3643Compliance } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 
 /// @title ModularCompliance
 /// @dev {ERC3643Compliance} plus the module system that supplies the rules: the bound modules sorted by what

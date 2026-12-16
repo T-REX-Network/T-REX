@@ -63,10 +63,10 @@
 
 pragma solidity 0.8.31;
 
+import { IERC3643Identity, IERC3643IdentityRegistryStorage } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { EnumerableSet } from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 
 import { ERC3643ErrorsLib } from "../../libraries/ERC3643ErrorsLib.sol";
-import { IERC3643Identity, IERC3643IdentityRegistryStorage } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 
 /// @title ERC3643IdentityRegistryStorage
 /// @dev The ERC-3643 Identity Registry Storage surface and nothing else, over its own ERC-7201

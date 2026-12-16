@@ -40,11 +40,11 @@
 pragma solidity ^0.8.30;
 
 import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
+import { IERC3643ClaimIssuer, IERC3643TrustedIssuersRegistry } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 
 import { TREXRegistryBaseUnitTest } from "./helpers/TREXRegistryBaseUnitTest.t.sol";
-import { IERC3643ClaimIssuer, IERC3643TrustedIssuersRegistry } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { Utils } from "test/unit/helpers/Utils.sol";
 
 contract TREXRegistryTrustedIssuersUnitTest is TREXRegistryBaseUnitTest {

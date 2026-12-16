@@ -39,8 +39,9 @@
 
 pragma solidity 0.8.31;
 
-import { TokenBaseUnitTest } from "./TokenBaseUnitTest.t.sol";
 import { ERC3643Upgradeable } from "@openzeppelin/contracts-upgradeable/token/ERC3643/ERC3643Upgradeable.sol";
+
+import { TokenBaseUnitTest } from "./TokenBaseUnitTest.t.sol";
 
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 

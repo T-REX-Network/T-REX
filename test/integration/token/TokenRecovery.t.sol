@@ -39,12 +39,12 @@
 
 pragma solidity 0.8.31;
 
-import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
-import { ERC3643Upgradeable } from "@openzeppelin/contracts-upgradeable/token/ERC3643/ERC3643Upgradeable.sol";
-
 import { Identity } from "@onchain-id/solidity/contracts/Identity.sol";
 import { IIdentityFactory } from "@onchain-id/solidity/contracts/factory/IIdentityFactory.sol";
+import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
+import { ERC3643Upgradeable } from "@openzeppelin/contracts-upgradeable/token/ERC3643/ERC3643Upgradeable.sol";
 import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
+import { IERC3643, IERC3643Identity } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 
 import { IComplianceLedger } from "contracts/compliance/modular/IComplianceLedger.sol";
@@ -55,7 +55,6 @@ import { RolesLib } from "contracts/libraries/RolesLib.sol";
 import { TREXRegistry } from "contracts/registry/implementation/TREXRegistry.sol";
 import { Token } from "contracts/token/Token.sol";
 
-import { IERC3643, IERC3643Identity } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { TREXSuiteTest } from "test/integration/helpers/TREXSuiteTest.sol";
 
 contract TokenRecoveryTest is TREXSuiteTest {

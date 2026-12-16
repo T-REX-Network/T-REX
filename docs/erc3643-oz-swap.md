@@ -48,7 +48,8 @@ different error, an extra event, or a different ERC-165 answer.
 |---|---|---|
 | Transfer, mint, forced transfer or recovery to an unverified wallet | `UnverifiedIdentity()` | `ERC3643UnverifiedRecipient(to)` |
 | Transfer from or to a frozen wallet, `delegateOut` from a frozen wallet | `FrozenWallet(account)` | `ERC3643FrozenWallet(account)`; the recipient is checked first |
-| Forced transfer from or to the zero address | Reverted with `ERC20InsufficientBalance` when the amount was above 0 | `ERC20InvalidSender(address(0))` / `ERC20InvalidReceiver(address(0))` for any amount |
+| Forced transfer from the zero address | Reverted with `ERC20InsufficientBalance` when the amount was above 0 | `ERC20InvalidSender(address(0))` for any amount |
+| Forced transfer to the zero address | `UnverifiedIdentity()` | `ERC3643UnverifiedRecipient(address(0))`, from the registry check that runs first; `ERC20InvalidReceiver(address(0))` only with a registry that verifies the zero address |
 | Transfer above the free balance, within the balance | `ERC20InsufficientBalance(from, free, value)` | `ERC3643InsufficientUnfrozenBalance(from, value, free)` |
 | Transfer above the whole balance | `ERC20InsufficientBalance(from, free, value)` | `ERC20InsufficientBalance(from, balance, value)` |
 | Compliance refuses a transfer or mint | `ComplianceNotFollowed()` | `ERC3643ComplianceViolation(from, to, value)` |

@@ -63,10 +63,10 @@
 
 pragma solidity 0.8.31;
 
+import { IERC3643ClaimTopicsRegistry } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { EnumerableSet } from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 
 import { ERC3643ErrorsLib } from "../../libraries/ERC3643ErrorsLib.sol";
-import { IERC3643ClaimTopicsRegistry } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 
 /// @title ERC3643ClaimTopicsRegistry
 /// @dev The ERC-3643 Claim Topics Registry surface and nothing else, over its own ERC-7201 namespace.

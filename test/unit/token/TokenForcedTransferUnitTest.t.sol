@@ -124,7 +124,7 @@ contract TokenTransferUnitTest is TokenBaseUnitTest {
         token.forcedTransfer(address(0), to, zeroAmount);
     }
 
-    function test_forcedTransfer_RevertWhen_TheReceiverIsTheZeroAddress() public {
+    function test_forcedTransfer_RevertWhen_TheReceiverIsTheZeroAddressAndTheRegistryVerifiesIt() public {
         uint256 supplyBefore = token.totalSupply();
 
         vm.expectRevert(abi.encodeWithSelector(IERC20Errors.ERC20InvalidReceiver.selector, address(0)));

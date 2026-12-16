@@ -59,6 +59,8 @@
 
 pragma solidity 0.8.31;
 
+import { IERC3643 } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
+
 import { ErrorsLib } from "../../../libraries/ErrorsLib.sol";
 import { ITREXRegistry } from "../../../registry/interface/ITREXRegistry.sol";
 import {
@@ -68,7 +70,6 @@ import {
 import { IModularCompliance } from "../IModularCompliance.sol";
 import { AbstractModuleUpgradeable } from "./AbstractModuleUpgradeable.sol";
 import { IModule } from "./IModule.sol";
-import { IERC3643 } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 
 /// @title SpenderVerificationModule
 /// @dev Requires the spender of a `transferFrom`, or the spender named on a validation, to be a wallet the

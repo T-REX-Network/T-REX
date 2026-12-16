@@ -40,11 +40,11 @@
 pragma solidity 0.8.31;
 
 import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
+import { IERC3643 } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 
 import { RolesLib } from "contracts/libraries/RolesLib.sol";
 
 import { TokenBaseUnitTest } from "./TokenBaseUnitTest.t.sol";
-import { IERC3643 } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 
 contract TokenBurnUnitTest is TokenBaseUnitTest {
 

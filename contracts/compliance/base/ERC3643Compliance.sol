@@ -63,8 +63,9 @@
 
 pragma solidity 0.8.31;
 
-import { ERC3643ErrorsLib } from "../../libraries/ERC3643ErrorsLib.sol";
 import { IERC3643Compliance } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
+
+import { ERC3643ErrorsLib } from "../../libraries/ERC3643ErrorsLib.sol";
 
 /// @title ERC3643Compliance
 /// @dev The ERC-3643 Compliance surface and nothing else, over its own ERC-7201 namespace. The base owns
