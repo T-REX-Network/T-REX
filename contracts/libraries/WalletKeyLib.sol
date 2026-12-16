@@ -85,26 +85,45 @@ library WalletKeyLib {
         pure
         returns (bytes2 chainType, bytes memory chainReference, bytes memory addr)
     {
+        bool canonical;
+        (canonical, chainType, chainReference, addr) = tryParse(envelope);
+        require(canonical, ErrorsLib.NonCanonicalInteroperableAddress(envelope));
+    }
+
+    /// @notice {parse} without the revert, for a caller that must refuse a malformed wallet rather than revert.
+    /// @param envelope the interoperable address
+    /// @return canonical whether the envelope is a version 1 ERC-7930 envelope that names both a chain and an
+    ///  address, written the one standard way
+    /// @return chainType the CAIP-350 chain type
+    /// @return chainReference the chain reference bytes
+    /// @return addr the address bytes
+    function tryParse(bytes memory envelope)
+        internal
+        pure
+        returns (bool canonical, bytes2 chainType, bytes memory chainReference, bytes memory addr)
+    {
         bool success;
         (success, chainType, chainReference, addr) = InteroperableAddress.tryParseV1(envelope);
 
         // `tryParseV1` ignores bytes after the address, and they would be the same wallet under another key.
         bool noTrailingBytes = HEADER_LENGTH + chainReference.length + addr.length == envelope.length;
+        // `tryParseV1` accepts an envelope with only one of the two, but a wallet is an address on a chain.
+        bool namesAChainAndAnAddress = chainReference.length != 0 && addr.length != 0;
         // Only an EVM envelope has one standard spelling this library can rebuild and compare against.
         bool writtenTheStandardWay = chainType != EVM_CHAIN_TYPE || _isCanonicalEvm(envelope);
 
-        require(
-            success && noTrailingBytes && writtenTheStandardWay, ErrorsLib.NonCanonicalInteroperableAddress(envelope)
-        );
+        canonical = success && noTrailingBytes && namesAChainAndAnAddress && writtenTheStandardWay;
     }
 
     /// @dev Whether an EVM envelope is written the one standard way: a 20-byte address and the shortest chain
-    ///  reference. Rebuilding it from its chain id and address must give back the same bytes. Any other spelling
-    ///  (a padded address, an empty or zero-led chain reference) names the same wallet under another key, or no
-    ///  wallet at all.
+    ///  reference of a real chain id. Rebuilding it from its chain id and address must give back the same bytes. Any
+    ///  other spelling (a padded address, an empty or zero-led chain reference) names the same wallet under another
+    ///  key, or no wallet at all; chain id 0 is a lone zero byte, and no EVM chain has it.
     function _isCanonicalEvm(bytes memory envelope) private pure returns (bool) {
         (bool success, uint256 chainId, address account) = InteroperableAddress.tryParseEvmV1(envelope);
-        return success && keccak256(envelope) == keccak256(InteroperableAddress.formatEvmV1(chainId, account));
+        bool onARealChain = chainId != 0;
+        bool rebuildsTheSameBytes = keccak256(envelope) == keccak256(InteroperableAddress.formatEvmV1(chainId, account));
+        return success && onARealChain && rebuildsTheSameBytes;
     }
 
     /// @notice Returns the ledger key of a wallet: `keccak256` over its canonical envelope.

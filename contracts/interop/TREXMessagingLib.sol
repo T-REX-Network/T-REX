@@ -62,11 +62,14 @@ pragma solidity 0.8.30;
 import { IERC7786GatewaySource } from "@openzeppelin/contracts/interfaces/draft-IERC7786.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 
+import { IERC3643 } from "../ERC-3643/IERC3643.sol";
+import { ITickets } from "../compliance/modular/ITickets.sol";
 import { ErrorsLib } from "../libraries/ErrorsLib.sol";
 import { EventsLib } from "../libraries/EventsLib.sol";
 import { MessageTypesLib } from "../libraries/MessageTypesLib.sol";
-import { TokenLedgerLib } from "../token/TokenLedgerLib.sol";
-import { ISettlementHandler } from "./ISettlementHandler.sol";
+import { IReceiptHandler } from "./IReceiptHandler.sol";
+import { IReceivingPolicy } from "./IReceivingPolicy.sol";
+import { IRequestedFinality } from "./IRequestedFinality.sol";
 import { ITrustedGatewayRegistry } from "./ITrustedGatewayRegistry.sol";
 
 /**
@@ -94,15 +97,42 @@ library TREXMessagingLib {
         bytes chainReference;
     }
 
+    /// @dev The receipt route and the peer one half left through. A receipt for that half is taken from this
+    ///  pair or from the away chain's current one. The peer is kept whole, appended after its key, so a half still
+    ///  owed can be sent to it again after the chain's peer changed.
+    struct Pin {
+        address bridge;
+        bytes32 peerKey;
+        bytes peer;
+    }
+
+    /// @dev The away chain's side of a receipt route: its CCIP selector and the bridge there that sends the
+    ///  receipts. The token asks the receipt bridge's receiving policy about exactly this source.
+    struct AwayReceiptBridge {
+        uint64 chainSelector;
+        bytes bridge;
+    }
+
+    /// @dev The receipt route and peer an away chain had before a planned change, still taken for every receipt
+    ///  until four of the chain's waiting times after `changedAt`, the waiting time read as it is then: the away
+    ///  token switches after home, and its receipts sent before it switched arrive on this pair. The peer is kept
+    ///  whole so an ask can still reach it.
+    struct FormerRoute {
+        address bridge;
+        uint64 changedAt;
+        bytes peer;
+    }
+
     /// @custom:storage-location erc7201:erc3643.storage.TREXMessaging
     struct MessagingStorage {
-        /// The network's vetted gateway set this token resolves trust against.
+        /// The network's record of reviewed bridges this token resolves trust against.
         ITrustedGatewayRegistry registry;
 
-        /// The gateway carrying this token's traffic, per chain. Zero closes the chain.
-        mapping(bytes32 chainKey => address gateway) routes;
+        /// The receipt bridge carrying this token's money messages out and every receipt in, per away chain. Zero
+        /// when the route is closed, which only `closeReceiptRoute` does.
+        mapping(bytes32 chainKey => address bridge) receiptRoutes;
 
-        /// This token's Lite on each chain, ERC-7930. Empty falls back to the token's own address.
+        /// This token's away token on each chain, its peer, ERC-7930. Empty falls back to the token's own address.
         mapping(bytes32 chainKey => bytes peer) peers;
 
         /// Transport-level replay guard, for nonzero receive ids. The pinned receiver base keeps no record of its own.
@@ -111,18 +141,33 @@ library TREXMessagingLib {
         /// The prefix each known chain key was derived from, recorded on first sight.
         mapping(bytes32 chainKey => ChainPrefix) chains;
 
-        /// The gateway each validation leg went out through, snapshot at dispatch and never rewritten.
+        /// No longer used: kept so the fields after it keep the slots an upgraded token already has.
         mapping(bytes32 validationId => mapping(bytes32 chainKey => address gateway)) pinnedRoutes;
 
-        /// `keccak256` of the peer each validation leg was sent to, snapshot with its gateway.
+        /// No longer used: kept so the fields after it keep the slots an upgraded token already has.
         mapping(bytes32 validationId => mapping(bytes32 chainKey => bytes32 peerKey)) pinnedPeers;
 
-        /// Chains whose messages are refused, and left deliverable, until the pauser lifts it.
+        /// No longer used: kept so the fields after it keep the slots an upgraded token already has.
         mapping(bytes32 chainKey => bool paused) inboundPaused;
 
-        /// The gateway carrying validations only, per chain, ahead of the chain's finality. Zero sends them on
-        /// `routes`. Never carries an instruction, and never delivers anything to this token.
-        mapping(bytes32 chainKey => address gateway) fastRoutes;
+        /// The ticket bridge carrying tickets only, per chain, ahead of the chain's finality. Zero sends them on
+        /// `receiptRoutes`. Never carries a money message, and never delivers anything to this token. The slot of
+        /// the former fast route, which carried tickets the same way.
+        mapping(bytes32 chainKey => address bridge) ticketRoutes;
+
+        /// The receipt route and peer each half left through, written when it first leaves and never rewritten.
+        mapping(bytes32 halfKey => Pin pin) pins;
+
+        /// The away side each bridge was set with as an away chain's receipt route, read back on every receipt that
+        /// bridge delivers, so its receiving policy is asked about the receipt's own sender, whichever pair it is.
+        mapping(bytes32 chainKey => mapping(address bridge => AwayReceiptBridge awayReceiptBridge)) awayReceiptBridges;
+
+        /// The pair each away chain had before its last planned change of route or peer. Deleted by a hostile change.
+        mapping(bytes32 chainKey => FormerRoute formerRoute) formerReceiptRoutes;
+
+        /// When each away chain's peer was last replaced as hostile. Asks, ticket sends and cancels for it stay
+        /// frozen for four of its waiting times after, see {hostileChangeEndsAt}; receipts still land.
+        mapping(bytes32 chainKey => uint64 changedAt) hostileChangedAt;
     }
 
     // keccak256(abi.encode(uint256(keccak256("erc3643.storage.TREXMessaging")) - 1)) & ~bytes32(uint256(0xff));
@@ -132,6 +177,14 @@ library TREXMessagingLib {
     /// @dev Bytes of an ERC-7930 v1 envelope that are not the chain reference or the account: the
     ///  version, the chain type, and the two length prefixes.
     uint256 private constant ERC7930_V1_FIXED_LENGTH = 6;
+
+    /// @dev The finality a receiving policy names to admit fully finalized messages only: CCIP's
+    ///  `WAIT_FOR_FINALITY_FLAG`.
+    bytes4 private constant FULL_FINALITY = bytes4(0);
+
+    /// @dev How many waiting times of the away chain a change of route or peer lasts: the former pair is taken that
+    ///  long after a planned change, and the away chain is frozen that long after a hostile one.
+    uint64 private constant WAITING_TIMES_AFTER_A_CHANGE = 4;
 
     /* ----- Views ----- */
 
@@ -143,14 +196,14 @@ library TREXMessagingLib {
 
     /// @dev See {ITREXMessaging-peerFor}.
     function peerFor(bytes32 chainKey) public view returns (bytes memory) {
-        MessagingStorage storage s = layout();
+        MessagingStorage storage messagingStorage = layout();
 
-        bytes memory peer = s.peers[chainKey];
+        bytes memory peer = messagingStorage.peers[chainKey];
         if (peer.length > 0) {
             return peer;
         }
 
-        ChainPrefix storage chain = s.chains[chainKey];
+        ChainPrefix storage chain = messagingStorage.chains[chainKey];
         if (chain.chainType != MessageTypesLib.EVM_CHAIN_TYPE || chain.chainReference.length == 0) {
             return "";
         }
@@ -160,10 +213,21 @@ library TREXMessagingLib {
 
     /// @dev See {ITREXMessaging-isChainOpen}.
     function isChainOpen(bytes32 chainKey) external view returns (bool) {
-        MessagingStorage storage s = layout();
-        address gateway = s.routes[chainKey];
+        MessagingStorage storage messagingStorage = layout();
+        address bridge = messagingStorage.receiptRoutes[chainKey];
 
-        return gateway != address(0) && s.registry.isTrusted(gateway) && peerFor(chainKey).length > 0;
+        bool routeSet = bridge != address(0);
+        bool routeIsAReceiptBridge = isReceiptBridge(bridge);
+        bool peerKnown = peerFor(chainKey).length > 0;
+        return routeSet && routeIsAReceiptBridge && peerKnown;
+    }
+
+    /// @dev Whether `bridge` is a receipt bridge right now: trusted by the registry at depth zero, full finality. The
+    ///  registry may set a bridge's depth again, so the depth is read on every use, never cached.
+    function isReceiptBridge(address bridge) public view returns (bool) {
+        ITrustedGatewayRegistry registry = layout().registry;
+        if (!registry.isTrusted(bridge)) return false;
+        return registry.depthOf(bridge) == 0;
     }
 
     /* ----- Configuration ----- */
@@ -178,127 +242,132 @@ library TREXMessagingLib {
         emit EventsLib.TrustedGatewayRegistrySet(registry);
     }
 
-    /// @dev See {ITREXMessaging-setRoute}. Authorization is the caller's.
-    function setRoute(bytes2 chainType, bytes calldata chainReference, address gateway) external {
-        MessagingStorage storage s = layout();
+    /// @dev See {ITREXMessaging-setReceiptRoute}. Authorization is the caller's.
+    function setReceiptRoute(
+        bytes2 chainType,
+        bytes calldata chainReference,
+        address bridge,
+        uint64 awayChainSelector,
+        bytes calldata awayReceiptBridge
+    ) external {
+        MessagingStorage storage messagingStorage = layout();
 
-        // The zero gateway is how an issuer closes a chain, so it is the one value not vetted.
-        require(gateway == address(0) || s.registry.isTrusted(gateway), ErrorsLib.GatewayNotTrusted(gateway));
+        // A bridge at a depth other than zero, a distrusted bridge and zero are all refused here.
+        require(isReceiptBridge(bridge), ErrorsLib.NotAReceiptBridge(bridge));
+        bytes32 chainKey = _registerChain(messagingStorage, chainType, chainReference);
+        _requireFullFinality(bridge, chainKey, awayChainSelector, awayReceiptBridge);
+        // The same bridge again changes no pair: only its away side is written again.
+        bool changesTheRoute = messagingStorage.receiptRoutes[chainKey] != bridge;
+        if (changesTheRoute) _requireNoChangeInsideTheWindow(messagingStorage, chainKey);
 
-        bytes32 chainKey = _registerChain(s, chainType, chainReference);
-        _requireDistinctRoutes(chainKey, gateway, s.fastRoutes[chainKey]);
-        s.routes[chainKey] = gateway;
+        if (changesTheRoute) _keepTheFormerRoute(messagingStorage, chainKey);
+        messagingStorage.receiptRoutes[chainKey] = bridge;
+        AwayReceiptBridge storage awaySide = messagingStorage.awayReceiptBridges[chainKey][bridge];
+        awaySide.chainSelector = awayChainSelector;
+        awaySide.bridge = awayReceiptBridge;
 
-        emit EventsLib.RouteSet(chainKey, gateway);
+        emit EventsLib.ReceiptRouteSet(chainKey, bridge, awayChainSelector, awayReceiptBridge);
     }
 
-    /// @dev See {ITREXMessaging-setFastRoute}. Authorization is the caller's.
-    function setFastRoute(bytes2 chainType, bytes calldata chainReference, address gateway) external {
-        MessagingStorage storage s = layout();
+    /// @dev See {ITREXMessaging-closeReceiptRoute}. Authorization is the caller's.
+    function closeReceiptRoute(bytes32 chainKey) external {
+        delete layout().receiptRoutes[chainKey];
 
-        require(gateway == address(0) || s.registry.isTrusted(gateway), ErrorsLib.GatewayNotTrusted(gateway));
+        emit EventsLib.ReceiptRouteClosed(chainKey);
+    }
 
-        bytes32 chainKey = _registerChain(s, chainType, chainReference);
-        _requireDistinctRoutes(chainKey, gateway, s.routes[chainKey]);
-        s.fastRoutes[chainKey] = gateway;
+    /// @dev See {ITREXMessaging-setTicketRoute}. Authorization is the caller's.
+    function setTicketRoute(bytes2 chainType, bytes calldata chainReference, address bridge) external {
+        MessagingStorage storage messagingStorage = layout();
 
-        emit EventsLib.FastRouteSet(chainKey, gateway);
+        // The ticket route's depth is not checked: a ticket moves nothing on its own.
+        bool sendsTicketsOnTheReceiptRoute = bridge == address(0);
+        bool bridgeTrusted = messagingStorage.registry.isTrusted(bridge);
+        require(sendsTicketsOnTheReceiptRoute || bridgeTrusted, ErrorsLib.BridgeNotTrusted(bridge));
+
+        bytes32 chainKey = _registerChain(messagingStorage, chainType, chainReference);
+        messagingStorage.ticketRoutes[chainKey] = bridge;
+
+        emit EventsLib.TicketRouteSet(chainKey, bridge);
     }
 
     /// @dev See {ITREXMessaging-setPeer}. Authorization is the caller's.
-    function setPeer(bytes32 chainKey, bytes calldata peer) external {
-        MessagingStorage storage s = layout();
+    function setPeer(bytes32 chainKey, bytes calldata peer, bool replacesAHostilePeer) external {
+        MessagingStorage storage messagingStorage = layout();
+        _requireValidPeer(messagingStorage, chainKey, peer);
+        // The same peer again changes no pair. A hostile change is never refused: it drops the former pair anyway.
+        bool changesThePeer = keccak256(peer) != keccak256(messagingStorage.peers[chainKey]);
+        bool aPlannedChange = changesThePeer && !replacesAHostilePeer;
+        if (aPlannedChange) _requireNoChangeInsideTheWindow(messagingStorage, chainKey);
 
-        // Empty restores the default; anything else must be a canonical envelope for this very chain. An EVM
-        // account is 20 bytes: a gateway reports its sender that way, so any other length could never match.
-        if (peer.length > 0) {
-            (bytes2 chainType, bytes calldata chainReference, bytes calldata account) =
-                InteroperableAddress.parseV1Calldata(peer);
-
-            bool hasAccount = account.length > 0;
-            bool noTrailingBytes = peer.length == ERC7930_V1_FIXED_LENGTH + chainReference.length + account.length;
-            bool accountFitsItsChain = chainType != MessageTypesLib.EVM_CHAIN_TYPE || account.length == 20;
-            require(hasAccount && noTrailingBytes && accountFitsItsChain, ErrorsLib.InvalidPeer(peer));
-
-            bytes32 peerChainKey = _registerChain(s, chainType, chainReference);
-            require(peerChainKey == chainKey, ErrorsLib.PeerChainMismatch(chainKey, peerChainKey));
-        } else {
-            // Nothing to restore on a chain the token has never seen, and the write would be a noop.
-            require(s.chains[chainKey].chainReference.length > 0, ErrorsLib.ChainNotRegistered(chainKey));
+        if (replacesAHostilePeer) {
+            // No former pair: home cannot tell a receipt of the hostile peer from an honest one.
+            delete messagingStorage.formerReceiptRoutes[chainKey];
+            messagingStorage.hostileChangedAt[chainKey] = uint64(block.timestamp);
         }
-
-        s.peers[chainKey] = peer;
+        if (aPlannedChange) _keepTheFormerRoute(messagingStorage, chainKey);
+        messagingStorage.peers[chainKey] = peer;
 
         emit EventsLib.PeerSet(chainKey, peer);
     }
 
-    /// @dev See {ITREXMessaging-setInboundPaused}. Authorization is the caller's. Idempotent: the same state again
-    /// changes nothing and emits nothing. A chain registered by a route or a peer is never deregistered, and a
-    /// message is attributed only to a registered chain, so the token's own call on a verdict never meets the
-    /// registration refusal; it is there for a pauser's typo.
-    function setInboundPaused(bytes32 chainKey, bool pause) external {
-        MessagingStorage storage s = layout();
-        require(s.chains[chainKey].chainReference.length > 0, ErrorsLib.ChainNotRegistered(chainKey));
-        if (s.inboundPaused[chainKey] == pause) return;
-        s.inboundPaused[chainKey] = pause;
-        if (pause) emit EventsLib.InboundPaused(chainKey);
-        else emit EventsLib.InboundUnpaused(chainKey);
+    /// @dev See {ITREXMessaging-hostileChangeEndsAt}. Computed from the waiting time as it is now, so changing it
+    ///  moves the end of a freeze already running.
+    function hostileChangeEndsAt(bytes32 chainKey) public view returns (uint64) {
+        uint64 changedAt = layout().hostileChangedAt[chainKey];
+        bool neverReplacedAsHostile = changedAt == 0;
+        if (neverReplacedAsHostile) return 0;
+        return changedAt + _changeWindowOf(chainKey);
     }
 
     /* ----- Outbound ----- */
 
-    /// @dev Sends a compliance validation to this token's peer on `chainKey`, through the chain's fast route when
-    /// one is set and still trusted, else through its final route; pins the final route.
-    ///
-    /// The chain must be open on its final route either way, since that is the route the settlement comes back
-    /// through: the first dispatch of a validation toward a chain records the final gateway and the peer, and
-    /// its settlement legs from that chain are then matched against those alone, so a later peer change does not
-    /// strand them. A re-dispatch is allowed while the final route and the peer are still the pinned ones, so a
-    /// lost message can be re-sent.
-    function sendComplianceValidation(bytes32 chainKey, bytes32 validationId, bytes memory body)
+    /// @dev Sends a ticket the compliance put on the ticket route to this token's peer on `chainKey`, through the
+    /// chain's ticket route, and pins the half to the receipt route and the peer, see {_ticketPairOf}. A ticket bridge
+    /// the registry distrusted since falls back to the receipt route rather than stranding an ask: that only ever
+    /// adds finality. A ticket the compliance put on the receipt route goes through {sendOnReceiptRoute}.
+    function sendComplianceValidation(bytes32 chainKey, bytes32 ticketId, bytes memory body)
         external
         returns (bytes32 sendId)
     {
-        MessagingStorage storage s = layout();
-        (address finalRoute, bytes memory peer) = _openRoute(s, chainKey);
+        MessagingStorage storage messagingStorage = layout();
+        (address receiptRoute, bytes memory peer) =
+            _ticketPairOf(messagingStorage, chainKey, MessageTypesLib.halfKeyOf(ticketId, 0));
 
-        address pinned = s.pinnedRoutes[validationId][chainKey];
-        if (pinned == address(0)) {
-            s.pinnedRoutes[validationId][chainKey] = finalRoute;
-            s.pinnedPeers[validationId][chainKey] = keccak256(peer);
+        // A ticket moves nothing on its own: sending it ahead of finality risks a ticket the away token executes
+        // and this chain then loses to a reorg; the ask mined again takes the same id, and its receipt is applied
+        // on older terms, see {IReceiptHandler-receiveReceipt}.
+        address ticketRoute = messagingStorage.ticketRoutes[chainKey];
+        bool ticketRouteUsable = ticketRoute != address(0) && messagingStorage.registry.isTrusted(ticketRoute);
+        address sendingGateway = ticketRouteUsable ? ticketRoute : receiptRoute;
 
-            emit EventsLib.ValidationRoutePinned(validationId, chainKey, finalRoute);
-        } else {
-            bool sameFinalRoute = pinned == finalRoute;
-            bool samePeer = s.pinnedPeers[validationId][chainKey] == keccak256(peer);
-            require(sameFinalRoute, ErrorsLib.ValidationAlreadyRouted(validationId, chainKey, pinned));
-            require(samePeer, ErrorsLib.ValidationAlreadyRouted(validationId, chainKey, pinned));
-        }
-
-        // A validation moves nothing on its own: sending it ahead of finality risks a validation the satellite
-        // executes and this chain then loses to a reorg. Its settlement is then never applied: the settlement
-        // intake finds no such validation and treats it as an emergency, see
-        // {ISettlementHandler-handleSettlement}. A fast gateway the registry dropped falls back to the final
-        // route rather than stranding issuance.
-        address fastRoute = s.fastRoutes[chainKey];
-        bool fastRouteUsable = fastRoute != address(0) && s.registry.isTrusted(fastRoute);
-        address sendingGateway = fastRouteUsable ? fastRoute : finalRoute;
-
-        sendId = _send(sendingGateway, peer, chainKey, MessageTypesLib.Message.COMPLIANCE_VALIDATION, body);
+        sendId = _send(sendingGateway, peer, chainKey, MessageTypesLib.Message.TICKET, body);
     }
 
-    /// @dev Sends one protocol message to this token's peer on `chainKey`, through its current final route. The
-    /// fast route is never used here: an instruction moves value, so it waits for the chain's finality.
-    ///
-    /// Fail-closed before anything leaves: a registry must be set, the chain must be routed, the routed
-    /// gateway must still be trusted at this instant, and the peer must be addressable.
-    function sendMessage(bytes32 chainKey, MessageTypesLib.Message messageType, bytes memory body)
-        external
-        returns (bytes32 sendId)
-    {
-        (address gateway, bytes memory peer) = _openRoute(layout(), chainKey);
+    /// @dev Sends a message for one half of a move on the chain's receipt route, at full finality, and pins the half
+    /// to that route and peer at its first send. A ticket goes where {_ticketPairOf} says, every other message where
+    /// {_owedHalfPairOf} says: only to the peer the half was pinned to, which holds it.
+    /// The bridge's declared finality is read on every send: the registry depth is only a label, and a bridge that
+    /// requests less than full finality would carry money out of a home block a reorg can still drop.
+    function sendOnReceiptRoute(
+        bytes32 chainKey,
+        bytes32 halfKey,
+        MessageTypesLib.Message messageType,
+        bytes memory body
+    ) external returns (bytes32 sendId) {
+        MessagingStorage storage messagingStorage = layout();
+        bool aTicket = messageType == MessageTypesLib.Message.TICKET;
+        address receiptRoute;
+        bytes memory peer;
+        if (aTicket) {
+            (receiptRoute, peer) = _ticketPairOf(messagingStorage, chainKey, halfKey);
+        } else {
+            (receiptRoute, peer) = _owedHalfPairOf(messagingStorage, chainKey, halfKey);
+        }
+        bool sendsAtFullFinality = IRequestedFinality(receiptRoute).requestedFinality() == FULL_FINALITY;
+        require(sendsAtFullFinality, ErrorsLib.WrongFinality(receiptRoute, chainKey));
 
-        sendId = _send(gateway, peer, chainKey, messageType, body);
+        sendId = _send(receiptRoute, peer, chainKey, messageType, body);
     }
 
     /* ----- Inbound ----- */
@@ -306,63 +375,94 @@ library TREXMessagingLib {
     /// @dev Attributes and admits one inbound delivery, and hands back what the token must act on.
     ///
     /// Everything that decides whether a message is accepted happens here: the envelope must decode, a
-    /// delivery under a nonzero receive id must be new (and is recorded), the type must be one a token receives,
-    /// and the author and the gateway must be the ones this message is expected from. A settlement comes from
-    /// the peer and gateway its validation was pinned to, or the current ones for an id this token never
-    /// dispatched; a burn proof for a recall still open comes from the peer and gateway that recall was
-    /// dispatched to, so a later route or peer change cannot strand it, and any other burn proof from the current
-    /// peer and route. A chain whose inbound is paused is refused last, once the message is attributed to it, so
-    /// the revert undoes the replay guard's record and the delivery stays deliverable. Acting on the message is
-    /// left to the token, since only it knows its compliance and its pause. The gateway's trust is the caller's check, made before this is reached, so a gateway the registry
-    /// no longer trusts is refused even when pinned.
-    /// @return messageType `SETTLEMENT_NOTIFICATION` or `BURN_PROOF`; anything else reverts.
-    /// @return chainKey The chain the message is attributed to.
-    /// @return body The still-encoded body, of the type `messageType` names.
+    /// delivery under a nonzero receive id must be new (and is recorded), the type must be a `RECEIPT`, the only one
+    /// a token receives, the author and the bridge must be the ones this message is expected from, and the bridge's
+    /// receiving policy must still admit that away chain at full finality only. A receipt comes from the bridge and
+    /// peer its half was pinned to, from the chain's current ones, or, inside the window of a planned change, from
+    /// its former ones. A blocked away chain is not refused here: its receipts are the compliance's to keep waiting.
+    /// Acting on the message is left to the token, since only it knows its compliance. That the bridge is a receipt
+    /// bridge is the caller's check, made before this is reached, so a distrusted bridge is refused even when pinned.
+    /// @return chainKey The chain the receipt is attributed to.
+    /// @return body The still-encoded `ReceiptMessage`.
     function acceptMessage(address gateway, bytes32 receiveId, bytes calldata sender, bytes calldata payload)
         external
-        returns (MessageTypesLib.Message messageType, bytes32 chainKey, bytes memory body)
+        returns (bytes32 chainKey, bytes memory body)
     {
         (bytes2 chainType, bytes calldata chainReference,) = InteroperableAddress.parseV1Calldata(sender);
         chainKey = MessageTypesLib.chainKey(chainType, chainReference);
 
-        MessagingStorage storage s = layout();
+        MessagingStorage storage messagingStorage = layout();
 
-        (messageType, body) = MessageTypesLib.decode(payload);
+        body = _receiptBodyOf(payload);
 
         // A zero id is a gateway naming no delivery, which ERC-7786 allows; recording it would refuse every later
-        // message from that gateway. Its deliveries are still deduplicated by what they carry: a settlement by
-        // its validation's status, a burn proof by its recall and the hash of the proof that settled it.
+        // message from that gateway. Its deliveries are still deduplicated by what they carry: a receipt by the hash
+        // home keeps per half.
         if (receiveId != bytes32(0)) {
-            require(!s.received[gateway][receiveId], ErrorsLib.MessageAlreadyReceived(gateway, receiveId));
-            s.received[gateway][receiveId] = true;
+            require(
+                !messagingStorage.received[gateway][receiveId], ErrorsLib.MessageAlreadyReceived(gateway, receiveId)
+            );
+            messagingStorage.received[gateway][receiveId] = true;
         }
 
-        // Everything a token receives reports value that moved, so it is taken from a final route only.
-        require(s.fastRoutes[chainKey] != gateway, ErrorsLib.GatewayIsFastRoute(gateway, chainKey));
+        _requireExpectedOrigin(messagingStorage, gateway, chainKey, sender, _halfKeyOf(body));
 
-        if (messageType == MessageTypesLib.Message.SETTLEMENT_NOTIFICATION) {
-            _requireExpectedOrigin(s, gateway, chainKey, sender, MessageTypesLib.decodeSettlement(body).validationId);
-        } else if (messageType == MessageTypesLib.Message.BURN_PROOF) {
-            _requireRecallOrigin(s, gateway, chainKey, sender, MessageTypesLib.decodeBurnProof(body).recallId);
-        } else {
-            revert ErrorsLib.MessageTypeNotInbound(messageType);
-        }
-
-        require(!s.inboundPaused[chainKey], ErrorsLib.ChainInboundPaused(chainKey));
+        // Everything a token receives reports value that moved, so the bridge must still wait for full finality.
+        AwayReceiptBridge storage awaySide = messagingStorage.awayReceiptBridges[chainKey][gateway];
+        _requireFullFinality(gateway, chainKey, awaySide.chainSelector, awaySide.bridge);
     }
 
-    /// @dev Hands an admitted settlement to `handler`, decoded, and reports the handler's verdict.
+    /// @dev The body of a payload that must be a `RECEIPT`, the only message a token receives.
+    function _receiptBodyOf(bytes calldata payload) private pure returns (bytes memory body) {
+        MessageTypesLib.Message messageType;
+        (messageType, body) = MessageTypesLib.decode(payload);
+        require(messageType == MessageTypesLib.Message.RECEIPT, ErrorsLib.MessageTypeNotInbound(messageType));
+    }
+
+    /// @dev The half a receipt body answers, see {MessageTypesLib-halfKeyOf}.
+    function _halfKeyOf(bytes memory body) private pure returns (bytes32) {
+        MessageTypesLib.ReceiptMessage memory receipt = MessageTypesLib.decodeSettlement(body);
+        return MessageTypesLib.halfKeyOf(receipt.ticketId, receipt.half);
+    }
+
+    /// @dev See {ITREXMessaging-checkReceiptOrigin}: the checks {acceptMessage} ran on the delivery, on the bridge
+    ///  and peer the compliance kept, and with the registry and the routes as they are now. The former pair is judged
+    ///  at `arrivedAt`: a receipt that came on it inside its window stays applicable after the window ends.
+    function checkReceiptOrigin(
+        bytes32 chainKey,
+        address bridge,
+        bytes32 senderPeerKey,
+        bytes32 halfKey,
+        uint64 arrivedAt
+    ) external view {
+        MessagingStorage storage messagingStorage = layout();
+        require(isReceiptBridge(bridge), ErrorsLib.NotAReceiptBridge(bridge));
+
+        bool fromThePinnedPair = _isFromThePinnedPair(messagingStorage, bridge, chainKey, senderPeerKey, halfKey);
+        bool fromTheFormerPair = _isFromTheFormerPair(messagingStorage, bridge, chainKey, senderPeerKey, arrivedAt);
+        if (!fromThePinnedPair && !fromTheFormerPair) {
+            require(senderPeerKey == keccak256(peerFor(chainKey)), ErrorsLib.PeerChanged(chainKey));
+            _requireCurrentRoute(messagingStorage, bridge, chainKey);
+        }
+
+        AwayReceiptBridge storage awaySide = messagingStorage.awayReceiptBridges[chainKey][bridge];
+        _requireFullFinality(bridge, chainKey, awaySide.chainSelector, awaySide.bridge);
+    }
+
+    /// @dev Hands an admitted receipt to `handler`, decoded, with the bridge and the peer that delivered it.
     ///
-    /// The token calls this from inside its own pause and reentrancy checks. Run by DELEGATECALL, so
-    /// the handler sees the token as its caller, which is the only caller a compliance accepts.
+    /// The token calls this from inside its own reentrancy check. Run by DELEGATECALL, so the handler sees the
+    /// token as its caller, which is the only caller a compliance accepts.
     /// @param handler The token's bound compliance.
-    /// @param body A settlement body, as {acceptMessage} returned it.
-    /// @return verdict `None`, or the pause the handler asks for on a replayed or never-issued settlement.
-    function forwardSettlement(address handler, bytes32 chainKey, bytes memory body)
-        external
-        returns (ISettlementHandler.Verdict verdict)
-    {
-        return ISettlementHandler(handler).handleSettlement(chainKey, MessageTypesLib.decodeSettlement(body));
+    /// @param body A receipt body, as {acceptMessage} returned it.
+    function forwardSettlement(
+        address handler,
+        bytes32 chainKey,
+        address bridge,
+        bytes32 senderPeerKey,
+        bytes memory body
+    ) external {
+        IReceiptHandler(handler).receiveReceipt(chainKey, bridge, senderPeerKey, MessageTypesLib.decodeSettlement(body));
     }
 
     /* ----- Storage ----- */
@@ -377,18 +477,20 @@ library TREXMessagingLib {
     /* ----- Private ----- */
 
     /// @dev Records the prefix behind a chain key the first time it is seen, and returns the key.
-    function _registerChain(MessagingStorage storage s, bytes2 chainType, bytes calldata chainReference)
+    function _registerChain(MessagingStorage storage messagingStorage, bytes2 chainType, bytes calldata chainReference)
         private
         returns (bytes32 chainKey)
     {
-        require(
-            chainReference.length > 0 && (chainType != MessageTypesLib.EVM_CHAIN_TYPE || chainReference[0] != 0x00),
-            ErrorsLib.InvalidChainReference(chainType, chainReference)
-        );
+        bool hasAReference = chainReference.length > 0;
+        require(hasAReference, ErrorsLib.InvalidChainReference(chainType, chainReference));
+        // An EVM chain id is a number: a leading zero byte would give one chain two keys.
+        bool anEvmChain = chainType == MessageTypesLib.EVM_CHAIN_TYPE;
+        bool referenceIsCanonical = !anEvmChain || chainReference[0] != 0x00;
+        require(referenceIsCanonical, ErrorsLib.InvalidChainReference(chainType, chainReference));
 
         chainKey = MessageTypesLib.chainKey(chainType, chainReference);
 
-        ChainPrefix storage chain = s.chains[chainKey];
+        ChainPrefix storage chain = messagingStorage.chains[chainKey];
         if (chain.chainReference.length == 0) {
             chain.chainType = chainType;
             chain.chainReference = chainReference;
@@ -410,79 +512,235 @@ library TREXMessagingLib {
         emit EventsLib.ProtocolMessageSent(messageType, chainKey, sendId);
     }
 
-    /// @dev Resolves the gateway and peer for `chainKey`
-    function _openRoute(MessagingStorage storage s, bytes32 chainKey)
+    /// @dev The receipt route and the peer a ticket goes to. The chain must be open on its receipt route
+    /// either way, since that is the route the receipt comes back through: the first send of the ticket records the
+    /// receipt route and the peer, and its receipt is then taken from that pair, the chain's current one, or its
+    /// former one inside the window of a planned change, so a later route or peer change does not strand it. An ask
+    /// for the receipt goes out through the pinned pair while that pair is the current one or the former one inside
+    /// its window, and through the current pair otherwise.
+    function _ticketPairOf(MessagingStorage storage messagingStorage, bytes32 chainKey, bytes32 halfKey)
+        private
+        returns (address receiptRoute, bytes memory peer)
+    {
+        (receiptRoute, peer) = _openRoute(messagingStorage, chainKey);
+
+        Pin storage pin = messagingStorage.pins[halfKey];
+        if (pin.bridge == address(0)) {
+            _pinTheHalf(pin, halfKey, chainKey, receiptRoute, peer);
+        } else if (_isTheFormerPairToAsk(messagingStorage, chainKey, pin)) {
+            // The away token that holds the ticket is the one that answers the ask: until the away side switches,
+            // that is the former peer, and its answer comes back on the former pair.
+            receiptRoute = pin.bridge;
+            peer = messagingStorage.formerReceiptRoutes[chainKey].peer;
+        }
+    }
+
+    /// @dev The receipt route and the peer a half that is not a ticket goes to. The chain must be open on its receipt
+    ///  route, as for {_ticketPairOf}. A half never sent is pinned to the current pair. A pinned half goes again only to
+    ///  its pinned peer, which holds it: any other peer would take it as a half it never saw and move the money a
+    ///  second time. It goes through its pinned bridge for as long as that is a receipt bridge, so a planned change
+    ///  strands nothing, and through the current route while its peer is still the chain's; otherwise it is refused.
+    function _owedHalfPairOf(MessagingStorage storage messagingStorage, bytes32 chainKey, bytes32 halfKey)
+        private
+        returns (address receiptRoute, bytes memory peer)
+    {
+        (receiptRoute, peer) = _openRoute(messagingStorage, chainKey);
+
+        Pin storage pin = messagingStorage.pins[halfKey];
+        bool neverSent = pin.bridge == address(0);
+        if (neverSent) {
+            _pinTheHalf(pin, halfKey, chainKey, receiptRoute, peer);
+            return (receiptRoute, peer);
+        }
+
+        bool pinnedBridgeStillCarries = isReceiptBridge(pin.bridge);
+        if (pinnedBridgeStillCarries) return (pin.bridge, pin.peer);
+
+        bool toThePinnedPeer = pin.peerKey == keccak256(peer);
+        require(toThePinnedPeer, ErrorsLib.PeerChanged(chainKey));
+    }
+
+    /// @dev Records the pair a half first leaves through. Never rewritten: there is no repin.
+    function _pinTheHalf(Pin storage pin, bytes32 halfKey, bytes32 chainKey, address receiptRoute, bytes memory peer)
+        private
+    {
+        pin.bridge = receiptRoute;
+        pin.peerKey = keccak256(peer);
+        pin.peer = peer;
+
+        emit EventsLib.HalfPinned(halfKey, chainKey, receiptRoute);
+    }
+
+    /// @dev The receipt route and the peer of `chainKey`, which must be open.
+    function _openRoute(MessagingStorage storage messagingStorage, bytes32 chainKey)
         private
         view
         returns (address gateway, bytes memory peer)
     {
-        gateway = s.routes[chainKey];
-        require(gateway != address(0) && s.registry.isTrusted(gateway), ErrorsLib.ChainNotOpen(chainKey));
+        gateway = messagingStorage.receiptRoutes[chainKey];
+        bool routeSet = gateway != address(0);
+        bool routeIsAReceiptBridge = isReceiptBridge(gateway);
+        require(routeSet, ErrorsLib.ChainNotOpen(chainKey));
+        require(routeIsAReceiptBridge, ErrorsLib.ChainNotOpen(chainKey));
 
         peer = peerFor(chainKey);
         require(peer.length > 0, ErrorsLib.ChainNotOpen(chainKey));
     }
 
-    /// @dev The pinned peer and gateway when this token dispatched `validationId` toward `chainKey`, else
-    ///  the current ones. A closed chain is refused first, pinned or not: closing it stops every settlement
-    ///  from it, and reopening the route lets them be delivered again. An id this token never dispatched
-    ///  there is not refused here: whether it was never issued, or issued from the reference side, is the
-    ///  settlement handler's question.
+    /// @dev The pinned bridge and peer of the half the receipt answers, the current ones of the chain it came from,
+    ///  or its former ones inside the window of a planned change. A closed chain is refused first, pinned or not:
+    ///  closing it stops every receipt from it, and opening the route again lets them be delivered. A half this token
+    ///  never sent has no pin and is taken from the current pair: whether it was sent, and to that chain, is the
+    ///  receipt handler's question.
     function _requireExpectedOrigin(
-        MessagingStorage storage s,
+        MessagingStorage storage messagingStorage,
         address gateway,
         bytes32 chainKey,
         bytes calldata sender,
-        bytes32 validationId
+        bytes32 halfKey
     ) private view {
-        require(s.routes[chainKey] != address(0), ErrorsLib.ChainNotOpen(chainKey));
+        bytes32 senderPeerKey = keccak256(sender);
+        bool fromThePinnedPair = _isFromThePinnedPair(messagingStorage, gateway, chainKey, senderPeerKey, halfKey);
+        if (fromThePinnedPair) return;
+        bool fromTheFormerPair =
+            _isFromTheFormerPair(messagingStorage, gateway, chainKey, senderPeerKey, uint64(block.timestamp));
+        if (fromTheFormerPair) return;
 
-        address pinned = s.pinnedRoutes[validationId][chainKey];
-        if (pinned == address(0)) {
-            _requireCurrentPeer(chainKey, sender);
-            _requireCurrentRoute(s, gateway, chainKey);
-            return;
-        }
-        require(keccak256(sender) == s.pinnedPeers[validationId][chainKey], ErrorsLib.SenderNotPeer(chainKey, sender));
-        require(pinned == gateway, ErrorsLib.GatewayNotPinned(gateway, validationId, chainKey));
+        _requireCurrentPeer(chainKey, sender);
+        _requireCurrentRoute(messagingStorage, gateway, chainKey);
+    }
+
+    /// @dev Whether `gateway` and the peer `senderPeerKey` are the pair the half was pinned to. A closed chain is
+    ///  refused first, pinned or not.
+    function _isFromThePinnedPair(
+        MessagingStorage storage messagingStorage,
+        address gateway,
+        bytes32 chainKey,
+        bytes32 senderPeerKey,
+        bytes32 halfKey
+    ) private view returns (bool) {
+        require(messagingStorage.receiptRoutes[chainKey] != address(0), ErrorsLib.ChainNotOpen(chainKey));
+
+        Pin storage pin = messagingStorage.pins[halfKey];
+        return pin.bridge == gateway && pin.peerKey == senderPeerKey;
     }
 
     function _requireCurrentPeer(bytes32 chainKey, bytes calldata sender) private view {
         require(keccak256(sender) == keccak256(peerFor(chainKey)), ErrorsLib.SenderNotPeer(chainKey, sender));
     }
 
-    /// @dev The peer and gateway the recall was dispatched to while it is open; the current ones once it is not,
-    ///  so a settled or never-issued id still reaches the token's duplicate and replay handling. A closed chain is
-    ///  refused first, as for a settlement: closing it stops every proof from it until a route is set again.
-    function _requireRecallOrigin(
-        MessagingStorage storage s,
+    /// @dev The receiving policy of `bridge` must admit messages from the away chain's receipt bridge at full
+    ///  finality only. A policy that admits less would let a receipt reach home that an away chain reorg can
+    ///  still undo, and the token never sees the finality a message used, so it reads the policy itself.
+    function _requireFullFinality(
+        address bridge,
+        bytes32 chainKey,
+        uint64 awayChainSelector,
+        bytes memory awayReceiptBridge
+    ) private view {
+        (,,, bytes4 allowedFinality) = IReceivingPolicy(bridge)
+            .getCCVsAndFinalityConfig(awayChainSelector, awayReceiptBridge);
+        require(allowedFinality == FULL_FINALITY, ErrorsLib.WrongFinality(bridge, chainKey));
+    }
+
+    function _requireCurrentRoute(MessagingStorage storage messagingStorage, address gateway, bytes32 chainKey)
+        private
+        view
+    {
+        require(messagingStorage.receiptRoutes[chainKey] == gateway, ErrorsLib.BridgeNotOnRoute(gateway, chainKey));
+    }
+
+    /// @dev Whether `gateway` and the peer `senderPeerKey` are the away chain's former pair, inside the window of its
+    ///  planned change at `arrivedAt`. Taken for every receipt then, whatever pair its half was pinned to.
+    function _isFromTheFormerPair(
+        MessagingStorage storage messagingStorage,
         address gateway,
         bytes32 chainKey,
-        bytes calldata sender,
-        uint256 recallId
-    ) private view {
-        require(s.routes[chainKey] != address(0), ErrorsLib.ChainNotOpen(chainKey));
+        bytes32 senderPeerKey,
+        uint64 arrivedAt
+    ) private view returns (bool) {
+        FormerRoute storage former = messagingStorage.formerReceiptRoutes[chainKey];
+        bool sameBridge = former.bridge == gateway;
+        bool samePeer = keccak256(former.peer) == senderPeerKey;
+        if (!sameBridge || !samePeer) return false;
+        return arrivedAt < _formerPairEndsAt(chainKey, former);
+    }
 
-        TokenLedgerLib.PendingRecall storage recall = TokenLedgerLib.layout().recalls[recallId];
-        if (recall.amount == 0) {
-            _requireCurrentPeer(chainKey, sender);
-            _requireCurrentRoute(s, gateway, chainKey);
-            return;
+    /// @dev Whether an ask for the receipt of the half pinned to `pin` goes to the former pair: the pin is that pair,
+    ///  its window still runs, and its bridge is still a receipt bridge, so the answer can land.
+    function _isTheFormerPairToAsk(MessagingStorage storage messagingStorage, bytes32 chainKey, Pin storage pin)
+        private
+        view
+        returns (bool)
+    {
+        bool pinnedToTheFormerPair =
+            _isFromTheFormerPair(messagingStorage, pin.bridge, chainKey, pin.peerKey, uint64(block.timestamp));
+        return pinnedToTheFormerPair && isReceiptBridge(pin.bridge);
+    }
+
+    /// @dev Planned changes of route or peer on one away chain stay a window apart: a second change would drop the
+    ///  former pair while receipts sent on it may still be on their way, and tickets pinned to it would be asked of
+    ///  an away token that never saw them. A closed route keeps no new pair, so it drops nothing and may be set again
+    ///  at once, see {_keepTheFormerRoute}.
+    function _requireNoChangeInsideTheWindow(MessagingStorage storage messagingStorage, bytes32 chainKey) private view {
+        bool chainHasARoute = messagingStorage.receiptRoutes[chainKey] != address(0);
+        if (!chainHasARoute) return;
+        FormerRoute storage former = messagingStorage.formerReceiptRoutes[chainKey];
+        bool keepsAFormerPair = former.bridge != address(0);
+        if (!keepsAFormerPair) return;
+        uint64 allowedAt = _formerPairEndsAt(chainKey, former);
+        require(block.timestamp >= allowedAt, ErrorsLib.RouteChangedTooRecently(chainKey, allowedAt));
+    }
+
+    /// @dev Keeps the route and peer an open away chain has now as its former pair, for one window. Home changes
+    ///  first: the away token switches after, and the receipts it sent before switching arrive on this pair. A
+    ///  closed or never routed chain takes no receipt, so it has nothing to keep.
+    function _keepTheFormerRoute(MessagingStorage storage messagingStorage, bytes32 chainKey) private {
+        address currentBridge = messagingStorage.receiptRoutes[chainKey];
+        if (currentBridge == address(0)) return;
+
+        bytes memory currentPeer = peerFor(chainKey);
+        FormerRoute storage former = messagingStorage.formerReceiptRoutes[chainKey];
+        former.bridge = currentBridge;
+        former.changedAt = uint64(block.timestamp);
+        former.peer = currentPeer;
+    }
+
+    /// @dev Until when `former` is taken: four of the chain's waiting times after its change, the waiting time read
+    ///  as it is now, so changing it moves the end of a window already running.
+    function _formerPairEndsAt(bytes32 chainKey, FormerRoute storage former) private view returns (uint64) {
+        return former.changedAt + _changeWindowOf(chainKey);
+    }
+
+    /// @dev Four waiting times of the away chain, read from the compliance on every use: the compliance owns the
+    ///  waiting time, so it is never copied here.
+    function _changeWindowOf(bytes32 chainKey) private view returns (uint64) {
+        address compliance = address(IERC3643(address(this)).compliance());
+        uint64 waitingTime = ITickets(compliance).waitingTimeOf(chainKey);
+        return WAITING_TIMES_AFTER_A_CHANGE * waitingTime;
+    }
+
+    /// @dev Empty restores the default; anything else must be a canonical envelope for this very chain, whose prefix is
+    ///  recorded on first sight. An EVM account is 20 bytes: a gateway reports its sender that way, so any other
+    ///  length could never match.
+    function _requireValidPeer(MessagingStorage storage messagingStorage, bytes32 chainKey, bytes calldata peer)
+        private
+    {
+        if (peer.length > 0) {
+            (bytes2 chainType, bytes calldata chainReference, bytes calldata account) =
+                InteroperableAddress.parseV1Calldata(peer);
+
+            bool hasAccount = account.length > 0;
+            bool noTrailingBytes = peer.length == ERC7930_V1_FIXED_LENGTH + chainReference.length + account.length;
+            bool accountFitsItsChain = chainType != MessageTypesLib.EVM_CHAIN_TYPE || account.length == 20;
+            require(hasAccount && noTrailingBytes && accountFitsItsChain, ErrorsLib.InvalidPeer(peer));
+
+            bytes32 peerChainKey = _registerChain(messagingStorage, chainType, chainReference);
+            require(peerChainKey == chainKey, ErrorsLib.PeerChainMismatch(chainKey, peerChainKey));
+        } else {
+            // Nothing to restore on a chain the token has never seen, and the write would be a noop.
+            require(messagingStorage.chains[chainKey].chainReference.length > 0, ErrorsLib.ChainNotRegistered(chainKey));
         }
-        require(keccak256(sender) == recall.peerKey, ErrorsLib.SenderNotPeer(chainKey, sender));
-        require(recall.gateway == gateway, ErrorsLib.GatewayNotPinned(gateway, bytes32(recallId), chainKey));
-    }
-
-    /// @dev One gateway cannot be both routes of a chain, or the fast one would carry what must wait for finality.
-    /// @param gateway the route being set, zero when it is being unset
-    /// @param otherRoute the chain's other route as it stands
-    function _requireDistinctRoutes(bytes32 chainKey, address gateway, address otherRoute) private pure {
-        bool unsetsTheRoute = gateway == address(0);
-        require(unsetsTheRoute || gateway != otherRoute, ErrorsLib.FastRouteIsFinalRoute(chainKey, gateway));
-    }
-
-    function _requireCurrentRoute(MessagingStorage storage s, address gateway, bytes32 chainKey) private view {
-        require(s.routes[chainKey] == gateway, ErrorsLib.GatewayNotRouted(gateway, chainKey));
     }
 
 }

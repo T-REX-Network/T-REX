@@ -66,14 +66,23 @@ import { ITrustedGatewayRegistry } from "./ITrustedGatewayRegistry.sol";
 
 /**
  * @title TrustedGatewayRegistry
- * @dev The network's set of vetted ERC-7786 gateways.
+ * @dev The network's record of reviewed ERC-7786 bridges.
  *
  * A network singleton, deployed once per deployment and shared by every token. It is deliberately not
- * upgradeable and holds nothing but the set.
+ * upgradeable and holds nothing but the records: whether each bridge is trusted, and the depth it waits for. A
+ * distrusted bridge is never trusted again.
  */
 contract TrustedGatewayRegistry is ITrustedGatewayRegistry, AccessManagedOwnable {
 
-    mapping(address gateway => bool) private _trusted;
+    /// @dev Whether a bridge is trusted, whether it was ever distrusted, and the depth it waits for (zero is full
+    ///  finality).
+    struct BridgeRecord {
+        bool trusted;
+        bool distrusted;
+        uint64 depth;
+    }
+
+    mapping(address bridge => BridgeRecord record) private _records;
 
     constructor(address accessManager) AccessManagedOwnable(accessManager) {
         // The same line `setAuthority` holds later: an address with no code answers no to every `restricted` call.
@@ -81,17 +90,27 @@ contract TrustedGatewayRegistry is ITrustedGatewayRegistry, AccessManagedOwnable
     }
 
     /// @inheritdoc ITrustedGatewayRegistry
-    function setTrustedGateway(address gateway, bool trusted) external restricted {
-        require(gateway != address(0), ErrorsLib.ZeroAddress());
+    function setTrustedGateway(address bridge, bool trusted, uint64 depth) external restricted {
+        require(bridge != address(0), ErrorsLib.ZeroAddress());
+        BridgeRecord storage record = _records[bridge];
+        bool trustsADistrustedBridge = trusted && record.distrusted;
+        require(!trustsADistrustedBridge, ErrorsLib.BridgeDistrusted(bridge));
 
-        _trusted[gateway] = trusted;
+        record.trusted = trusted;
+        record.depth = depth;
+        if (!trusted) record.distrusted = true;
 
-        emit EventsLib.TrustedGatewaySet(gateway, trusted);
+        emit EventsLib.TrustedGatewaySet(bridge, trusted, depth);
     }
 
     /// @inheritdoc ITrustedGatewayRegistry
-    function isTrusted(address gateway) external view returns (bool) {
-        return _trusted[gateway];
+    function isTrusted(address bridge) public view returns (bool) {
+        return _records[bridge].trusted;
+    }
+
+    /// @inheritdoc ITrustedGatewayRegistry
+    function depthOf(address bridge) external view returns (uint64) {
+        return _records[bridge].depth;
     }
 
 }

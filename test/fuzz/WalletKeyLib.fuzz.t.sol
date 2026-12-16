@@ -57,7 +57,9 @@ contract WalletKeyLibFuzzTest is Test {
         lib = new WalletKeyLibCaller();
     }
 
+    /// @dev Chain id 0 is no EVM chain, so its envelope is not canonical.
     function testFuzz_canonicalEnvelopeKeysToItsHash(address wallet, uint64 chainId) public view {
+        chainId = uint64(bound(chainId, 1, type(uint64).max));
         bytes memory envelope = InteroperableAddress.formatEvmV1(chainId, wallet);
         assertEq(lib.canonicalKey(envelope), keccak256(envelope));
     }

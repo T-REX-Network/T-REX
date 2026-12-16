@@ -185,11 +185,24 @@ contract WalletKeyLibUnitTest is Test {
         lib.canonicalKey(noChain);
     }
 
-    function test_canonicalKey_ChainZeroFormatsAsALoneZeroByte() public view {
+    /// @dev Chain id 0 formats as a lone zero byte, a zero-led chain reference: no EVM chain has it.
+    function test_canonicalKey_RevertWhen_EvmChainIdIsZero() public {
         bytes memory envelope = _evm(0, wallet);
-        (, bytes memory chainReference,) = lib.parse(envelope);
-        assertEq(chainReference, hex"00");
-        assertEq(lib.canonicalKey(envelope), keccak256(envelope));
+        _expectNonCanonical(envelope);
+        lib.canonicalKey(envelope);
+    }
+
+    /// @dev A wallet needs both a chain and an address: a non-EVM envelope with either one empty names no wallet.
+    function test_canonicalKey_RevertWhen_NonEvmChainReferenceIsEmpty() public {
+        bytes memory noChain = InteroperableAddress.formatV1(0x0002, "", hex"aa");
+        _expectNonCanonical(noChain);
+        lib.canonicalKey(noChain);
+    }
+
+    function test_canonicalKey_RevertWhen_NonEvmAddressIsEmpty() public {
+        bytes memory noAddress = InteroperableAddress.formatV1(0x0002, hex"01", "");
+        _expectNonCanonical(noAddress);
+        lib.canonicalKey(noAddress);
     }
 
     function test_canonicalKey_NonEvmChainReferenceMayStartWithZero() public view {

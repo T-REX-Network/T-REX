@@ -467,7 +467,7 @@ contract TREXFactory is ITREXFactory, AccessManagedOwnable {
         );
     }
 
-    /// @dev Assembles the creation bytecode of a stock OZ `BeaconProxy` pointed at `beacon` and
+    /// @dev Assembles the creation bytecode of a stock OpenZeppelin `BeaconProxy` pointed at `beacon` and
     ///  initialized atomically with `initData` inside the proxy constructor.
     function _beaconProxyBytecode(address beacon, bytes memory initData) private pure returns (bytes memory) {
         return bytes.concat(type(BeaconProxy).creationCode, abi.encode(beacon, initData));

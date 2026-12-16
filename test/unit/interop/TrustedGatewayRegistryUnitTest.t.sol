@@ -54,7 +54,7 @@ contract TrustedGatewayRegistryUnitTest is AccessManagerHelper {
     TrustedGatewayRegistry registry;
 
     address interopManager = makeAddr("InteropManager");
-    address gateway = makeAddr("Gateway");
+    address bridge = makeAddr("Bridge");
 
     function setUp() public {
         _deployPlatformManager();
@@ -81,68 +81,175 @@ contract TrustedGatewayRegistryUnitTest is AccessManagerHelper {
         new TrustedGatewayRegistry(eoa);
     }
 
-    function testGatewayIsNotTrustedByDefault() public view {
-        assertFalse(registry.isTrusted(gateway));
+    /* ----- Records ----- */
+
+    function test_isTrusted_isFalse_whenTheBridgeWasNeverSet() public view {
+        assertFalse(registry.isTrusted(bridge), "an unknown bridge is not trusted");
     }
 
-    function testManagerTrustsGateway() public {
-        vm.expectEmit(true, false, false, true, address(registry));
-        emit EventsLib.TrustedGatewaySet(gateway, true);
+    function test_setTrustedGateway_trustsTheBridgeAtItsDepth() public {
+        uint64 depth = 3;
 
+        vm.expectEmit(true, false, false, true, address(registry));
+        emit EventsLib.TrustedGatewaySet(bridge, true, depth);
         vm.prank(interopManager);
-        registry.setTrustedGateway(gateway, true);
+        registry.setTrustedGateway(bridge, true, depth);
 
-        assertTrue(registry.isTrusted(gateway));
+        assertTrue(registry.isTrusted(bridge), "the bridge is trusted");
+        assertEq(registry.depthOf(bridge), depth, "its reviewed depth is kept");
     }
 
-    function testManagerUntrustsGatewayInTheSameBlock() public {
+    function test_setTrustedGateway_trustsTheBridgeAtFullFinality() public {
+        vm.expectEmit(true, false, false, true, address(registry));
+        emit EventsLib.TrustedGatewaySet(bridge, true, 0);
+        vm.prank(interopManager);
+        registry.setTrustedGateway(bridge, true, 0);
+
+        assertTrue(registry.isTrusted(bridge), "the bridge is trusted");
+        assertEq(registry.depthOf(bridge), 0, "at full finality");
+    }
+
+    /// @dev A trusted bridge's depth may be set again: the registry is shared, so the new depth applies to every
+    ///  token at once.
+    function test_setTrustedGateway_setsTheDepthOfATrustedBridgeAgain() public {
         vm.startPrank(interopManager);
-        registry.setTrustedGateway(gateway, true);
+        registry.setTrustedGateway(bridge, true, 3);
 
         vm.expectEmit(true, false, false, true, address(registry));
-        emit EventsLib.TrustedGatewaySet(gateway, false);
+        emit EventsLib.TrustedGatewaySet(bridge, true, 0);
+        registry.setTrustedGateway(bridge, true, 0);
+        assertEq(registry.depthOf(bridge), 0, "the depth set again is read");
 
-        registry.setTrustedGateway(gateway, false);
+        registry.setTrustedGateway(bridge, true, 5);
         vm.stopPrank();
 
-        assertFalse(registry.isTrusted(gateway));
+        assertTrue(registry.isTrusted(bridge), "the bridge stays trusted");
+        assertEq(registry.depthOf(bridge), 5, "the latest depth is read");
     }
 
-    function testRedundantWriteKeepsStateAndStillEmits() public {
+    function test_setTrustedGateway_distrustCutsTheBridgeInTheSameBlock() public {
         vm.startPrank(interopManager);
-        registry.setTrustedGateway(gateway, true);
+        registry.setTrustedGateway(bridge, true, 0);
 
         vm.expectEmit(true, false, false, true, address(registry));
-        emit EventsLib.TrustedGatewaySet(gateway, true);
-
-        registry.setTrustedGateway(gateway, true);
+        emit EventsLib.TrustedGatewaySet(bridge, false, 0);
+        registry.setTrustedGateway(bridge, false, 0);
         vm.stopPrank();
 
-        assertTrue(registry.isTrusted(gateway));
+        assertFalse(registry.isTrusted(bridge), "no longer trusted");
     }
 
-    function testSetTrustedGatewayRevertsWhenNotInteropManager(address caller) public {
+    function test_setTrustedGateway_distrustsABridgeThatWasNeverTrusted() public {
+        vm.prank(interopManager);
+        registry.setTrustedGateway(bridge, false, 0);
+
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.BridgeDistrusted.selector, bridge));
+        vm.prank(interopManager);
+        registry.setTrustedGateway(bridge, true, 3);
+    }
+
+    /// @dev Only trusting a distrusted bridge is refused: distrusting it again changes nothing and does not revert.
+    function test_setTrustedGateway_distrustsADistrustedBridgeAgain() public {
+        vm.startPrank(interopManager);
+        registry.setTrustedGateway(bridge, true, 0);
+        registry.setTrustedGateway(bridge, false, 0);
+
+        vm.expectEmit(true, false, false, true, address(registry));
+        emit EventsLib.TrustedGatewaySet(bridge, false, 0);
+        registry.setTrustedGateway(bridge, false, 0);
+        vm.stopPrank();
+
+        assertFalse(registry.isTrusted(bridge), "still distrusted");
+    }
+
+    /* ----- Refusals ----- */
+
+    function test_setTrustedGateway_RevertWhen_TheBridgeWasDistrustedAtFullFinality() public {
+        vm.startPrank(interopManager);
+        registry.setTrustedGateway(bridge, true, 0);
+        registry.setTrustedGateway(bridge, false, 0);
+
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.BridgeDistrusted.selector, bridge));
+        registry.setTrustedGateway(bridge, true, 0);
+        vm.stopPrank();
+    }
+
+    function test_setTrustedGateway_RevertWhen_TheBridgeWasDistrustedAtADepth() public {
+        vm.startPrank(interopManager);
+        registry.setTrustedGateway(bridge, true, 3);
+        registry.setTrustedGateway(bridge, false, 0);
+
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.BridgeDistrusted.selector, bridge));
+        registry.setTrustedGateway(bridge, true, 3);
+        vm.stopPrank();
+    }
+
+    function test_depthOf_returnsTheRecordedDepth_whenTheBridgeIsNotTrusted() public {
+        assertEq(registry.depthOf(bridge), 0, "an unknown bridge reads depth zero");
+
+        vm.startPrank(interopManager);
+        registry.setTrustedGateway(bridge, true, 3);
+        registry.setTrustedGateway(bridge, false, 7);
+        vm.stopPrank();
+
+        assertFalse(registry.isTrusted(bridge), "the bridge is distrusted");
+        assertEq(registry.depthOf(bridge), 7, "a distrusted bridge still reads its recorded depth");
+    }
+
+    function test_setTrustedGateway_RevertWhen_TheBridgeIsZeroAtADepth() public {
+        vm.expectRevert(ErrorsLib.ZeroAddress.selector);
+        vm.prank(interopManager);
+        registry.setTrustedGateway(address(0), true, 3);
+    }
+
+    function test_setTrustedGateway_RevertWhen_TheBridgeIsZeroAtFullFinality() public {
+        vm.expectRevert(ErrorsLib.ZeroAddress.selector);
+        vm.prank(interopManager);
+        registry.setTrustedGateway(address(0), true, 0);
+    }
+
+    function test_setTrustedGateway_RevertWhen_TheDistrustedBridgeIsZero() public {
+        vm.expectRevert(ErrorsLib.ZeroAddress.selector);
+        vm.prank(interopManager);
+        registry.setTrustedGateway(address(0), false, 0);
+    }
+
+    /* ----- Who may ----- */
+
+    function test_fuzz_setTrustedGateway_RevertWhen_TheCallerIsNotTheInteropManagerAtFullFinality(address caller)
+        public
+    {
         vm.assume(caller != interopManager);
 
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, caller));
         vm.prank(caller);
-        registry.setTrustedGateway(gateway, true);
+        registry.setTrustedGateway(bridge, true, 0);
+    }
+
+    function test_fuzz_setTrustedGateway_RevertWhen_TheCallerIsNotTheInteropManagerAtADepth(address caller) public {
+        vm.assume(caller != interopManager);
+
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, caller));
+        vm.prank(caller);
+        registry.setTrustedGateway(bridge, true, 3);
+    }
+
+    function test_fuzz_setTrustedGateway_RevertWhen_TheCallerIsNotTheInteropManagerToDistrust(address caller) public {
+        vm.assume(caller != interopManager);
+
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, caller));
+        vm.prank(caller);
+        registry.setTrustedGateway(bridge, false, 0);
     }
 
     /// @dev The registry is network-level: no suite role reaches it, only INTEROP_MANAGER.
-    function testSetTrustedGatewayRevertsForAnotherSuiteRole() public {
+    function test_setTrustedGateway_RevertWhen_TheCallerHoldsASuiteRole() public {
         address owner = makeAddr("Owner");
         _grantOwnerRole(owner);
 
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, owner));
         vm.prank(owner);
-        registry.setTrustedGateway(gateway, true);
-    }
-
-    function testSetTrustedGatewayRevertsOnZeroGateway() public {
-        vm.expectRevert(ErrorsLib.ZeroAddress.selector);
-        vm.prank(interopManager);
-        registry.setTrustedGateway(address(0), true);
+        registry.setTrustedGateway(bridge, true, 0);
     }
 
     function testInteropManagerRoleIdIsUnique() public pure {
