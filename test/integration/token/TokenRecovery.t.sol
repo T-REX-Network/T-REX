@@ -41,7 +41,6 @@ pragma solidity 0.8.30;
 
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
 
-import { Vm } from "@forge-std/Vm.sol";
 import { Identity } from "@onchain-id/solidity/contracts/Identity.sol";
 import { IIdentityFactory } from "@onchain-id/solidity/contracts/factory/IIdentityFactory.sol";
 import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
@@ -289,7 +288,7 @@ contract TokenRecoveryTest is TREXSuiteTest {
         assertEq(token.getFrozenTokens(another), 0);
     }
 
-    /// @notice Should not emit AddressFrozen when new wallet is already frozen, and should leave the lost wallet frozen
+    /// @notice Should keep both wallets frozen when the new wallet is already frozen
     function test_recoveryAddress_Success_NewWalletAlreadyFrozen() public {
         // Freeze old wallet and new wallet
         vm.prank(agent);
@@ -297,19 +296,11 @@ contract TokenRecoveryTest is TREXSuiteTest {
         vm.prank(agent);
         token.setAddressFrozen(another, true);
 
-        vm.recordLogs();
         vm.prank(agent);
+        vm.expectEmit(true, true, true, false, address(token));
+        emit IERC3643.RecoverySuccess(bob, another, address(bobIdentity));
         token.recoveryAddress(bob, another, address(bobIdentity));
 
-        Vm.Log[] memory recoveryLogs = vm.getRecordedLogs();
-        bool recoverySucceeded = false;
-        for (uint256 i = 0; i < recoveryLogs.length; i++) {
-            if (recoveryLogs[i].topics.length == 0) continue;
-            bytes32 eventTopic = recoveryLogs[i].topics[0];
-            assertTrue(eventTopic != IERC3643.AddressFrozen.selector, "recovery emitted AddressFrozen");
-            if (eventTopic == IERC3643.RecoverySuccess.selector) recoverySucceeded = true;
-        }
-        assertTrue(recoverySucceeded, "recovery emitted RecoverySuccess");
         assertTrue(token.isFrozen(bob));
         assertTrue(token.isFrozen(another));
     }
