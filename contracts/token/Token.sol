@@ -519,7 +519,7 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
     ///  to the identity registry, and each known wallet must belong to `investorOnchainId`, and the move
     ///  reported to the modular compliance as an agent's movement, so the trackers can leave it out of what
     ///  they count against the investor. The steps are the base's, see {ERC3643Token-_recoveryAddress}; only
-    ///  the compliance call differs.
+    ///  the compliance call differs, and the lost wallet keeps its address freeze, see {_migrateAddressFrozen}.
     /// @dev Carries its own `nonReentrant` and `whenNotPaused` because it reimplements the base body instead
     ///  of calling `super`, like {_forcedTransfer}.
     function _recoveryAddress(address lostWallet, address newWallet, address investorOnchainId)
@@ -549,6 +549,14 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
 
         emit RecoverySuccess(lostWallet, newWallet, investorOnchainId);
         return true;
+    }
+
+    /// @dev Copies the lost wallet's address freeze onto the new wallet and leaves the lost wallet frozen. A lost
+    ///  wallet bound only through the IdentityFactory is not deleted by recovery and stays verified, so lifting
+    ///  its freeze would hand a working wallet back to whoever holds its key.
+    function _migrateAddressFrozen(address lostWallet, address newWallet) internal override {
+        bool newWalletNeedsTheFreeze = _isFrozen(lostWallet) && !_isFrozen(newWallet);
+        if (newWalletNeedsTheFreeze) _setAddressFrozen(newWallet, true, address(this));
     }
 
     /// @dev Adds the T-REX `ForcedTransfer` event to the standard forced transfer. It is emitted before

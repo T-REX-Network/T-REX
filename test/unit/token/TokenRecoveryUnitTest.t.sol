@@ -206,13 +206,11 @@ contract TokenRecoveryUnitTest is TokenBaseUnitTest {
         mockIdentityRegistryRegisterIdentity(newWallet, IIdentity(investorOnchainId), 0);
 
         vm.expectEmit(true, true, true, true, address(token));
-        emit IERC3643.AddressFrozen(lostWallet, false, address(token));
-        vm.expectEmit(true, true, true, true, address(token));
         emit IERC3643.AddressFrozen(newWallet, true, address(token));
         vm.prank(agent);
         token.recoveryAddress(lostWallet, newWallet, investorOnchainId);
 
-        assertFalse(token.isFrozen(lostWallet));
+        assertTrue(token.isFrozen(lostWallet));
         assertTrue(token.isFrozen(newWallet));
     }
 

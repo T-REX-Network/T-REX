@@ -288,7 +288,7 @@ contract TokenRecoveryTest is TREXSuiteTest {
         assertEq(token.getFrozenTokens(another), 0);
     }
 
-    /// @notice Should not emit AddressFrozen when new wallet is already frozen
+    /// @notice Should keep both wallets frozen when the new wallet is already frozen
     function test_recoveryAddress_Success_NewWalletAlreadyFrozen() public {
         // Freeze old wallet and new wallet
         vm.prank(agent);
@@ -296,15 +296,51 @@ contract TokenRecoveryTest is TREXSuiteTest {
         vm.prank(agent);
         token.setAddressFrozen(another, true);
 
-        // Recovery should not emit AddressFrozen for new wallet since it's already frozen
         vm.prank(agent);
-        vm.expectEmit(true, true, true, false, address(token));
-        emit IERC3643.AddressFrozen(bob, false, address(token));
         vm.expectEmit(true, true, true, false, address(token));
         emit IERC3643.RecoverySuccess(bob, another, address(bobIdentity));
         token.recoveryAddress(bob, another, address(bobIdentity));
 
+        assertTrue(token.isFrozen(bob));
         assertTrue(token.isFrozen(another));
+    }
+
+    /// @notice Should leave the lost wallet frozen when the IdentityFactory alone binds it to the investor. Recovery
+    ///         cannot delete that binding, so the lost wallet stays verified, and only its freeze keeps whoever holds
+    ///         its key from receiving and moving tokens as the investor.
+    function test_recoveryAddress_Success_FactoryOnlyLostWalletStaysFrozenAndCannotReceiveOrSend() public {
+        Account memory lostAccount = makeAccount("factoryOnlyLostWallet");
+        address lostWallet = lostAccount.addr;
+        _linkSatelliteWallet(bobIdentity, block.chainid, lostAccount);
+        assertFalse(identityRegistry.isLocallyRegistered(lostWallet));
+
+        vm.prank(agent);
+        token.mint(lostWallet, 100);
+        vm.prank(agent);
+        token.setAddressFrozen(lostWallet, true);
+
+        vm.prank(agent);
+        token.recoveryAddress(lostWallet, another, address(bobIdentity));
+
+        assertEq(token.balanceOf(another), 100);
+        assertTrue(token.isFrozen(another));
+        assertTrue(identityRegistry.isVerified(lostWallet), "the factory binding survives recovery");
+        assertTrue(token.isFrozen(lostWallet), "the agent's freeze survives recovery");
+
+        uint256 charlieTransferAmount = 50;
+        vm.prank(agent);
+        token.mint(charlie, charlieTransferAmount);
+        vm.prank(charlie);
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.FrozenWallet.selector, lostWallet));
+        token.transfer(lostWallet, charlieTransferAmount);
+
+        // A mint skips the freeze check, so the lost wallet can still be credited; its key cannot move it.
+        uint256 creditedAfterRecovery = 30;
+        vm.prank(agent);
+        token.mint(lostWallet, creditedAfterRecovery);
+        vm.prank(lostWallet);
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.FrozenWallet.selector, lostWallet));
+        token.transfer(bob, creditedAfterRecovery);
     }
 
     /// @notice Should recover when only new wallet is in registry (not lost wallet)
