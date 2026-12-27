@@ -245,8 +245,12 @@ contract ModularCompliance is
 
     /**
      *  @dev see {IModularCompliance-callModuleFunction}.
+     *  Not `restricted`: a role of its own opens one module function to its holders, and every other call takes
+     *  the full check, so an owner granted with a delay still schedules it.
      */
-    function callModuleFunction(bytes calldata callData, address _module) public restricted {
+    function callModuleFunction(bytes calldata callData, address _module) public {
+        bool callerHoldsTheFunctionRole = _holdsModuleFunctionRole(msg.sender, bytes4(callData));
+        if (!callerHoldsTheFunctionRole) _checkCanCall(msg.sender, _msgData());
         _callModuleFunction(callData, _module);
     }
 
@@ -481,6 +485,14 @@ contract ModularCompliance is
     /// @dev Takes a module out of every list it sits in, without calling into it.
     function _removeModule(address _module) internal {
         ModuleSetLib.removeModule(_module);
+    }
+
+    /// @dev Whether the AccessManager gave `moduleFunction` a role on this compliance and `caller` holds it with no
+    ///  delay. A function with no role answers `ADMIN_ROLE`, 0, which must not open it to the manager's admins.
+    function _holdsModuleFunctionRole(address caller, bytes4 moduleFunction) private view returns (bool) {
+        bool functionHasItsOwnRole =
+            IAccessManager(authority()).getTargetFunctionRole(address(this), moduleFunction) != 0;
+        return functionHasItsOwnRole && _canCallSelector(caller, moduleFunction);
     }
 
     /// @dev Forwards `callData` to a bound `_module`. No caller check: wrappers enforce it.

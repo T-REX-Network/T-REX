@@ -131,7 +131,10 @@ interface IModularCompliance is IERC3643Compliance {
      *  can be called only on bound modules
      *  @param callData the bytecode for interaction with the module, abi encoded
      *  @param _module The address of the module
-     *  Restricted to the configured AccessManager role (OWNER).
+     *  Restricted to the configured AccessManager role (OWNER), or to the role the AccessManager gives the module
+     *  function on this compliance: `setTargetFunctionRole(compliance, [moduleFunction], role)`. The role opens
+     *  that function on every module bound here, and its holders need it with no execution delay.
+     *  Never give a role to a module's `multicall`: it runs any other function of the module.
      *  emits a `ModuleInteraction` event
      */
     function callModuleFunction(bytes calldata callData, address _module) external;
