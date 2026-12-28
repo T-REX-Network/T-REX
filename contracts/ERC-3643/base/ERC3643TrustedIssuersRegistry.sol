@@ -77,7 +77,9 @@ abstract contract ERC3643TrustedIssuersRegistry is IERC3643TrustedIssuersRegistr
     using EnumerableSet for EnumerableSet.AddressSet;
     using EnumerableSet for EnumerableSet.UintSet;
 
-    /// @custom:storage-location erc7201:erc3643.storage.TrustedIssuersRegistry
+    /// @dev OpenZeppelin's namespace and field order, so swapping in its upgradeable registry reads this
+    ///  state in place instead of needing a per-contract storage migration.
+    /// @custom:storage-location erc7201:openzeppelin.storage.ERC3643TrustedIssuersRegistry
     struct ERC3643TrustedIssuersRegistryStorage {
         /// @dev All registered trusted issuer addresses.
         EnumerableSet.AddressSet trustedIssuers;
@@ -89,9 +91,9 @@ abstract contract ERC3643TrustedIssuersRegistry is IERC3643TrustedIssuersRegistr
         mapping(uint256 topic => EnumerableSet.AddressSet) claimTopicsToTrustedIssuers;
     }
 
-    // keccak256(abi.encode(uint256(keccak256("erc3643.storage.TrustedIssuersRegistry")) - 1)) & ~bytes32(uint256(0xff));
+    // keccak256(abi.encode(uint256(keccak256("openzeppelin.storage.ERC3643TrustedIssuersRegistry")) - 1)) & ~bytes32(uint256(0xff));
     bytes32 private constant TRUSTED_ISSUERS_REGISTRY_STORAGE_LOCATION =
-        0x58a7ad278b8ace1eb0e9c3892258e09577cfdd8d75b47f8418fdf561b2770b00;
+        0xab0bc1dc958279c35baccc01b8bf9aff4ecab8d7b819575d5ea72539e92ecc00;
 
     /// @inheritdoc IERC3643TrustedIssuersRegistry
     function addTrustedIssuer(address _trustedIssuer, uint256[] calldata _claimTopics) external virtual {

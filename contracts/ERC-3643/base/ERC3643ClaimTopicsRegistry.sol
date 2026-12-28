@@ -75,14 +75,16 @@ abstract contract ERC3643ClaimTopicsRegistry is IERC3643ClaimTopicsRegistry {
 
     using EnumerableSet for EnumerableSet.UintSet;
 
-    /// @custom:storage-location erc7201:erc3643.storage.ClaimTopicsRegistry
+    /// @dev OpenZeppelin's namespace and field order, so swapping in its upgradeable registry reads this
+    ///  state in place instead of needing a per-contract storage migration.
+    /// @custom:storage-location erc7201:openzeppelin.storage.ERC3643ClaimTopicsRegistry
     struct ERC3643ClaimTopicsRegistryStorage {
         EnumerableSet.UintSet claimTopics;
     }
 
-    // keccak256(abi.encode(uint256(keccak256("erc3643.storage.ClaimTopicsRegistry")) - 1)) & ~bytes32(uint256(0xff));
+    // keccak256(abi.encode(uint256(keccak256("openzeppelin.storage.ERC3643ClaimTopicsRegistry")) - 1)) & ~bytes32(uint256(0xff));
     bytes32 private constant CLAIM_TOPICS_REGISTRY_STORAGE_LOCATION =
-        0xf733c3a0e1c477ac68147f80e659cc05e7e57f7c461b47d14f8d9811f4c72700;
+        0x157be163ccf5f30df6fb16a1ca654ed162a466bf78801b574ee9c391108f8600;
 
     /// @inheritdoc IERC3643ClaimTopicsRegistry
     function addClaimTopic(uint256 _claimTopic) external virtual {
