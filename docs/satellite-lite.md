@@ -344,8 +344,11 @@ those four waiting times. A second planned change of route or peer on that chain
 former pair, so the token refuses it (`RouteChangedTooRecently(chainKey, allowedAt)`). Moving a chain to a new bridge
 and a new away token is therefore two planned changes, four waiting times apart: `setReceiptRoute` first, then
 `setPeer` once its window ended, or the other way round. The same bridge or the same peer set again is no change: it
-is never refused and keeps the former pair (`setReceiptRoute` with the same bridge only writes its away side again). A
-change while the route is closed keeps no former pair, and a closed route is set again at once.
+is never refused and keeps the former pair (`setReceiptRoute` with the same bridge only writes its away side again).
+The peer compared is the one receipts come from, so a chain's default peer written out in full, or a peer equal to the
+default emptied, is the same peer. A
+change while the route is closed keeps no former pair, and a closed route is set again at once. The pair open at the
+close is dropped, and its halves go to close by hand: closing and reopening is not a quick way to swap a route.
 
 A planned peer change to a new away token address that does not carry the old one's stored receipts needs one more
 step: every open ticket pinned to the old peer is reconciled (its receipt applied, or the ticket cancelled after an
@@ -381,12 +384,12 @@ Closing a receipt route that is already closed changes nothing and emits `Receip
 | a second-half receipt for an id home has no record of | `ReceiptUnknown`, consumed, nothing written, nothing blocked |
 | a good receipt that cannot be applied yet: the token stopped, its away chain blocked, or the sender's away balance too low (for a receipt with no ticket, its away balance and the uncounted credit it may carry) | `ReceiptWaiting`, consumed and kept under its half with the bridge and peer that brought it, nothing blocked; anyone applies it with `applyWaitingReceipt` once it can be, after the route check runs again on that bridge and peer; the same receipt delivered again then applies it too |
 | 6: wrong wallets, a chain the ticket was not sent to, or a half home never sent | `ReceiptRefused` (`WrongWallets`, `WrongChain`, `HalfNotSent`), consumed, nothing applied, the compliance blocks that away chain; the ticket stands |
-| 9: a move out's receipt from a chain the half was not sent to, naming a sender, minting another amount, or minting an older half; or any receipt naming no sender, a zero answer included, for a half that burns (any half of an open bring home, or the latest half of a hold's cancel while its bring home is out) | `ReceiptRefused` (`WrongChain`, `WrongWallets`, `WrongMoveOut`, `HalfNotSent`, `AnotherBody`), consumed, nothing applied, the compliance blocks that away chain |
+| 9: a move out's receipt from a chain the half was not sent to, naming a sender, minting another amount, or minting an older half, or minting once close by hand ended the money; or any receipt naming no sender, a zero answer included, for a half that burns (any half of an open bring home, or the latest half of a hold's cancel while its bring home is out) | `ReceiptRefused` (`WrongChain`, `WrongWallets`, `WrongMoveOut`, `HalfNotSent`, `AnotherBody`), consumed, nothing applied, the compliance blocks that away chain |
 | a move out's receipt with less gas left than home's send of a new half needs, where one is sent | reverts with `NotEnoughGasForTheSecondHalf` and stays deliverable: home asks for 550,000 gas left before that send |
 | a zero answer (`Expired`) that comes late for a half close by hand already decided, or for an older half, judged against the wallet that half was sent to | `ReceiptApplied`, consumed, nothing changes, nothing blocked |
 | 5: a ticket's receipt that moved something, with an amount outside the range, or other terms echoed, under home's own ask block hash; or, under another ask block hash, a copy above `requestedMax` or the per-ticket cap, or any copy at all of a ticket that waited for an approval | applied as it happened, then the compliance blocks that away chain |
 | 3: a still open answer on home's own ask block hash echoing another valid until | `ReceiptRefused` (`AnotherValidUntil`), consumed, nothing applied, the compliance blocks that away chain |
-| 10: a bring home's receipt from another chain, for another wallet, naming a receiver, burning more than the bring home's amount, or burning for an older half | `ReceiptRefused` (`WrongChain`, `WrongWallets`, `AboveTheBringHome`, `HalfNotSent`), consumed, nothing applied, the compliance blocks that away chain |
+| 10: a bring home's receipt from another chain, for another wallet, naming a receiver, burning more than the bring home's amount, or burning for an older half; or any receipt naming a burned wallet, a zero answer included, for the latest half of money on hold with no bring home out (a move out, sent or not) | `ReceiptRefused` (`WrongChain`, `WrongWallets`, `AboveTheBringHome`, `HalfNotSent`), consumed, nothing applied, the compliance blocks that away chain |
 
 A receipt for a ticket home knows never reverts for what it carries: it is applied as it happened or refused, and
 consumed either way, see "Lanes". A receipt for an id home does not know blocks nobody: a first half is put on
@@ -446,11 +449,10 @@ on the bridge and peer that brought it, so one from a bridge distrusted meanwhil
   deleted while a satellite position is outstanding is re-registered first.
 - **A lost message is recovered by retry, not by write-off.** A bring home is not cancelled; it ends on its receipt,
   or by close by hand while its chain is closed.
-- **Lowering a per-ticket cap.** A receipt is judged against the cap in force when it lands, so a copy sent under
-  a higher cap could echo a maximum above a lowered one and block an honest chain. `setTicketLimits` therefore lowers
-  a chain's per-ticket cap only once the latest valid until of a ticket sent toward it has passed
-  (`PerTicketCapLoweredTooEarly`); every new ticket pushes that time forward, so the cap is lowered while asks are
-  paused. That time is home's own record: a home reorg that drops a ticket's send drops its valid until from it too.
+- **Lowering a per-ticket cap.** A lower cap holds for new tickets at once. A copy sent under the higher cap could
+  echo a maximum above the new one and block an honest chain, so copies from dropped home blocks, and money on hold
+  the same ask takes, are still judged against the former cap until `LONGEST_VALIDITY_WINDOW` (one day) plus four
+  waiting times after the lowering. For that time, a hostile away token is bounded by the former cap too.
 
 The residues OpenZeppelin's model accepts, which no rule here removes:
 

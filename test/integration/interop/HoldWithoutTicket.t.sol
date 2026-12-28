@@ -412,11 +412,11 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
     /// @notice A dropped copy above the away chain's per-ticket cap was executed all the same: the ask mined again
     ///         takes it as it happened, and the chain that made it is blocked. Nothing reverts.
     function test_askToMove_takesTheHeldReceiptAndBlocksTheChain_whenItPassesThePerTicketCap() public {
-        // The cap may be lowered once every ticket sent toward the chain is past its valid until.
-        vm.warp(block.timestamp + 1 days);
         uint256 perTicketCap = 1;
         vm.prank(deployer);
         boundCompliance.setTicketLimits(polygon, perTicketCap, perTicketCap);
+        // The cap it was lowered from is out of use.
+        vm.warp(block.timestamp + 1 days + 4 * POLYGON_WINDOW);
         (bytes32 ticketId, bytes32 salt, uint256 receiptIndex) = _droppedAsk(aliceOnPolygon, aliceSat, bobSat, TWO);
         polygonGateway.relay(receiptIndex);
 
@@ -430,6 +430,77 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
         assertEq(token.awayBalanceOf(bobSat), TWO, "counted for bob");
         assertTrue(boundCompliance.isAwayChainBlocked(polygon), "the chain that made the move is blocked");
         _assertHomeAgreesWithPolygon();
+    }
+
+    /// @notice The cap is lowered below money already on hold: the ask mined again takes it under the former cap, and
+    ///         the honest chain is not blocked.
+    function test_askToMove_takesTheHeldReceiptAndBlocksNobody_whenTheCapWasLoweredSince() public {
+        (bytes32 ticketId, bytes32 salt, uint256 receiptIndex) = _droppedAsk(aliceOnPolygon, aliceSat, bobSat, TWO);
+        polygonGateway.relay(receiptIndex);
+        uint256 perTicketCap = 1;
+        vm.prank(deployer);
+        boundCompliance.setTicketLimits(polygon, perTicketCap, perTicketCap);
+
+        _askAgain(aliceSat, bobSat, TWO, salt);
+
+        _assertStatus(ticketId, ITickets.TicketStatus.Done, "taken");
+        assertFalse(boundCompliance.isAwayChainBlocked(polygon), "an honest chain is not blocked");
+    }
+
+    /// @notice A hostile optimism parks a receipt under the id of Alice's polygon ask before it is mined, from a wallet
+    ///         that holds nothing. Polygon's honest receipt for that ticket is applied, and polygon is not blocked.
+    function test_receiveReceipt_appliesTheTicketsReceipt_whenAnotherChainParkedOneUnderItsId() public {
+        (bytes32 ticketId,) = _parkAReceiptFromOptimismThenAskOnPolygon();
+        _relayAll(polygonGateway);
+        vm.prank(aliceOnPolygon.addr);
+        polygonLite.execute(ticketId, FOUR);
+        _relayAll(polygonGateway);
+
+        _assertStatus(ticketId, ITickets.TicketStatus.Done, "polygon's receipt ends the ticket");
+        assertFalse(boundCompliance.isAwayChainBlocked(polygon), "polygon did nothing wrong");
+        _assertHomeAgreesWithPolygon();
+    }
+
+    /// @notice The parked receipt is judged before its sender's balance is read: anyone clears it, and it blocks the
+    ///         chain that sent it.
+    function test_applyWaitingReceipt_blocksTheChainThatParkedIt_whenItsSenderHoldsNothing() public {
+        (bytes32 ticketId, MessageTypesLib.ReceiptMessage memory parked) = _parkAReceiptFromOptimismThenAskOnPolygon();
+        bytes32 halfKey = MessageTypesLib.halfKeyOf(ticketId, 0);
+
+        vm.expectEmit(true, true, false, true, address(boundCompliance));
+        emit EventsLib.ReceiptRefused(
+            ticketId, optimism, parked.amount, parked.askBlockHash, ITickets.ReceiptRefusal.WrongChain
+        );
+        boundCompliance.applyWaitingReceipt(halfKey, parked);
+
+        assertEq(boundCompliance.waitingReceiptOf(halfKey).bodyHash, bytes32(0), "it no longer waits");
+        assertTrue(boundCompliance.isAwayChainBlocked(optimism), "the chain that parked it is blocked");
+        assertFalse(boundCompliance.isAwayChainBlocked(polygon), "polygon is not");
+    }
+
+    /// @notice The parked receipt answers nothing for the ticket, so it does not hold its cancel.
+    function test_cancelTickets_cancels_whileAnotherChainsReceiptIsParkedUnderTheId() public {
+        (bytes32 ticketId,) = _parkAReceiptFromOptimismThenAskOnPolygon();
+        vm.warp(uint256(boundCompliance.ticketOf(ticketId).validUntil) + POLYGON_WINDOW);
+        boundCompliance.sendTicket(ticketId, bobSat, "");
+        vm.warp(block.timestamp + POLYGON_WINDOW);
+
+        bytes32[] memory ticketIds = new bytes32[](1);
+        ticketIds[0] = ticketId;
+        boundCompliance.cancelTickets(ticketIds);
+
+        _assertStatus(ticketId, ITickets.TicketStatus.Cancelled, "cancelled");
+    }
+
+    /// @notice Taking the earlier hold makes the carried part the later sender's own money, so the later hold names
+    ///         the identity that sender has now.
+    function test_askToMove_writesTheLaterSendersIdentity_whenTheEarlierHoldIsTaken() public {
+        (, bytes32 laterId, bytes memory laterWallet) = _bookTwoDroppedAsksThroughAWalletLinkedLate(charlieSat);
+        assertEq(boundCompliance.ticketOf(laterId).fromIdentity, address(0), "booked with no sender identity");
+
+        _askAgain(aliceSat, laterWallet, TWO, _lastAliceSalt);
+
+        assertEq(boundCompliance.ticketOf(laterId).fromIdentity, address(bobIdentity));
     }
 
     /// @notice A hostile away token books another holder's money under Bob's own request id. Bob's ask must not take
@@ -1043,6 +1114,32 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
 
     /// @notice While the cancel's bring home is out, its half burns: a zero answer naming no sender cannot answer it.
     ///         It is refused and blocks polygon, so the honest burn receipt for that half still lands after it.
+    /// @notice Money on hold whose tokens left polygon is cancelled by a move out back to Alice: no bring home is ever
+    ///         sent for it. A zero answer naming a burned wallet for the cancel's half, sent before that half even
+    ///         left, is refused and blocks polygon, so the move out's honest receipt still lands after it.
+    function test_receiveReceipt_refusesAnExpiredBurnShapedReceipt_forTheCancelsMoveOutBackToTheSender() public {
+        (bytes32 ticketId,, uint256 receiptIndex) = _droppedAsk(aliceOnPolygon, aliceSat, bobOptimismSat, FOUR);
+        polygonGateway.relay(receiptIndex);
+        vm.warp(boundCompliance.ticketOf(ticketId).stopWaitingAt);
+        boundCompliance.cancelHold(ticketId);
+        MessageTypesLib.ReceiptMessage memory burnShaped = _receiptWithNoTicket(ticketId, bobOptimismSat, "", 0);
+        burnShaped.half = boundCompliance.ticketOf(ticketId).half;
+        burnShaped.answer = MessageTypesLib.ReceiptAnswer.Expired;
+        uint256 hostileIndex = _awayTokenSends(polygonGateway, polygonLite, burnShaped);
+
+        vm.expectEmit(true, true, false, true, address(boundCompliance));
+        emit EventsLib.ReceiptRefused(ticketId, polygon, 0, burnShaped.askBlockHash, ITickets.ReceiptRefusal.WrongChain);
+        polygonGateway.relay(hostileIndex);
+
+        assertTrue(boundCompliance.isAwayChainBlocked(polygon), "polygon is blocked");
+        _unblockPolygon();
+        boundCompliance.sendSecondHalf(ticketId, aliceSat);
+        _relayAll(polygonGateway);
+        _assertStatus(ticketId, ITickets.TicketStatus.Done, "the honest move out receipt ends the cancel");
+        assertEq(token.awayBalanceOf(aliceSat), ALICE_AWAY_BALANCE);
+        _assertHomeAgreesWithPolygon();
+    }
+
     function test_receiveReceipt_refusesAnExpiredMoveOutShapedReceipt_whileTheCancelsBringHomeIsOut() public {
         (bytes32 ticketId,, uint256 receiptIndex) = _droppedAsk(aliceOnPolygon, aliceSat, bobSat, FOUR);
         polygonGateway.relay(receiptIndex);
@@ -1416,6 +1513,20 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
 
     /// @dev Gives every identity `asksPerWindow` asks per day, the other limits out of reach, from a new window: the
     ///  set up's move out of Alice's home wallet was an ask of her identity.
+    /// @dev Optimism sends a receipt under the id Alice's next polygon ask will take, from a wallet that holds nothing,
+    ///  so it waits; the ask is then mined.
+    function _parkAReceiptFromOptimismThenAskOnPolygon()
+        private
+        returns (bytes32 ticketId, MessageTypesLib.ReceiptMessage memory parked)
+    {
+        bytes32 salt = _salt();
+        ticketId = _ticketId(aliceSat, bobSat, "", FOUR, FOUR, salt);
+        parked = _receiptWithNoTicket(ticketId, bobOptimismSat, bobSat, 1);
+        optimismGateway.relay(_awayTokenSends(optimismGateway, optimismLite, parked));
+        assertTrue(boundCompliance.waitingReceiptOf(ticketId).bodyHash != bytes32(0), "it waits");
+        _askAgain(aliceSat, bobSat, FOUR, salt);
+    }
+
     function _setAsksPerWindow(uint32 asksPerWindow) private {
         ITickets.AskLimits memory limits = ITickets.AskLimits({
             openTicketsPerIdentity: 100, asksPerIdentityPerWindow: asksPerWindow, askWindow: 1 days, smallestAmount: 1

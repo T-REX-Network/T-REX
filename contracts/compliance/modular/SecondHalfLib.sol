@@ -310,7 +310,9 @@ library SecondHalfLib {
         bool answersTheLatestHalf = receipt.half == ticket.half;
         if (!answersTheLatestHalf) return;
         if (receipt.amount == 0) {
-            ticket.secondHalfOwed = true;
+            // Once close by hand ended the money on hold, the late zero answer to its half changes nothing.
+            bool stillOnHold = ticket.status == ITickets.TicketStatus.OnHold;
+            if (stillOnHold) ticket.secondHalfOwed = true;
             return;
         }
         _finish(ticket, ticketId, receipt.to, token);

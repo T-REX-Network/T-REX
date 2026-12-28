@@ -106,7 +106,9 @@ interface ITREXMessaging {
     /// as its former pair and taken for every receipt during four waiting times of the away chain (read from the
     /// compliance), so the receipts the away token sends before it switches still land. A second planned change of
     /// the route or the peer inside that window would drop the former pair, so it is refused. The same bridge again
-    /// is no change: it only writes the away side again. A closed route has no pair to drop and is set again at once.
+    /// is no change: it only writes the away side again. A closed route is set again at
+    /// once, and the pair open at the close is dropped: its halves go to close by hand, so closing and reopening is not
+    /// a quick swap.
     ///
     /// Requirements:
     /// - The caller must hold the role bound to this selector by the AccessManager.

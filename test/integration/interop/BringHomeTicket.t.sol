@@ -314,6 +314,30 @@ contract BringHomeTicketTest is SecondHalvesSuiteTest {
         assertFalse(boundCompliance.ticketOf(id).secondHalfOwed, "no second burn order is owed");
     }
 
+    /// @notice Once what was burned goes back to the away wallet, half 2 is a move out: no burn was sent under it. A
+    ///         zero answer naming the burned wallet for half 2 is refused and blocks A, so the move out's honest
+    ///         receipt still lands after it.
+    function test_receiveReceipt_refusesAnExpiredBurnShapedReceipt_forTheMoveOutBackToTheAwayWallet() public {
+        bytes32 id = _bringHome(BROUGHT);
+        _revokeWallet(aliceIdentity, aliceHome);
+        _deliver(polygonGateway, _burned(id, 1, BROUGHT));
+        _assertStatus(id, ITickets.TicketStatus.OnHold);
+        uint256 index = _liteSettles(
+            polygonGateway, token, _bringHomeReceipt(id, 2, aliceOnA, 0, MessageTypesLib.ReceiptAnswer.Expired)
+        );
+
+        vm.expectEmit(true, true, false, true, address(boundCompliance));
+        emit EventsLib.ReceiptRefused(id, polygon, 0, bytes32(0), ITickets.ReceiptRefusal.AboveTheBringHome);
+        polygonGateway.relay(index);
+
+        assertTrue(boundCompliance.isAwayChainBlocked(polygon), "A is blocked");
+        vm.prank(agent);
+        boundCompliance.unblockAwayChain(polygon);
+        _deliver(polygonGateway, _minted(id, 2, aliceOnA, BROUGHT));
+        _assertStatus(id, ITickets.TicketStatus.Done);
+        assertEq(token.awayBalanceOf(aliceOnA), ALICE_ON_A, "the away wallet has it back");
+    }
+
     function test_receiveReceipt_refusesASecondBodyForTheSameHalf() public {
         bytes32 id = _bringHome(BROUGHT);
         _deliver(polygonGateway, _burned(id, 1, BROUGHT));

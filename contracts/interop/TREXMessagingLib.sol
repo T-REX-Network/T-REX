@@ -202,7 +202,15 @@ library TREXMessagingLib {
         if (peer.length > 0) {
             return peer;
         }
+        return _defaultPeerOf(messagingStorage, chainKey);
+    }
 
+    /// @dev The peer a chain with no peer set takes: this token's own address on an EVM chain, none on any other.
+    function _defaultPeerOf(MessagingStorage storage messagingStorage, bytes32 chainKey)
+        private
+        view
+        returns (bytes memory)
+    {
         ChainPrefix storage chain = messagingStorage.chains[chainKey];
         if (chain.chainType != MessageTypesLib.EVM_CHAIN_TYPE || chain.chainReference.length == 0) {
             return "";
@@ -295,8 +303,11 @@ library TREXMessagingLib {
     function setPeer(bytes32 chainKey, bytes calldata peer, bool replacesAHostilePeer) external {
         MessagingStorage storage messagingStorage = layout();
         _requireValidPeer(messagingStorage, chainKey, peer);
-        // The same peer again changes no pair. A hostile change is never refused: it drops the former pair anyway.
-        bool changesThePeer = keccak256(peer) != keccak256(messagingStorage.peers[chainKey]);
+        // The same peer again changes no pair, written out in full or left empty for the default. A hostile change is
+        // never refused: it drops the former pair anyway.
+        bytes memory nextPeer = peer;
+        if (peer.length == 0) nextPeer = _defaultPeerOf(messagingStorage, chainKey);
+        bool changesThePeer = keccak256(nextPeer) != keccak256(peerFor(chainKey));
         bool aPlannedChange = changesThePeer && !replacesAHostilePeer;
         if (aPlannedChange) _requireNoChangeInsideTheWindow(messagingStorage, chainKey);
 

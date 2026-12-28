@@ -57,6 +57,8 @@ import { ERC7786GatewayMock } from "test/integration/mocks/ERC7786GatewayMock.so
 contract ReceiptHandlerTest is InteropSuiteTest {
 
     uint256 internal constant ALICE_AWAY_BALANCE = 1000;
+    uint256 internal constant CAP_OF_TEN = 10;
+    uint256 internal constant CAP_OF_FIVE = 5;
 
     ERC7786GatewayMock internal polygonBridge;
     ERC7786GatewayMock internal optimismBridge;
@@ -370,6 +372,8 @@ contract ReceiptHandlerTest is InteropSuiteTest {
     ///         happened, but its older terms pass the per-ticket cap: the away chain is blocked.
     function test_receiveReceipt_blocksTheChain_whenOlderTermsPassThePerTicketCap() public {
         _setPerTicketCap(polygon, 1);
+        // The cap it was lowered from is out of use.
+        vm.warp(block.timestamp + 1 days + 4 * boundCompliance.waitingTimeOf(polygon));
         _setBobsCap(1);
         bytes32 ticketId = _ask(aliceOnPolygon, bobOnPolygon, 1, 2);
         assertEq(boundCompliance.ticketOf(ticketId).amountMax, 1, "narrowed to Bob's cap");
@@ -459,40 +463,45 @@ contract ReceiptHandlerTest is InteropSuiteTest {
         assertEq(boundCompliance.ticketLimitsOf(optimism).perTicketCap, TICKET_CAP, "per away chain");
     }
 
-    /// @notice A ticket sent under the higher cap may still be executed until its valid until, and its honest
-    ///         receipt would then pass the lower cap: the cap is lowered only once that time has come. Raising it is
-    ///         never held back.
-    function test_setTicketLimits_reverts_when_theCapIsLoweredBeforeTheLastTicketIsPastValidUntil() public {
-        _setPerTicketCap(polygon, 50);
-        bytes32 ticketId = _ask(aliceOnPolygon, bobOnPolygon, 10, 50);
-        uint64 validUntil = boundCompliance.ticketOf(ticketId).validUntil;
+    /// @notice A ticket of 10 goes out under a cap of 10 and is executed. A home reorg drops its block, the cap is
+    ///         lowered to 5 and the same ask is mined again. The honest receipt of the dropped copy echoes 10: it is
+    ///         judged against the former cap, and polygon is not blocked.
+    function test_setTicketLimits_doesNotBlockAnHonestChain_whenTheCapIsLoweredAfterAReorg() public {
+        (bytes32 ticketId, bytes32 droppedAskBlockHash) = _askOfTenDroppedThenMinedAgainUnderACapOf(CAP_OF_FIVE);
 
-        vm.prank(deployer);
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.PerTicketCapLoweredTooEarly.selector, polygon, validUntil));
-        boundCompliance.setTicketLimits(polygon, 40, 40);
+        polygonBridge.relay(_liteSettles(polygonBridge, token, _droppedCopyReceipt(ticketId, droppedAskBlockHash)));
 
-        _setPerTicketCap(polygon, 60);
-        _setPerTicketCap(optimism, 0);
-
-        vm.warp(validUntil);
-        _setPerTicketCap(polygon, 40);
-        assertEq(boundCompliance.ticketLimitsOf(polygon).perTicketCap, 40);
+        assertFalse(boundCompliance.isAwayChainBlocked(polygon), "an honest chain is not blocked");
+        assertEq(token.awayBalanceOf(bobOnPolygon), CAP_OF_TEN, "the move is counted");
+        assertEq(boundCompliance.ticketLimitsOf(polygon).perTicketCap, CAP_OF_FIVE, "new tickets obey the new cap");
     }
 
-    /// @notice A ticket of 10 goes out under a cap of 10. While it may still be executed, the cap is not lowered to
-    ///         5: a copy of it a home reorg dropped would echo a maximum of 10, above the new cap, and block polygon.
-    function test_setTicketLimits_reverts_when_theCapIsLoweredBelowATicketThatMayStillBeExecuted() public {
-        uint256 capOfTen = 10;
-        uint256 capOfFive = 5;
-        _setPerTicketCap(polygon, capOfTen);
-        bytes32 ticketId = _ask(aliceOnPolygon, bobOnPolygon, capOfTen, capOfTen);
-        uint64 validUntil = boundCompliance.ticketOf(ticketId).validUntil;
+    /// @notice The former cap is in use for the longest validity window plus four waiting times, and not at its end.
+    function test_setTicketLimits_forgetsTheFormerCap_atTheEndOfItsWindow() public {
+        uint256 loweredAt = block.timestamp + 12;
+        uint256 formerCapEndsAt = loweredAt + 1 days + 4 * boundCompliance.waitingTimeOf(polygon);
+        (bytes32 ticketId, bytes32 droppedAskBlockHash) = _askOfTenDroppedThenMinedAgainUnderACapOf(CAP_OF_FIVE);
+        uint256 receiptIndex = _liteSettles(polygonBridge, token, _droppedCopyReceipt(ticketId, droppedAskBlockHash));
+        uint256 beforeTheEnd = vm.snapshotState();
 
-        vm.prank(deployer);
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.PerTicketCapLoweredTooEarly.selector, polygon, validUntil));
-        boundCompliance.setTicketLimits(polygon, capOfFive, capOfFive);
+        vm.warp(formerCapEndsAt - 1);
+        polygonBridge.relay(receiptIndex);
+        assertFalse(boundCompliance.isAwayChainBlocked(polygon), "still judged against the former cap");
 
-        assertEq(boundCompliance.ticketLimitsOf(polygon).perTicketCap, capOfTen, "the cap stays 10");
+        vm.revertToState(beforeTheEnd);
+        vm.warp(formerCapEndsAt);
+        polygonBridge.relay(receiptIndex);
+        assertTrue(boundCompliance.isAwayChainBlocked(polygon), "judged against the cap of now");
+    }
+
+    /// @notice The cap goes from 10 to 5, then to 1: the second lowering does not forget the copies sent under 10.
+    function test_setTicketLimits_keepsTheHighestFormerCap_whenTheCapIsLoweredTwice() public {
+        (bytes32 ticketId, bytes32 droppedAskBlockHash) = _askOfTenDroppedThenMinedAgainUnderACapOf(CAP_OF_FIVE);
+        _setPerTicketCap(polygon, 1);
+
+        polygonBridge.relay(_liteSettles(polygonBridge, token, _droppedCopyReceipt(ticketId, droppedAskBlockHash)));
+
+        assertFalse(boundCompliance.isAwayChainBlocked(polygon));
     }
 
     function test_setTicketLimits_reverts_when_theCallerHasNoRole() public {
@@ -509,6 +518,23 @@ contract ReceiptHandlerTest is InteropSuiteTest {
         returns (bytes32)
     {
         return _requestValidation(address(aliceIdentity), from, to, amountMin, requestedMax);
+    }
+
+    /// @dev An ask of 10 sent under a cap of 10, whose home block a reorg dropped; the cap is then lowered and the same
+    ///  ask is mined again in the next block.
+    /// @return ticketId the ticket of the ask mined again
+    /// @return droppedAskBlockHash what the away token's copy, from the dropped block, echoes
+    function _askOfTenDroppedThenMinedAgainUnderACapOf(uint256 loweredCap)
+        private
+        returns (bytes32 ticketId, bytes32 droppedAskBlockHash)
+    {
+        _setPerTicketCap(polygon, CAP_OF_TEN);
+        droppedAskBlockHash = TicketLib.askBlockHashOf(CAP_OF_TEN, uint64(block.timestamp) + VALIDITY_WINDOW);
+        vm.roll(block.number + 1);
+        vm.warp(block.timestamp + 12);
+
+        _setPerTicketCap(polygon, loweredCap);
+        ticketId = _ask(aliceOnPolygon, bobOnPolygon, 0, CAP_OF_TEN);
     }
 
     /// @dev The receipt of a copy from a dropped home block that carried the whole request.

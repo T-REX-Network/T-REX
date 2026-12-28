@@ -152,9 +152,15 @@ library TicketLib {
         mapping(bytes32 chainKey => TicketRouteVolume volume) ticketRouteVolumes;
         /// New asks refused for one away chain: every ask the chain is involved in, as the sender's or the receiver's.
         mapping(bytes32 chainKey => bool paused) asksPausedOn;
-        /// The latest `validUntil` of a ticket sent toward each away chain: the per-ticket cap is lowered only once
-        /// it has passed.
-        mapping(bytes32 chainKey => uint64 validUntil) latestValidUntilSent;
+        /// The per-ticket cap each away chain had before it was last lowered, see {highestPerTicketCapInUse}.
+        mapping(bytes32 chainKey => FormerCap formerCap) formerPerTicketCaps;
+    }
+
+    /// @dev The per-ticket cap an away chain had before it was lowered.
+    struct FormerCap {
+        uint256 perTicketCap;
+        /// When the cap was lowered, on home's clock.
+        uint64 loweredAt;
     }
 
     /// @dev What the ticket route toward one away chain carried in its current window.
@@ -1069,14 +1075,9 @@ library TicketLib {
     /// @dev Sends a written ticket to the sender's away chain on the route chosen at its ask. When that chain already
     ///  answered an ask mined again after a reorg, the away token answers this copy with the receipt it stored. The
     ///  token is the wire's only author: it pins the half and refuses a closed chain. As the compliance's DELEGATECALL
-    ///  target, this library reaches the token with the compliance as the caller. The latest valid until sent toward
-    ///  the chain is kept for the cap setter, see {ITickets-setTicketLimits}.
+    ///  target, this library reaches the token with the compliance as the caller.
     function _dispatch(address token, bytes32 ticketId, bytes32 fromChainKey, bytes memory body) private {
-        ValidationStorage storage store = layout();
-        ITickets.Ticket storage ticket = store.validations[ticketId];
-        if (ticket.validUntil > store.latestValidUntilSent[fromChainKey]) {
-            store.latestValidUntilSent[fromChainKey] = ticket.validUntil;
-        }
+        ITickets.Ticket storage ticket = layout().validations[ticketId];
         ticket.lastSentAt = uint64(block.timestamp);
         _sendOnItsRoute(token, ticket.onReceiptRoute, ticketId, fromChainKey, body);
     }
@@ -1124,6 +1125,33 @@ library TicketLib {
             spender
         );
         IApprovalModule(approvalModule).approvalRequested(ticketId, transferContext, draft.validUntil);
+    }
+
+    /// @dev Lowers or raises the per-ticket cap toward `chainKey`. On a lowering, the highest cap still in use is kept
+    ///  as the former one, so a second lowering never forgets a copy sent under the first.
+    function setPerTicketCap(bytes32 chainKey, uint256 perTicketCap) internal {
+        ValidationStorage storage store = layout();
+        ITickets.TicketLimits storage limits = store.ticketLimits[chainKey];
+        bool lowersTheCap = perTicketCap < limits.perTicketCap;
+        if (lowersTheCap) {
+            store.formerPerTicketCaps[chainKey] =
+                FormerCap({ perTicketCap: highestPerTicketCapInUse(chainKey), loweredAt: uint64(block.timestamp) });
+        }
+        limits.perTicketCap = perTicketCap;
+    }
+
+    /// @dev The most an honest copy from a dropped home block may carry toward `chainKey` now: the per-ticket cap, or
+    ///  the former one while a copy sent under it may still be answered. That is until the longest validity window and
+    ///  four waiting times after the lowering, on home's own clock: no reorg can erase it.
+    function highestPerTicketCapInUse(bytes32 chainKey) internal view returns (uint256) {
+        ValidationStorage storage store = layout();
+        uint256 perTicketCap = store.ticketLimits[chainKey].perTicketCap;
+        FormerCap storage formerCap = store.formerPerTicketCaps[chainKey];
+        uint256 formerCapEndsAt =
+            uint256(formerCap.loweredAt) + LONGEST_VALIDITY_WINDOW + 4 * uint256(store.waitingTimes[chainKey]);
+        bool formerCapInUse = block.timestamp < formerCapEndsAt && formerCap.perTicketCap > perTicketCap;
+        if (formerCapInUse) return formerCap.perTicketCap;
+        return perTicketCap;
     }
 
     /// @dev Moves a ticket to `next` and releases what its old row of the table holds and the new row does not.

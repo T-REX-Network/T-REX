@@ -229,6 +229,22 @@ contract PlannedRouteChangesTest is InteropSuiteTest {
         polygonBridge.relay(onTheFormerPair);
     }
 
+    /// @notice A chain on its default peer, the token's own address there, gets that same peer written out in full:
+    ///         the peer receipts come from does not change, so no window starts and a route change right after passes.
+    function test_setPeer_startsNoWindow_whenTheDefaultPeerIsWrittenOutInFull() public {
+        bytes memory defaultPeer = InteroperableAddress.formatEvmV1(POLYGON, address(token));
+        vm.prank(deployer);
+        token.setPeer(polygon, "", false);
+        vm.warp(block.timestamp + 4 * POLYGON_WINDOW);
+        assertEq(token.peerFor(polygon), defaultPeer, "the chain is on its default peer");
+
+        vm.prank(deployer);
+        token.setPeer(polygon, defaultPeer, false);
+        ERC7786GatewayMock nextBridge = _changeRoute();
+
+        assertEq(token.receiptRouteFor(polygon), address(nextBridge), "the route change is not refused");
+    }
+
     /// @notice The window is four of the chain's waiting times after the change, the waiting time read as it is at
     ///         each use: lengthening it after the change keeps the former pair, and holds a second change, longer.
     function test_receiveReceipt_acceptsTheFormerRoute_untilTheEndTheLongerWaitingTimeGives() public {

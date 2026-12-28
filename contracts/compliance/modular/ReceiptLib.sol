@@ -183,13 +183,16 @@ library ReceiptLib {
         ITickets.Ticket storage ticket = store.validations[receipt.ticketId];
         bool recorded = TicketLib.isRecorded(store, receipt.ticketId);
         bool withoutTicket = _answersNoTicketHomeSent(ticket, recorded, receipt.half);
-        if (withoutTicket) HoldLib.requireCanBeBookedNow(waiting.chainKey, receipt, token);
-        if (!withoutTicket) _requireCanBeAppliedNow(receipt, waiting.chainKey, token);
+        TicketLib.requireTokenRunning(token);
+        TicketLib.requireAwayChainNotBlocked(waiting.chainKey);
         ITREXMessaging(token)
             .checkReceiptOrigin(waiting.chainKey, waiting.deliveredBy, waiting.peerKey, halfKey, waiting.arrivedAt);
 
+        // Judged before the balance is read, so a bad receipt whose sender holds nothing can always be cleared.
         delete store.waitingReceipts[halfKey];
         if (_refusedAsBad(store, ticket, withoutTicket, halfKey, waiting.chainKey, receipt)) return;
+        if (withoutTicket) HoldLib.requireCanBeBookedNow(waiting.chainKey, receipt, token);
+        if (!withoutTicket) _requireCanBeAppliedNow(receipt, waiting.chainKey, token);
         store.receiptHashes[halfKey] = receiptHash;
         emit EventsLib.WaitingReceiptApplied(halfKey, waiting.chainKey);
         if (withoutTicket) {
@@ -332,7 +335,7 @@ library ReceiptLib {
         MessageTypesLib.ReceiptMessage calldata receipt
     ) private view returns (bool bad, ITickets.ReceiptRefusal reason) {
         bool anotherBodyApplied = store.receiptHashes[halfKey] != bytes32(0);
-        bool anotherBodyWaiting = store.waitingReceipts[halfKey].bodyHash != bytes32(0);
+        bool anotherBodyWaiting = _anotherBodyWaits(store, halfKey, receipt);
         if (anotherBodyApplied || anotherBodyWaiting) return (true, ITickets.ReceiptRefusal.AnotherBody);
         (bool fromIsAWallet, bytes2 fromChainType, bytes memory fromChainReference,) =
             WalletKeyLib.tryParse(receipt.from);
@@ -411,7 +414,7 @@ library ReceiptLib {
         MessageTypesLib.ReceiptMessage calldata receipt
     ) private view returns (bool bad, ITickets.ReceiptRefusal reason) {
         bool anotherBodyApplied = store.receiptHashes[halfKey] != bytes32(0);
-        bool anotherBodyWaiting = store.waitingReceipts[halfKey].bodyHash != bytes32(0);
+        bool anotherBodyWaiting = _anotherBodyWaits(store, halfKey, receipt);
         if (anotherBodyApplied || anotherBodyWaiting) return (true, ITickets.ReceiptRefusal.AnotherBody);
         bool aBringHome = ticket.kind == ITickets.TicketKind.BRING_HOME;
         bool heldWithoutTicket = !ticket.written;
@@ -425,6 +428,20 @@ library ReceiptLib {
             (answers, reason) = _answersASecondHalf(ticket, originChainKey, receipt, halfWalletKey);
         }
         bad = !answers;
+    }
+
+    /// @dev Whether another body for the half waits. One parked for a ticket's own half by a chain that is not the
+    ///  ticket's never counts: it can only be bad, and must not get the honest chain blocked.
+    function _anotherBodyWaits(
+        TicketLib.ValidationStorage storage store,
+        bytes32 halfKey,
+        MessageTypesLib.ReceiptMessage calldata receipt
+    ) private view returns (bool) {
+        ITickets.WaitingReceipt storage waiting = store.waitingReceipts[halfKey];
+        if (waiting.bodyHash == bytes32(0)) return false;
+        bool answersATicketOnRecord = receipt.half == 0 && TicketLib.isRecorded(store, receipt.ticketId);
+        if (!answersATicketOnRecord) return true;
+        return waiting.chainKey == store.validations[receipt.ticketId].fromChainKey;
     }
 
     /// @dev The key of the wallet a move's second half went to: the receiver's for a half sent before close by hand
@@ -467,14 +484,16 @@ library ReceiptLib {
         // A bring home burns from its away wallet; the cancel of money on hold, from the receiver on the same chain.
         bytes32 burnedWalletKey = ticket.fromKey;
         if (!ticket.written) burnedWalletKey = ticket.toKey;
-        bool fromTheWalletsChain = originChainKey == ticket.fromChainKey;
-        if (!fromTheWalletsChain) return (false, ITickets.ReceiptRefusal.WrongChain);
         bool burnedTheHalfsWallet = keccak256(receipt.from) == burnedWalletKey;
         bool namesNoReceiver = receipt.to.length == 0;
         bool namesItsWallets = burnedTheHalfsWallet && namesNoReceiver;
         if (!namesItsWallets) return (false, ITickets.ReceiptRefusal.WrongWallets);
+        // Read off the burned wallet itself, never off the ticket's sender: the two may be on different chains.
+        bool fromTheWalletsChain = _chainKeyOf(receipt.from) == originChainKey;
+        if (!fromTheWalletsChain) return (false, ITickets.ReceiptRefusal.WrongChain);
         bool answersASentHalf = receipt.half <= ticket.half;
         if (!answersASentHalf) return (false, ITickets.ReceiptRefusal.HalfNotSent);
+        if (_namesTheLatestMoveOut(ticket, receipt.half)) return (false, ITickets.ReceiptRefusal.AboveTheBringHome);
 
         bool answersTheLatestHalf = TicketLib.aBringHomeIsOut(ticket) && receipt.half == ticket.half;
         bool executed = receipt.answer == MessageTypesLib.ReceiptAnswer.Executed;
@@ -491,6 +510,14 @@ library ReceiptLib {
         bool anOpenBringHome = aBringHomeIsOut && ticket.written;
         bool theCancelsBringHomeIsOutUnderIt = aBringHomeIsOut && half == ticket.half;
         return anOpenBringHome || theCancelsBringHomeIsOutUnderIt;
+    }
+
+    /// @dev Whether `half` is the latest half of money on hold with no bring home out: a move out, sent or not, so no
+    ///  burn was sent under that number.
+    function _namesTheLatestMoveOut(ITickets.Ticket storage ticket, uint8 half) private view returns (bool) {
+        bool onHold = ticket.status == ITickets.TicketStatus.OnHold;
+        bool onHoldWithNoBringHomeOut = onHold && !TicketLib.aBringHomeIsOut(ticket);
+        return half == ticket.half && onHoldWithNoBringHomeOut;
     }
 
     /// @dev Whether a first-half receipt answers the ticket: from the chain the ticket went to, for the ticket's
@@ -537,8 +564,10 @@ library ReceiptLib {
         bool answersASentHalf = answersTheLatestHalf || answersAnOlderHalf;
         if (!answersASentHalf) return (false, ITickets.ReceiptRefusal.HalfNotSent);
 
+        // Only money still on hold can be minted: once close by hand ended it, the half it read as expired never mints.
+        bool stillOnHold = ticket.status == ITickets.TicketStatus.OnHold;
         bool mintedTheHalf = receipt.answer == MessageTypesLib.ReceiptAnswer.Executed
-            && receipt.amount == TicketLib.amountOfTheLatestHalf(ticket);
+            && receipt.amount == TicketLib.amountOfTheLatestHalf(ticket) && stillOnHold;
         bool expiredUnexecuted = receipt.answer == MessageTypesLib.ReceiptAnswer.Expired && receipt.amount == 0;
         bool answersTheLatestHalfRightly = answersTheLatestHalf && (mintedTheHalf || expiredUnexecuted);
         bool answersAnOlderHalfRightly = answersAnOlderHalf && expiredUnexecuted;
@@ -623,7 +652,7 @@ library ReceiptLib {
         MessageTypesLib.ReceiptMessage calldata receipt
     ) private view returns (bool) {
         bool onlyHomesOwnCopyIsHonest = ticket.waitedForApproval;
-        uint256 perTicketCap = TicketLib.layout().ticketLimits[originChainKey].perTicketCap;
+        uint256 perTicketCap = TicketLib.highestPerTicketCapInUse(originChainKey);
         bool belowTheMinimum = receipt.amount < ticket.amountMin;
         bool aboveWhatTheCopyAllowed = receipt.amount > receipt.seenMax;
         bool aboveWhatWasAsked = receipt.seenMax > ticket.requestedMax;
@@ -818,6 +847,8 @@ library ReceiptLib {
         bytes32 halfKey = MessageTypesLib.halfKeyOf(ticketId, 0);
         ITickets.WaitingReceipt storage waiting = store.waitingReceipts[halfKey];
         if (waiting.bodyHash == bytes32(0)) return;
+        // Parked by a chain that is not the ticket's: it can only be bad, and answers nothing here.
+        if (waiting.chainKey != ticket.fromChainKey) return;
 
         uint256 spendable = IToken(token).awayBalanceOf(ticket.fromWallet);
         bool answersNoTicketHomeSent = _answersNoTicketHomeSent(ticket, true, 0);

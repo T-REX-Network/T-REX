@@ -474,6 +474,40 @@ contract CloseByHandTest is HoldsSuiteTest {
         assertEq(token.balanceOf(alice), movedOut, "minted back at home");
     }
 
+    /// @notice Close by hand minted the money back at home, so the half it read as expired can never be executed. A
+    ///         mint receipt for that half, from the receiving chain opened again, is a bad receipt: refused, and that
+    ///         chain is blocked. Nothing is taken from the sender twice.
+    function test_closeByHand_refusesALaterMintOfTheHalf_andBlocksItsChain() public {
+        bytes32 ticketId = _moveToBobOnOptimismUntilTheMoveOutIsOut(FOUR);
+        _closeEvmChain(token, OPTIMISM);
+        _closeEvmChain(token, POLYGON);
+        ITickets.Ticket memory held = boundCompliance.ticketOf(ticketId);
+        _closeByHand(ticketId, bobOptimismSat, _reading(held.secondHalfValidUntil));
+        _openEvmChain(token, OPTIMISM, address(optimismGateway));
+        MessageTypesLib.ReceiptMessage memory lateMint = MessageTypesLib.ReceiptMessage({
+            ticketId: ticketId,
+            from: "",
+            to: bobOptimismSat,
+            amount: FOUR,
+            askBlockHash: bytes32(0),
+            seenMax: 0,
+            seenValidUntil: 0,
+            half: held.half,
+            answer: MessageTypesLib.ReceiptAnswer.Executed
+        });
+
+        uint256 lateMintIndex = _awayTokenSends(optimismGateway, optimismLite, lateMint);
+
+        vm.expectEmit(true, true, false, true, address(boundCompliance));
+        emit EventsLib.ReceiptRefused(ticketId, optimism, FOUR, bytes32(0), ITickets.ReceiptRefusal.WrongMoveOut);
+        optimismGateway.relay(lateMintIndex);
+
+        assertTrue(boundCompliance.isAwayChainBlocked(optimism), "the receiving chain is blocked");
+        assertEq(token.awayBalanceOf(aliceSat), ALICE_AWAY_BALANCE - FOUR, "nothing more is taken from alice");
+        assertEq(token.awayBalanceOf(bobOptimismSat), 0, "bob is counted nothing");
+        assertEq(token.balanceOf(address(aliceIdentity)), FOUR, "the return stays with alice's identity contract");
+    }
+
     /* ----- Money on hold with no ticket, moved inside the closed chain ----- */
 
     function test_closeByHand_appliesTheCreditOnTheReceivingWalletAsAMoveInsideThatChain() public {
@@ -623,6 +657,33 @@ contract CloseByHandTest is HoldsSuiteTest {
         _assertStatus(laterId, ITickets.TicketStatus.Done, "then the later one");
         assertEq(token.awayBalanceOf(charlieSat), TWO);
         assertEq(boundCompliance.positionOf(address(charlieIdentity)), TWO, "counted for charlie");
+        assertEq(boundCompliance.positionOf(address(0)), 0, "never for no identity");
+        _assertPositionsAreTheSupply();
+    }
+
+    /// @notice The wallet linked late spent Alice's credit, and Alice's hold was taken since, so its hold owns that
+    ///         money now. A third wallet then spends that hold's credit. Its close by hand applies the earlier move
+    ///         from the identity the wallet linked late has now, never from no identity.
+    function test_closeByHand_appliesTheEarlierMoveFromItsSendersIdentityOfNow_twoHoldsDeep() public {
+        Account memory thirdOnPolygon = makeAccount("thirdOnPolygon");
+        bytes memory thirdWallet = InteroperableAddress.formatEvmV1(POLYGON, thirdOnPolygon.addr);
+        (bytes32 aliceId, bytes32 laterId, bytes memory laterWallet) =
+            _bookTwoDroppedAsksThroughAWalletLinkedLate(thirdWallet);
+        _askAgain(aliceSat, laterWallet, TWO, _lastAliceSalt);
+        _assertStatus(aliceId, ITickets.TicketStatus.Done, "alice's hold is taken");
+        (bytes32 thirdId,, uint256 thirdReceipt) = _droppedAsk(thirdOnPolygon, thirdWallet, charlieSat, TWO);
+        polygonGateway.relay(thirdReceipt);
+        assertEq(boundCompliance.ticketOf(thirdId).carriedFrom, laterId, "the third hold carries the later one");
+        _linkSatelliteWallet(charlieIdentity, POLYGON, thirdOnPolygon);
+        _closeEvmChain(token, POLYGON);
+        vm.warp(boundCompliance.ticketOf(thirdId).stopWaitingAt);
+
+        _closeByHand(thirdId, charlieSat, _reading(uint64(block.timestamp)));
+
+        _assertStatus(laterId, ITickets.TicketStatus.Done, "the later move applied first, for what was carried");
+        _assertStatus(thirdId, ITickets.TicketStatus.Done, "then the third one");
+        assertEq(boundCompliance.ticketOf(laterId).fromIdentity, address(bobIdentity), "the sender's identity of now");
+        assertEq(token.awayBalanceOf(charlieSat), TWO);
         assertEq(boundCompliance.positionOf(address(0)), 0, "never for no identity");
         _assertPositionsAreTheSupply();
     }
@@ -866,6 +927,24 @@ contract CloseByHandTest is HoldsSuiteTest {
         vm.prank(stranger);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, stranger));
         boundCompliance.closeByHand(ticketId, bobSat, _reading(uint64(block.timestamp)));
+    }
+
+    /// @notice Close by hand minted the money back at home. The honest answer that the half expired then lands late: it
+    ///         changes nothing, and no new half is owed for a ticket that is done.
+    function test_closeByHand_owesNoNewHalf_whenTheHalfsZeroAnswerArrivesLate() public {
+        bytes32 ticketId = _moveToBobOnOptimismUntilTheMoveOutIsOut(FOUR);
+        _closeEvmChain(token, OPTIMISM);
+        _closeEvmChain(token, POLYGON);
+        ITickets.Ticket memory held = boundCompliance.ticketOf(ticketId);
+        _closeByHand(ticketId, bobOptimismSat, _reading(held.secondHalfValidUntil));
+        _openEvmChain(token, OPTIMISM, address(optimismGateway));
+        vm.warp(held.secondHalfValidUntil);
+
+        _relayAll(optimismGateway);
+
+        assertFalse(boundCompliance.isAwayChainBlocked(optimism), "an honest answer blocks nobody");
+        assertFalse(boundCompliance.ticketOf(ticketId).secondHalfOwed, "no new half is owed");
+        assertEq(uint8(boundCompliance.statusOf(ticketId)), uint8(ITickets.TicketStatus.Done));
     }
 
     function test_closeByHand_reverts_when_theTicketIsDone() public {

@@ -496,7 +496,7 @@ library HoldLib {
         returns (bool)
     {
         uint256 seenMax = ticket.amountMax;
-        uint256 perTicketCap = TicketLib.layout().ticketLimits[ticket.fromChainKey].perTicketCap;
+        uint256 perTicketCap = TicketLib.highestPerTicketCapInUse(ticket.fromChainKey);
         bool movedInsideTheAskedRange = ticket.moved >= requestedMin && ticket.moved <= seenMax;
         bool echoedMaxWithinTheAsk = seenMax <= requestedMax;
         bool echoedMaxWithinTheCap = seenMax <= perTicketCap;
@@ -598,6 +598,8 @@ library HoldLib {
         if (laterHoldId == bytes32(0)) return carriedByTheLaterHold;
         laterHold.carriedFrom = bytes32(0);
         laterHold.carriedAmount = 0;
+        // The later hold's sender is this one's receiver, whose identity the take just read.
+        laterHold.fromIdentity = ticket.toIdentity;
         ComplianceLedgerLib.layout().pendingTotal += carriedByTheLaterHold;
         ticket.carriedBy = bytes32(0);
     }
@@ -854,6 +856,9 @@ library HoldLib {
         bytes32 earlierHoldId = ticket.carriedFrom;
         ITickets.Ticket storage earlierHold = store.validations[earlierHoldId];
         uint256 carried = ticket.carriedAmount;
+        // The earlier hold's sender may have had no identity when its receipt was booked, and owns the carried part
+        // since the hold it carried from was taken: the move leaves from the identity that sender has now.
+        earlierHold.fromIdentity = _identityNowOf(earlierHold.fromWallet, token);
         move = TransferContextLib.settlement(
             earlierHold.fromChainKey,
             MovementKindLib.CROSS_CHAIN,
