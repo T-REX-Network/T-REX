@@ -73,7 +73,7 @@ contract ComplianceLibrariesAbiUnitTest is Test {
         assertEq(ITickets.ValidityWindowsSet.selector, EventsLib.ValidityWindowsSet.selector);
         assertEq(ITickets.WaitingTimeSet.selector, EventsLib.WaitingTimeSet.selector);
         assertEq(ITickets.MeasuredTimesSet.selector, EventsLib.MeasuredTimesSet.selector);
-        assertEq(ITickets.AsksPausedSet.selector, EventsLib.AsksPausedSet.selector);
+        assertEq(ITickets.NewTicketsPausedSet.selector, EventsLib.NewTicketsPausedSet.selector);
         assertEq(ITickets.AskLimitsSet.selector, EventsLib.AskLimitsSet.selector);
         assertEq(ITickets.AskLimitOfSet.selector, EventsLib.AskLimitOfSet.selector);
         assertEq(ITickets.ReceiptAsked.selector, EventsLib.ReceiptAsked.selector);
@@ -123,8 +123,8 @@ contract ComplianceLibrariesAbiUnitTest is Test {
         assertEq(ITickets.SendNotDue.selector, ErrorsLib.SendNotDue.selector);
         assertEq(ITickets.WaitingTimeTooShort.selector, ErrorsLib.WaitingTimeTooShort.selector);
         assertEq(ITickets.ValidityWindowOutOfRange.selector, ErrorsLib.ValidityWindowOutOfRange.selector);
-        assertEq(ITickets.AsksPaused.selector, ErrorsLib.AsksPaused.selector);
-        assertEq(ITickets.AsksNotPaused.selector, ErrorsLib.AsksNotPaused.selector);
+        assertEq(ITickets.NewTicketsPaused.selector, ErrorsLib.NewTicketsPaused.selector);
+        assertEq(ITickets.NewTicketsNotPaused.selector, ErrorsLib.NewTicketsNotPaused.selector);
         assertEq(ITickets.AskLimitReached.selector, ErrorsLib.AskLimitReached.selector);
         assertEq(ITickets.TooManyOpenTickets.selector, ErrorsLib.TooManyOpenTickets.selector);
         assertEq(ITickets.BelowMinimumAmount.selector, ErrorsLib.BelowMinimumAmount.selector);

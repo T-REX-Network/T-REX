@@ -119,7 +119,7 @@ library TicketLib {
         /// The latest `stopWaitingAt` of any ticket: the compliance is not unbound before it.
         uint64 latestStopWaitingAt;
         /// New asks refused for every chain.
-        bool asksPaused;
+        bool newTicketsPaused;
         /// The limits on asks, see {ITickets-setAskLimits}.
         ITickets.AskLimits askLimits;
         /// The asks per window of an identity that has its own limit; zero for the token's limit.
@@ -135,7 +135,7 @@ library TicketLib {
         /// under the chain's per-window cap, see {ITickets-TicketLimits}.
         mapping(bytes32 chainKey => TicketRouteVolume volume) ticketRouteVolumes;
         /// New asks refused for one away chain: every ask the chain is involved in, as the sender's or the receiver's.
-        mapping(bytes32 chainKey => bool paused) asksPausedOn;
+        mapping(bytes32 chainKey => bool paused) newTicketsPausedOn;
         /// The per-ticket cap each away chain had before it was last lowered, see {highestPerTicketCapInUse}.
         mapping(bytes32 chainKey => FormerCap formerCap) formerPerTicketCaps;
     }
@@ -221,7 +221,7 @@ library TicketLib {
         address token,
         address authority
     ) external returns (bytes32 ticketId) {
-        require(!layout().asksPaused, ErrorsLib.AsksPaused());
+        require(!layout().newTicketsPaused, ErrorsLib.NewTicketsPaused());
         require(requestedMin <= requestedMax, ErrorsLib.EmptyAmountRange(requestedMin, requestedMax));
 
         Draft memory draft;
@@ -229,7 +229,7 @@ library TicketLib {
         draft.amountMax = requestedMax;
         draft.requestedMax = requestedMax;
         _resolveRoute(draft, from, to, spender);
-        _requireAsksOpenOnBothChains(draft);
+        _requireNewTicketsOpenOnBothChains(draft);
         _requireCallerOwnsTheWallet(draft, from, token, authority);
 
         ticketId = ticketIdOf(
@@ -371,12 +371,12 @@ library TicketLib {
         WalletKeyLib.parse(spender);
     }
 
-    /// @dev Asks paused on a chain refuse every ask that chain is involved in: the sender's and the receiver's. A home
-    ///  wallet's key is never paused, so a move to or from home is ruled by its away chain alone.
-    function _requireAsksOpenOnBothChains(Draft memory draft) private view {
+    /// @dev New tickets paused on a chain refuse every ask that chain is involved in: the sender's and the receiver's.
+    ///  A home wallet's key is never paused, so a move to or from home is ruled by its away chain alone.
+    function _requireNewTicketsOpenOnBothChains(Draft memory draft) private view {
         TicketStorage storage store = layout();
-        require(!store.asksPausedOn[draft.fromChainKey], ErrorsLib.AsksPaused());
-        require(!store.asksPausedOn[draft.toChainKey], ErrorsLib.AsksPaused());
+        require(!store.newTicketsPausedOn[draft.fromChainKey], ErrorsLib.NewTicketsPaused());
+        require(!store.newTicketsPausedOn[draft.toChainKey], ErrorsLib.NewTicketsPaused());
     }
 
     /// @dev The chain the move's first message goes to: the sender's away chain for its ticket, or the receiver's

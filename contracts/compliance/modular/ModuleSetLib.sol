@@ -80,7 +80,7 @@ import { IModule } from "./modules/IModule.sol";
  *
  * Nothing here checks a caller: the compliance's entry points do, before they reach this. Modules may change
  * while tickets are open, since a ticket keeps what was decided at its ask; an approval module is bound or removed
- * only while asks are paused.
+ * only while new tickets are paused.
  */
 library ModuleSetLib {
 
@@ -211,7 +211,7 @@ library ModuleSetLib {
             // A request waits for one answer, so a second module deciding it would race the first.
             if (moduleType == IModule.ModuleType.APPROVAL) {
                 require(moduleSet.byType[moduleType].length() == 1, ErrorsLib.OneApprovalModuleOnly());
-                _requireAsksPaused();
+                _requireNewTicketsPaused();
             }
         }
 
@@ -223,17 +223,17 @@ library ModuleSetLib {
     ///  bound still leaves the lists it really sits in.
     function _removeFromItsTypeLists(ModuleSet storage moduleSet, address _module) private {
         bool anApprovalModule = moduleSet.byType[IModule.ModuleType.APPROVAL].contains(_module);
-        if (anApprovalModule) _requireAsksPaused();
+        if (anApprovalModule) _requireNewTicketsPaused();
         for (uint256 i = 0; i <= uint256(type(IModule.ModuleType).max); i++) {
             moduleSet.byType[IModule.ModuleType(i)].remove(_module);
         }
     }
 
     /// @dev Whether a ticket waits for an approver is written at its ask, so an approval module is bound or removed
-    ///  only while asks are paused: a change in a home block a reorg drops would otherwise leave one fork's ticket
-    ///  waiting for approval and the other's not, and an honest receipt for it could then block its chain.
-    function _requireAsksPaused() private view {
-        require(TicketLib.layout().asksPaused, ErrorsLib.AsksNotPaused());
+    ///  only while new tickets are paused: a change in a home block a reorg drops would otherwise leave one fork's
+    ///  ticket waiting for approval and the other's not, and an honest receipt for it could then block its chain.
+    function _requireNewTicketsPaused() private view {
+        require(TicketLib.layout().newTicketsPaused, ErrorsLib.NewTicketsNotPaused());
     }
 
 }

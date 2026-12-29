@@ -11,8 +11,8 @@ import { CappedRecipientModule, RecordingModule } from "test/integration/mocks/C
 
 /// @dev The modules change under a reserved ticket like any setting: only the unbind of the compliance waits for the
 ///      tickets. Whether a ticket waits for an approver is written at its ask, so an approval module is bound,
-///      removed or filed again only while asks are paused for the whole token, and a ticket already written keeps
-///      what was written for it.
+///      removed or filed again only while new tickets are paused for the whole token, and a ticket already written
+///      keeps what was written for it.
 contract ModuleChangesUnderTicketsTest is InteropSuiteTest {
 
     uint256 internal constant ALICE_AWAY_BALANCE = 1000;
@@ -52,13 +52,13 @@ contract ModuleChangesUnderTicketsTest is InteropSuiteTest {
 
     /* ----- A change while a ticket is reserved ----- */
 
-    /// @notice One open ticket, asked with no approval module: an approval module binds while asks are paused, and
-    ///         the ticket stays one that never waited for approval, as written at its ask.
+    /// @notice One open ticket, asked with no approval module: an approval module binds while new tickets are paused,
+    ///         and the ticket stays one that never waited for approval, as written at its ask.
     function test_addModule_bindsAnApprovalModule_whileATicketIsReserved() public {
         bytes32 ticketId = _askOneTicket();
         assertFalse(boundCompliance.ticketOf(ticketId).waitedForApproval);
         vm.startPrank(deployer);
-        boundCompliance.setAsksPaused(bytes32(0), true);
+        boundCompliance.setNewTicketsPaused(bytes32(0), true);
 
         boundCompliance.addModule(address(approvalModule));
         vm.stopPrank();
@@ -119,59 +119,59 @@ contract ModuleChangesUnderTicketsTest is InteropSuiteTest {
         assertEq(uint8(boundCompliance.statusOf(ticketId)), uint8(ITickets.TicketStatus.Open));
     }
 
-    /* ----- An approval module only while asks are paused ----- */
+    /* ----- An approval module only while new tickets are paused ----- */
 
-    /// @notice With nothing reserved, an approval module still binds only while asks are paused, so no ask is taken
-    ///         under the rules of neither.
-    function test_addModule_reverts_when_anApprovalModuleIsBoundWhileAsksAreNotPaused() public {
+    /// @notice With nothing reserved, an approval module still binds only while new tickets are paused, so no ask is
+    ///         taken under the rules of neither.
+    function test_addModule_reverts_when_anApprovalModuleIsBoundWhileNewTicketsAreNotPaused() public {
         vm.prank(deployer);
-        vm.expectRevert(ErrorsLib.AsksNotPaused.selector);
+        vm.expectRevert(ErrorsLib.NewTicketsNotPaused.selector);
         boundCompliance.addModule(address(approvalModule));
 
         vm.startPrank(deployer);
-        boundCompliance.setAsksPaused(bytes32(0), true);
+        boundCompliance.setNewTicketsPaused(bytes32(0), true);
         boundCompliance.addModule(address(approvalModule));
         vm.stopPrank();
         assertTrue(boundCompliance.isModuleBound(address(approvalModule)));
     }
 
-    function test_removeModule_reverts_when_anApprovalModuleIsRemovedWhileAsksAreNotPaused() public {
+    function test_removeModule_reverts_when_anApprovalModuleIsRemovedWhileNewTicketsAreNotPaused() public {
         _bindTheApprovalModule();
 
         vm.prank(deployer);
-        vm.expectRevert(ErrorsLib.AsksNotPaused.selector);
+        vm.expectRevert(ErrorsLib.NewTicketsNotPaused.selector);
         boundCompliance.removeModule(address(approvalModule));
 
         vm.startPrank(deployer);
-        boundCompliance.setAsksPaused(bytes32(0), true);
+        boundCompliance.setNewTicketsPaused(bytes32(0), true);
         boundCompliance.removeModule(address(approvalModule));
         vm.stopPrank();
         assertFalse(boundCompliance.isModuleBound(address(approvalModule)));
     }
 
-    function test_forceRemoveModule_reverts_when_anApprovalModuleIsRemovedWhileAsksAreNotPaused() public {
+    function test_forceRemoveModule_reverts_when_anApprovalModuleIsRemovedWhileNewTicketsAreNotPaused() public {
         _bindTheApprovalModule();
 
         vm.prank(deployer);
-        vm.expectRevert(ErrorsLib.AsksNotPaused.selector);
+        vm.expectRevert(ErrorsLib.NewTicketsNotPaused.selector);
         boundCompliance.forceRemoveModule(address(approvalModule));
 
         vm.startPrank(deployer);
-        boundCompliance.setAsksPaused(bytes32(0), true);
+        boundCompliance.setNewTicketsPaused(bytes32(0), true);
         boundCompliance.forceRemoveModule(address(approvalModule));
         vm.stopPrank();
         assertFalse(boundCompliance.isModuleBound(address(approvalModule)));
     }
 
-    function test_resyncModuleTypes_reverts_when_anApprovalModuleIsFiledAgainWhileAsksAreNotPaused() public {
+    function test_resyncModuleTypes_reverts_when_anApprovalModuleIsFiledAgainWhileNewTicketsAreNotPaused() public {
         _bindTheApprovalModule();
 
         vm.prank(deployer);
-        vm.expectRevert(ErrorsLib.AsksNotPaused.selector);
+        vm.expectRevert(ErrorsLib.NewTicketsNotPaused.selector);
         boundCompliance.resyncModuleTypes(address(approvalModule));
 
         vm.startPrank(deployer);
-        boundCompliance.setAsksPaused(bytes32(0), true);
+        boundCompliance.setNewTicketsPaused(bytes32(0), true);
         boundCompliance.resyncModuleTypes(address(approvalModule));
         vm.stopPrank();
         assertTrue(boundCompliance.isModuleBound(address(approvalModule)));
@@ -185,9 +185,9 @@ contract ModuleChangesUnderTicketsTest is InteropSuiteTest {
 
     function _bindTheApprovalModule() private {
         vm.startPrank(deployer);
-        boundCompliance.setAsksPaused(bytes32(0), true);
+        boundCompliance.setNewTicketsPaused(bytes32(0), true);
         boundCompliance.addModule(address(approvalModule));
-        boundCompliance.setAsksPaused(bytes32(0), false);
+        boundCompliance.setNewTicketsPaused(bytes32(0), false);
         vm.stopPrank();
     }
 

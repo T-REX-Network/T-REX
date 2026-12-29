@@ -141,9 +141,9 @@ abstract contract Tickets is ITickets, ComplianceLedger {
     }
 
     /// @inheritdoc ITickets
-    function areAsksPaused(bytes32 chainKey) public view returns (bool) {
-        if (chainKey == bytes32(0)) return _ticketStorage().asksPaused;
-        return _ticketStorage().asksPausedOn[chainKey];
+    function areNewTicketsPaused(bytes32 chainKey) public view returns (bool) {
+        if (chainKey == bytes32(0)) return _ticketStorage().newTicketsPaused;
+        return _ticketStorage().newTicketsPausedOn[chainKey];
     }
 
     /// @inheritdoc ITickets
@@ -190,10 +190,10 @@ abstract contract Tickets is ITickets, ComplianceLedger {
 
     /* ----- Settings ----- */
 
-    function _setAsksPaused(bytes32 chainKey, bool paused) internal {
-        if (chainKey == bytes32(0)) _ticketStorage().asksPaused = paused;
-        if (chainKey != bytes32(0)) _ticketStorage().asksPausedOn[chainKey] = paused;
-        emit EventsLib.AsksPausedSet(chainKey, paused);
+    function _setNewTicketsPaused(bytes32 chainKey, bool paused) internal {
+        if (chainKey == bytes32(0)) _ticketStorage().newTicketsPaused = paused;
+        if (chainKey != bytes32(0)) _ticketStorage().newTicketsPausedOn[chainKey] = paused;
+        emit EventsLib.NewTicketsPausedSet(chainKey, paused);
     }
 
     /// @dev See {ITickets-setAskLimits}. Callers gate it.

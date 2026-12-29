@@ -133,11 +133,11 @@ contract HomeWalletAsksWithApprovalTest is SecondHalvesSuiteTest {
         approvers[0] = approver;
         bytes[] memory settings = new bytes[](1);
         settings[0] = abi.encodeCall(AsyncApprovalModule.setApprovers, (approvers));
-        // An approval module is bound only while asks are paused.
+        // An approval module is bound only while new tickets are paused.
         vm.startPrank(deployer);
-        boundCompliance.setAsksPaused(bytes32(0), true);
+        boundCompliance.setNewTicketsPaused(bytes32(0), true);
         boundCompliance.addAndSetModule(address(module), settings);
-        boundCompliance.setAsksPaused(bytes32(0), false);
+        boundCompliance.setNewTicketsPaused(bytes32(0), false);
         vm.stopPrank();
     }
 

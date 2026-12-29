@@ -277,7 +277,7 @@ contract TREXFactoryTest is TREXSuiteTest {
         _assertDeployTREXSuiteSuccess(tokenAddress, claimTopic, address(claimIssuer));
     }
 
-    /// @notice An approval module is bound only while asks are paused, but no ask exists while the compliance is
+    /// @notice An approval module is bound only while new tickets are paused, but no ask exists while the compliance is
     ///         being set up: a suite deployed with one in its initial modules binds it, and leaves asks running.
     function test_deployTREXSuite_bindsAnApprovalModule_fromTheInitialModules() public {
         AsyncApprovalModule approvalModule = AsyncApprovalModule(
@@ -305,7 +305,7 @@ contract TREXFactoryTest is TREXSuiteTest {
         ModularCompliance deployedCompliance = ModularCompliance(address(deployedToken.compliance()));
         assertTrue(deployedCompliance.isModuleBound(address(approvalModule)), "the approval module is bound");
         assertEq(approvalModule.approversOf(address(deployedCompliance))[0], approver, "its approver is set");
-        assertFalse(deployedCompliance.areAsksPaused(bytes32(0)), "asks run once the suite is deployed");
+        assertFalse(deployedCompliance.areNewTicketsPaused(bytes32(0)), "asks run once the suite is deployed");
     }
 
     // Replaces the removed AddressPredictionMismatch require: CREATE3 makes each suite contract's

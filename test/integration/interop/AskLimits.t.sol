@@ -162,7 +162,7 @@ contract AskLimitsTest is InteropSuiteTest {
         assertEq(boundCompliance.ticketOf(atTheSmallest).amountMax, smallestAmount);
     }
 
-    /* ----- A stopped token and paused asks ----- */
+    /* ----- A stopped token and paused new tickets ----- */
 
     /// @notice Nothing goes out while the token is stopped: an ask is refused.
     function test_askToMove_reverts_when_theTokenIsStopped() public {
@@ -191,20 +191,20 @@ contract AskLimitsTest is InteropSuiteTest {
         assertEq(uint8(boundCompliance.statusOf(ticketId)), uint8(ITickets.TicketStatus.Cancelled));
     }
 
-    /// @notice With asks paused no new ask is taken, while the tickets already out still end: a receipt lands, an ask
-    ///         for a receipt goes out, and a cancel passes.
-    function test_askToMove_reverts_when_asksArePaused() public {
+    /// @notice With new tickets paused no new ask is taken, while the tickets already out still end: a receipt lands,
+    ///         an ask for a receipt goes out, and a cancel passes.
+    function test_askToMove_reverts_when_newTicketsArePaused() public {
         bytes32 answered = _requestTicket(address(aliceIdentity), aliceSat, charlieSat, 1, 10);
         bytes32 unanswered = _requestTicket(address(aliceIdentity), aliceSat, charlieSat, 1, 10);
 
         vm.expectEmit(false, false, false, true, address(boundCompliance));
-        emit EventsLib.AsksPausedSet(bytes32(0), true);
+        emit EventsLib.NewTicketsPausedSet(bytes32(0), true);
         vm.prank(deployer);
-        boundCompliance.setAsksPaused(bytes32(0), true);
-        assertTrue(boundCompliance.areAsksPaused(bytes32(0)));
+        boundCompliance.setNewTicketsPaused(bytes32(0), true);
+        assertTrue(boundCompliance.areNewTicketsPaused(bytes32(0)));
 
         vm.prank(address(aliceIdentity));
-        vm.expectRevert(ErrorsLib.AsksPaused.selector);
+        vm.expectRevert(ErrorsLib.NewTicketsPaused.selector);
         boundCompliance.askToMove(aliceSat, charlieSat, 1, 10, "", _salt());
 
         polygonBridge.relay(_liteSendsReceipt(polygonBridge, token, _receipt(answered, aliceSat, charlieSat, 10)));

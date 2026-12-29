@@ -671,9 +671,9 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
         _assertStatus(ticketId, ITickets.TicketStatus.OnHold, "booked on hold");
         // Money on hold keeps the module set as it is; only the owner's forced removal takes the module out.
         vm.startPrank(deployer);
-        boundCompliance.setAsksPaused(bytes32(0), true);
+        boundCompliance.setNewTicketsPaused(bytes32(0), true);
         boundCompliance.forceRemoveModule(address(module));
-        boundCompliance.setAsksPaused(bytes32(0), false);
+        boundCompliance.setNewTicketsPaused(bytes32(0), false);
         vm.stopPrank();
         _unblockPolygon();
 

@@ -106,7 +106,7 @@ interface ITickets {
     event ValidityWindowsSet(uint64 onTicketRoute, uint64 onReceiptRoute);
     event WaitingTimeSet(bytes32 indexed chainKey, uint64 duration);
     event MeasuredTimesSet(bytes32 indexed chainKey, MeasuredTimes times);
-    event AsksPausedSet(bytes32 indexed chainKey, bool paused);
+    event NewTicketsPausedSet(bytes32 indexed chainKey, bool paused);
     event AskLimitsSet(AskLimits limits);
     event AskLimitOfSet(address indexed identity, uint32 asksPerWindow);
     event ReceiptAsked(bytes32 indexed ticketId, uint8 askNumber);
@@ -149,8 +149,8 @@ interface ITickets {
     error SendNotDue(bytes32 ticketId, uint64 dueAt);
     error WaitingTimeTooShort(bytes32 chainKey, uint64 duration, uint64 mustBeAbove);
     error ValidityWindowOutOfRange(uint64 duration, uint64 mustBeAtMost);
-    error AsksPaused();
-    error AsksNotPaused();
+    error NewTicketsPaused();
+    error NewTicketsNotPaused();
     error AskLimitReached(address identity);
     error TooManyOpenTickets(address identity);
     error BelowMinimumAmount(uint256 requestedMax, uint256 smallestAmount);
@@ -468,7 +468,7 @@ interface ITickets {
     ///
     /// Requirements:
     /// - Asks not paused for every chain, nor for `from`'s chain or `to`'s chain; otherwise reverts with
-    ///   `AsksPaused`.
+    ///   `NewTicketsPaused`.
     /// - `requestedMin <= requestedMax`; otherwise reverts with `EmptyAmountRange(requestedMin, requestedMax)`.
     /// - The id of the request not yet recorded, or money on hold the ask may take; otherwise reverts with
     ///   `TicketAlreadyWritten`.
@@ -601,17 +601,18 @@ interface ITickets {
     /// @param times The measured times, in seconds.
     function setMeasuredTimes(bytes32 chainKey, MeasuredTimes calldata times) external;
 
-    /// @dev Pauses or resumes new asks that involve `chainKey`, as the sender's or the receiver's chain, or every new
-    /// ask when `chainKey` is zero. Receipts, asks for receipts and cancels go on, so the tickets already out can end. Binding an approval
-    /// module needs every ask paused.
+    /// @dev Pauses or resumes the new tickets `askToMove` writes that involve `chainKey`, as the sender's or the
+    /// receiver's chain, or every one when `chainKey` is zero. Receipts, asks for receipts and cancels go on, so the
+    /// tickets already out can end, and an agent can still bring tokens home. Binding an approval module needs new
+    /// tickets paused for every chain.
     ///
     /// Requirements:
     /// - The caller must hold the role bound to this selector by the AccessManager.
     ///
-    /// Emits `AsksPausedSet`.
+    /// Emits `NewTicketsPausedSet`.
     /// @param chainKey The away chain, keyed as `MessageTypesLib.chainKey` computes it, or zero for every chain.
-    /// @param paused Whether new asks are refused.
-    function setAsksPaused(bytes32 chainKey, bool paused) external;
+    /// @param paused Whether `askToMove` is refused.
+    function setNewTicketsPaused(bytes32 chainKey, bool paused) external;
 
     /// @dev Sets the limits on asks: how many tickets one identity may hold open, how many asks it may make per
     /// window, and the smallest amount one may ask to move. One identity can then use up only its own share of what
@@ -944,9 +945,9 @@ interface ITickets {
     /// @param chainKey The away chain to look up.
     function measuredTimesOf(bytes32 chainKey) external view returns (MeasuredTimes memory);
 
-    /// @dev Whether new asks are paused for `chainKey`, or for every chain when it is zero.
+    /// @dev Whether new tickets are paused for `chainKey`, or for every chain when it is zero.
     /// @param chainKey The away chain to look up, or zero for every chain.
-    function areAsksPaused(bytes32 chainKey) external view returns (bool);
+    function areNewTicketsPaused(bytes32 chainKey) external view returns (bool);
 
     /// @dev The limits on asks, zero until set, which blocks issuance.
     function askLimits() external view returns (AskLimits memory);

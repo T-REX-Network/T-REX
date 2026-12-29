@@ -39,14 +39,14 @@ contract ReceiversChainTest is HoldsSuiteTest {
         boundCompliance.askToMove(aliceSat, bobOptimismSat, FOUR, FOUR, "", _salt());
     }
 
-    /// @notice Asks paused on the receiver's away chain refuse a move toward it, though its first message goes to
-    ///         the sender's chain.
-    function test_askToMove_reverts_when_asksArePausedOnTheReceiversAwayChain() public {
+    /// @notice New tickets paused on the receiver's away chain refuse a move toward it, though its first message goes
+    ///         to the sender's chain.
+    function test_askToMove_reverts_when_newTicketsArePausedOnTheReceiversAwayChain() public {
         vm.prank(deployer);
-        boundCompliance.setAsksPaused(optimism, true);
+        boundCompliance.setNewTicketsPaused(optimism, true);
 
         vm.prank(address(aliceIdentity));
-        vm.expectRevert(ErrorsLib.AsksPaused.selector);
+        vm.expectRevert(ErrorsLib.NewTicketsPaused.selector);
         boundCompliance.askToMove(aliceSat, bobOptimismSat, FOUR, FOUR, "", _salt());
     }
 
@@ -83,21 +83,21 @@ contract ReceiversChainTest is HoldsSuiteTest {
         boundCompliance.askToMove(aliceSat, bobOptimismSat, FOUR, FOUR, "", _salt());
     }
 
-    /// @notice Asks pause per chain: pausing Polygon refuses asks whose first message goes there, and leaves the
+    /// @notice New tickets pause per chain: pausing Polygon refuses asks whose first message goes there, and leaves the
     ///         others; zero pauses every chain.
     function test_askToMove_reverts_onlyOnThePausedChain() public {
         vm.expectEmit(true, false, false, true, address(boundCompliance));
-        emit EventsLib.AsksPausedSet(optimism, true);
+        emit EventsLib.NewTicketsPausedSet(optimism, true);
         vm.prank(deployer);
-        boundCompliance.setAsksPaused(optimism, true);
-        assertTrue(boundCompliance.areAsksPaused(optimism), "optimism paused");
-        assertFalse(boundCompliance.areAsksPaused(bytes32(0)), "not every chain");
+        boundCompliance.setNewTicketsPaused(optimism, true);
+        assertTrue(boundCompliance.areNewTicketsPaused(optimism), "optimism paused");
+        assertFalse(boundCompliance.areNewTicketsPaused(bytes32(0)), "not every chain");
         _requestTicket(address(aliceIdentity), aliceSat, bobSat, FOUR, FOUR);
 
         vm.prank(deployer);
-        boundCompliance.setAsksPaused(polygon, true);
+        boundCompliance.setNewTicketsPaused(polygon, true);
         vm.prank(address(aliceIdentity));
-        vm.expectRevert(ErrorsLib.AsksPaused.selector);
+        vm.expectRevert(ErrorsLib.NewTicketsPaused.selector);
         boundCompliance.askToMove(aliceSat, bobSat, FOUR, FOUR, "", _salt());
     }
 

@@ -131,17 +131,17 @@ contract ModularCompliance is
 
         _bindToken(tokenAddress);
 
-        // An approval module is bound only while asks are paused. No ask can exist before this compliance is set
-        // up, so asks are paused while the first modules are added and run again once they are.
+        // An approval module is bound only while new tickets are paused. No ask can exist before this compliance is set
+        // up, so new tickets are paused while the first modules are added and run again once they are.
         TicketLib.TicketStorage storage store = _ticketStorage();
-        store.asksPaused = true;
+        store.newTicketsPaused = true;
         for (uint256 i = 0; i < modules.length; i++) {
             _addModule(modules[i]);
             if (i < moduleSettings.length) {
                 _callModuleFunction(moduleSettings[i], modules[i]);
             }
         }
-        store.asksPaused = false;
+        store.newTicketsPaused = false;
     }
 
     /**
@@ -274,8 +274,8 @@ contract ModularCompliance is
     }
 
     /// @inheritdoc ITickets
-    function setAsksPaused(bytes32 chainKey, bool paused) external restricted {
-        _setAsksPaused(chainKey, paused);
+    function setNewTicketsPaused(bytes32 chainKey, bool paused) external restricted {
+        _setNewTicketsPaused(chainKey, paused);
     }
 
     /// @inheritdoc ITickets

@@ -585,7 +585,9 @@ contract TREXAccessManagerUnitTest is Test {
         _assertRow(target, compliance, ITickets.setWaitingTime.selector, domainId, RolesLib.Role.COMPLIANCE_MANAGER);
         _assertRow(target, compliance, ITickets.setMeasuredTimes.selector, domainId, RolesLib.Role.COMPLIANCE_MANAGER);
         _assertRow(target, compliance, ITickets.setTicketLimits.selector, domainId, RolesLib.Role.COMPLIANCE_MANAGER);
-        _assertRow(target, compliance, ITickets.setAsksPaused.selector, domainId, RolesLib.Role.COMPLIANCE_MANAGER);
+        _assertRow(
+            target, compliance, ITickets.setNewTicketsPaused.selector, domainId, RolesLib.Role.COMPLIANCE_MANAGER
+        );
         _assertRow(target, compliance, ITickets.setAskLimits.selector, domainId, RolesLib.Role.COMPLIANCE_MANAGER);
         _assertRow(target, compliance, ITickets.setAskLimitOf.selector, domainId, RolesLib.Role.COMPLIANCE_MANAGER);
         _assertRow(target, compliance, ITickets.askToMove.selector, domainId, RolesLib.Role.AGENT);

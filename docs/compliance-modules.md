@@ -209,11 +209,11 @@ block hash breaks its terms and blocks its away chain. Neither stops the token.
 Because the request reserves while it waits, two waiting requests cannot jointly break a rule that reads the
 ledger: the second one sees the first one's pending amount, as it would see an issued ticket's.
 
-An `APPROVAL` module is bound, removed or filed again only while asks are paused for the whole token
-(`setAsksPaused(0, true)`, otherwise `AsksNotPaused`): whether a ticket waits for an approver is written at its ask, and a
+An `APPROVAL` module is bound, removed or filed again only while new tickets are paused for the whole token
+(`setNewTicketsPaused(0, true)`, otherwise `NewTicketsNotPaused`): whether a ticket waits for an approver is written at its ask, and a
 change inside a home block a reorg drops would leave one fork's ticket waiting and the other's not. A suite deployed
 with an `APPROVAL` module among its first modules binds it all the same: no ask exists before the compliance is set
-up, so `init` pauses asks while it adds its modules and runs them again after. A module change
+up, so `init` pauses new tickets while it adds its modules and runs them again after. A module change
 does not wait for open tickets: `addModule`, `addAndSetModule`, `removeModule`, `resyncModuleTypes` and
 `callModuleFunction` run while tickets are open, since a ticket keeps what was decided at its ask. Only unbinding
 the compliance from its token waits: it is refused with `StillWaitingForTickets` while the reserved total is above zero,

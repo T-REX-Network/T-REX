@@ -24,9 +24,9 @@ All notable changes to this project will be documented in this file.
     ask for the receipt, three at most),
     `cancelTickets`, `sendSecondHalf`, `bringHome`, `cancelHold`, `closeByHand`, `applyWaitingReceipt`,
     `refuseWaitingReceipt`, `blockAwayChain`, `unblockAwayChain`, `setValidityWindows`, `setWaitingTime`,
-    `setMeasuredTimes`, `setAskLimits`, `setAskLimitOf`, `setAsksPaused`, `setTicketLimits`, `receiveReceipt`, and
+    `setMeasuredTimes`, `setAskLimits`, `setAskLimitOf`, `setNewTicketsPaused`, `setTicketLimits`, `receiveReceipt`, and
     the views `ticketOf`, `waitingReceiptOf`, `isAwayChainBlocked`, `validityWindows`,
-    `waitingTimeOf`, `measuredTimesOf`, `askLimits`, `askLimitOf`, `areAsksPaused`, `ticketLimitsOf`. On the token:
+    `waitingTimeOf`, `measuredTimesOf`, `askLimits`, `askLimitOf`, `areNewTicketsPaused`, `ticketLimitsOf`. On the token:
     `setReceiptRoute`, `closeReceiptRoute`, `setTicketRoute`, `sendOnTicketRoute`,
     `sendOnReceiptRoute`, `checkReceiptOrigin`, `putOnHold`, `burnOntoHold`, `finishMove`, `reserveForTicket`,
     `releaseFromTicket`, `setUncountedCredit`, and the views `awayBalanceOf`, `totalAwayBalance`, `onHoldOf`,
@@ -71,7 +71,7 @@ All notable changes to this project will be documented in this file.
     `cancelTickets` at its valid until. With no stored receipt in the read, a receipt
     waiting at home on the closed route no longer holds `closeByHand` (no `ApplyWaitingReceiptFirst` there): the away
     chain's own clock decides. `askToMove` is refused while asks are
-    paused on the sender's or the receiver's chain (`setAsksPaused(chainKey, ...)` covers both), checks that the chain
+    paused on the sender's or the receiver's chain (`setNewTicketsPaused(chainKey, ...)` covers both), checks that the chain
     its first message goes to is open at the ask, also when an approval module is bound (`ChainNotOpen`), needs a
     receiver's other away chain unblocked, under no hostile change, with a waiting time and open (`WaitingTimeNotSet`,
     `ChainNotOpen`; the first send of an approved ticket, a resend or an ask for the receipt needs that chain only
@@ -97,7 +97,7 @@ All notable changes to this project will be documented in this file.
     `ReceiptRefused(ticketId, chainKey, amount, askBlockHash, reason)`, `ReceiptUnknown`, `ReceiptWaiting`,
     `ReceiptWithoutTicket`, `WaitingReceiptApplied`, `WaitingReceiptRefused`, `SecondHalfSent`,
     `SecondHalfNotSent`, `HalfPinned`, `HoldTaken`, `CancelHoldShort`, `ClosedByHand`, `MoveBreachedRule`,
-    `AwayChainBlockSet`, `AsksPausedSet`, `AskLimitsSet`, `AskLimitOfSet`, `TicketLimitsSet`, `ValidityWindowsSet`,
+    `AwayChainBlockSet`, `NewTicketsPausedSet`, `AskLimitsSet`, `AskLimitOfSet`, `TicketLimitsSet`, `ValidityWindowsSet`,
     `WaitingTimeSet`, `MeasuredTimesSet`, `ReceiptRouteSet`, `ReceiptRouteClosed`, `TicketRouteSet`,
     `VolumeLimitSet`. Changed: `TrustedGatewaySet(bridge, trusted,
     depth)`. Deleted: `TransferValidationIssued`, `TransferValidationAwaitingApproval`, `ValidationResent`,
@@ -107,7 +107,7 @@ All notable changes to this project will be documented in this file.
     `ReplayedSettlement`, `LateReconciliation`, `ReconciliationWindowSet`, `DefaultValidityWindowSet`, `RouteSet`,
     `FastRouteSet`, `InboundPaused`, `InboundUnpaused`, `InstructionResent`, `ReturnedInTransit`, `DelegatedOut`,
     `RecallInstructed`, `RecallSettled`, `Recalled`, `BurnProofReceived`, `BurnProofDuplicate`, `ReplayedBurnProof`.
-  - *Errors.* New: `ApplyWaitingReceiptFirst`, `AskLimitReached`, `AsksNotPaused`, `AsksPaused`,
+  - *Errors.* New: `ApplyWaitingReceiptFirst`, `AskLimitReached`, `NewTicketsNotPaused`, `NewTicketsPaused`,
     `AwayChainBlocked`, `AwayChainNotBlocked`, `AwayClockBeforeValidUntil`, `BelowMinimumAmount`,
     `BridgeDistrusted`, `BridgeNotOnRoute`, `BridgeNotTrusted`, `BringHomeAlreadyOpen`, `CancelNotDue`,
     `HeldReceiptBreaksItsTerms`, `HostileChangeNotOver`, `LaterHoldStillCarries`, `NoAsksLeft`, `NoNewHalfLeft`,
@@ -147,7 +147,7 @@ All notable changes to this project will be documented in this file.
   - *Roles.* The agent asks to move any wallet's tokens (`askToMove`; the identity linked to the sender, or a home
     sender itself, asks too) and brings home (`bringHome`). The agent pauser blocks and unblocks an away chain and
     refuses a waiting receipt. The compliance manager sets the validity windows, waiting times, measured times, ask
-    limits, the pause of asks and the ticket caps. The identity manager sets and closes routes and sets peers on the
+    limits, the pause of new tickets and the ticket caps. The identity manager sets and closes routes and sets peers on the
     token, a hostile peer's replacement included. A new role, `AWAY_CHAIN_ATTESTER` (appointed by `SUITE_ADMIN`, last in
     `RolesLib.Role`), closes by hand on the compliance: grant it with an execution delay. The interop manager trusts and
     distrusts bridges.
@@ -189,7 +189,7 @@ All notable changes to this project will be documented in this file.
     unchanged.
   - *Fixes to money on hold, receipts and wallets.* A short cancel that resumes once carried credit comes back
     counts its new halves from zero again, so its next bring home is never refused with `NoNewHalfLeft`. A suite
-    deployed with an approval module among its first modules binds it: `ModularCompliance.init` pauses asks while it
+    deployed with an approval module among its first modules binds it: `ModularCompliance.init` pauses new tickets while it
     adds them, since no ask exists yet, and runs them again after. `cancelTickets` judges a waiting receipt that
     answers no ticket home sent as `applyWaitingReceipt` does, by the sender's away balance plus the uncounted credit
     it may carry, and refuses the cancel with `ApplyWaitingReceiptFirst` when that covers it. A receipt naming no

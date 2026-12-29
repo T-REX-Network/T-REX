@@ -46,8 +46,8 @@ second half, to the receiver's chain, or back to the sender's wallet when the ru
 wallet is minted at home in the receipt's delivery. A home wallet that moves out to an away wallet is the same move
 with no first half: home burns at the ask and sends the `MOVE_OUT`. Away tokens never talk to each other.
 
-An ask is refused while asks are paused for the whole token or on any chain it involves, the sender's or the
-receiver's (`setAsksPaused(chainKey, true)`, `AsksPaused`). The chain its first message goes to must be open, a
+An ask is refused while new tickets are paused for the whole token or on any chain it involves, the sender's or the
+receiver's (`setNewTicketsPaused(chainKey, true)`, `NewTicketsPaused`). The chain its first message goes to must be open, a
 receipt route with a peer, checked at the ask itself, also when the ticket waits for an approval (`ChainNotOpen`).
 A receiver on another away chain needs that chain unblocked, under no hostile change, with a waiting time and open
 (`AwayChainBlocked`, `HostileChangeNotOver`, `WaitingTimeNotSet`, `ChainNotOpen`). Every later send, the first send
@@ -453,7 +453,7 @@ distrust its gateway.
 |---|---|---|---|
 | token pause, `pause` | every balance movement between wallets, at home or on an away chain; every inbound receipt waits at home; new tickets, bring homes, approvals into issuance and asks for receipts; cancels of tickets whose receipt may be waiting | the pauser | the pauser, `unpause` |
 | block an away chain, `blockAwayChain` on the compliance | applying one chain's receipts (they wait at home); move outs, bring homes, new tickets and asks for receipts toward it; cancels of its tickets on home's clock, and every close by hand on it but an open move's | the pauser; the compliance itself on a bad receipt from that chain or a receipt that breaks its terms | the pauser, `unblockAwayChain` |
-| asks paused, `setAsksPaused(chainKey, true)` on the compliance | new asks that involve that chain, as the sender's or the receiver's; zero pauses every new ask; receipts, asks for receipts and cancels go on (`AsksPaused`) | the compliance manager | the compliance manager, `setAsksPaused(chainKey, false)` |
+| new tickets paused, `setNewTicketsPaused(chainKey, true)` on the compliance | new tickets `askToMove` writes that involve that chain, as the sender's or the receiver's; zero pauses every one; receipts, asks for receipts and cancels go on (`NewTicketsPaused`) | the compliance manager | the compliance manager, `setNewTicketsPaused(chainKey, false)` |
 | hostile peer replaced, `setPeer(chainKey, peer, true)` | asks, ticket sends, asks for receipts and cancels for one away chain, for four of its waiting times (`HostileChangeNotOver`); receipts still land, halves and bring homes still go out | the identity manager | nobody: it ends by itself at `hostileChangeEndsAt` |
 | receipt route close, `closeReceiptRoute` | every send toward one chain and every message from it, a receipt of a half already sent included (`ChainNotOpen`); they stay deliverable and land once a route is set again; no ticket toward that chain is cancelled on home's clock meanwhile: the `AWAY_CHAIN_ATTESTER` closes it by hand, `closeByHand` on the compliance, from a read of that chain's stored receipt and clock in one final block | the identity manager | the identity manager, `setReceiptRoute` with a receipt bridge |
 | bridge distrust, `setTrustedGateway(bridge, false, 0)` on `TrustedGatewayRegistry` | every message through that bridge, pinned or not, for every token; no ticket whose receipt route it is is cancelled on home's clock meanwhile: the route is closed, then the ticket is closed by hand from a read of its chain | the registry's interop manager | never: a distrusted bridge is never trusted again, so the receipt route is set to a new receipt bridge |

@@ -86,8 +86,8 @@ interface IModularCompliance is IERC3643Compliance {
      *  there cannot be more than 25 modules bound to the modular compliance for gas cost reasons
      *  the module must name at least one type in `moduleTypes`, and it is sorted into the list of each type
      *  it names, so the compliance only calls it where it said it answers
-     *  allowed while tickets are open; a module of the `APPROVAL` type reverts with `AsksNotPaused` unless asks
-     *  are paused for the whole token
+     *  allowed while tickets are open; a module of the `APPROVAL` type reverts with `NewTicketsNotPaused` unless new
+     *  tickets are paused for the whole token
      *  Restricted to the configured AccessManager role (OWNER).
      *  Emits a ModuleAdded event and a ModuleTypesRecorded event
      */
@@ -104,7 +104,8 @@ interface IModularCompliance is IERC3643Compliance {
      *  it gained
      *  removing and re-adding the module is not the same thing: an unbind increments the module's bind nonce,
      *  which is how a module scopes its per-compliance settings, so the rebound module comes back unconfigured
-     *  allowed while tickets are open; an approval module reverts with `AsksNotPaused` unless asks are paused
+     *  allowed while tickets are open; an approval module reverts with `NewTicketsNotPaused` unless new tickets are
+     *  paused
      *  Restricted to the configured AccessManager role (OWNER).
      *  Emits a ModuleTypesRecorded event, including when nothing changed
      */
@@ -113,7 +114,8 @@ interface IModularCompliance is IERC3643Compliance {
     /**
      *  @dev removes a module from the list of compliance modules
      *  @param _module address of the module to remove
-     *  allowed while tickets are open; an approval module reverts with `AsksNotPaused` unless asks are paused
+     *  allowed while tickets are open; an approval module reverts with `NewTicketsNotPaused` unless new tickets are
+     *  paused
      *  Restricted to the configured AccessManager role (OWNER).
      *  Emits a ModuleRemoved event
      */
@@ -123,7 +125,7 @@ interface IModularCompliance is IERC3643Compliance {
      *  @dev removes a module from the list of compliance modules without calling it, for a module that
      *  reverts on `unbindCompliance` or everywhere. The module keeps its own binding record, so the same
      *  address cannot be added again; a fresh deployment can. Allowed while tickets are open; an approval module
-     *  still needs asks paused (`AsksNotPaused`).
+     *  still needs new tickets paused (`NewTicketsNotPaused`).
      *  @param _module address of the module to remove
      *  Restricted to the configured AccessManager role (OWNER).
      *  Emits a ModuleForceRemoved event and no ModuleRemoved, so indexers can tell a forced removal
@@ -159,7 +161,7 @@ interface IModularCompliance is IERC3643Compliance {
      * - The `_module` must not already be bound to the contract.
      * - The total number of modules must not exceed 25 after adding the new module.
      * - The `_interactions` array must contain no more than 5 elements to prevent out-of-gas errors.
-     * - An approval module needs asks paused (`AsksNotPaused`). Open tickets do not hold it back.
+     * - An approval module needs new tickets paused (`NewTicketsNotPaused`). Open tickets do not hold it back.
      *
      * Operations:
      * - The function first adds the module using the `addModule` function.

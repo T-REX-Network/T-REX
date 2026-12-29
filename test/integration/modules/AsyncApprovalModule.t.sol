@@ -135,10 +135,10 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
     /// @notice Bound without approvers, a request is refused rather than left to hold its reservation.
     function test_askToMove_RevertWhen_NoApproverIsSet() public {
         vm.startPrank(deployer);
-        boundCompliance.setAsksPaused(bytes32(0), true);
+        boundCompliance.setNewTicketsPaused(bytes32(0), true);
         boundCompliance.removeModule(address(module));
         boundCompliance.addModule(address(module));
-        boundCompliance.setAsksPaused(bytes32(0), false);
+        boundCompliance.setNewTicketsPaused(bytes32(0), false);
         vm.stopPrank();
 
         vm.prank(address(aliceIdentity));
@@ -610,12 +610,12 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
         assertEq(uint8(boundCompliance.statusOf(id)), uint8(ITickets.TicketStatus.WaitingForApproval));
     }
 
-    /// @notice The module is removed while a request waits for it, with asks paused: the request keeps waiting
+    /// @notice The module is removed while a request waits for it, with new tickets paused: the request keeps waiting
     ///         and is cancelled past its deadline.
     function test_removeModule_removes_whileARequestIsWaiting() public {
         bytes32 waiting = _request(10, 150);
         vm.startPrank(deployer);
-        boundCompliance.setAsksPaused(bytes32(0), true);
+        boundCompliance.setNewTicketsPaused(bytes32(0), true);
         boundCompliance.removeModule(address(module));
         vm.stopPrank();
 
@@ -629,9 +629,9 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
     /// @notice Unbound, requests are issued at once again: the module is the whole switch.
     function test_askToMove_Success_WhenTheModuleIsRemoved() public {
         vm.startPrank(deployer);
-        boundCompliance.setAsksPaused(bytes32(0), true);
+        boundCompliance.setNewTicketsPaused(bytes32(0), true);
         boundCompliance.removeModule(address(module));
-        boundCompliance.setAsksPaused(bytes32(0), false);
+        boundCompliance.setNewTicketsPaused(bytes32(0), false);
         vm.stopPrank();
 
         bytes32 id = _request(10, 150);
@@ -731,7 +731,7 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
         address[] memory approvers = new address[](1);
         approvers[0] = backend;
         vm.startPrank(deployer);
-        boundCompliance.setAsksPaused(bytes32(0), true);
+        boundCompliance.setNewTicketsPaused(bytes32(0), true);
         boundCompliance.removeModule(address(module));
         vm.stopPrank();
         _bind(module, approvers);
@@ -845,11 +845,11 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
     function _bind(AsyncApprovalModule approvalModule, address[] memory approvers) private {
         bytes[] memory settings = new bytes[](1);
         settings[0] = abi.encodeCall(AsyncApprovalModule.setApprovers, (approvers));
-        // An approval module is bound only while asks are paused, so no ask is taken under the rules of neither.
+        // An approval module is bound only while new tickets are paused, so no ask is taken under the rules of neither.
         vm.startPrank(deployer);
-        boundCompliance.setAsksPaused(bytes32(0), true);
+        boundCompliance.setNewTicketsPaused(bytes32(0), true);
         boundCompliance.addAndSetModule(address(approvalModule), settings);
-        boundCompliance.setAsksPaused(bytes32(0), false);
+        boundCompliance.setNewTicketsPaused(bytes32(0), false);
         vm.stopPrank();
     }
 

@@ -662,9 +662,9 @@ contract ApprovalTicketsTest is InteropSuiteTest {
         bytes[] memory settings = new bytes[](1);
         settings[0] = abi.encodeCall(AsyncApprovalModule.setApprovers, (approvers));
         vm.startPrank(deployer);
-        boundCompliance.setAsksPaused(bytes32(0), true);
+        boundCompliance.setNewTicketsPaused(bytes32(0), true);
         boundCompliance.addAndSetModule(address(approval), settings);
-        boundCompliance.setAsksPaused(bytes32(0), false);
+        boundCompliance.setNewTicketsPaused(bytes32(0), false);
         vm.stopPrank();
     }
 

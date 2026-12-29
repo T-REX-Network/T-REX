@@ -312,7 +312,8 @@ abstract contract HoldsSuiteTest is InteropSuiteTest {
         boundCompliance.sendSecondHalf(ticketId, wallet);
     }
 
-    /// @dev Binds an approval module answered by `approver`; an approval module is bound only while asks are paused.
+    /// @dev Binds an approval module answered by `approver`; an approval module is bound only while new tickets are
+    /// paused.
     function _bindApprovalModule(address approver) internal returns (AsyncApprovalModule module) {
         module = AsyncApprovalModule(
             address(
@@ -327,9 +328,9 @@ abstract contract HoldsSuiteTest is InteropSuiteTest {
         bytes[] memory settings = new bytes[](1);
         settings[0] = abi.encodeCall(AsyncApprovalModule.setApprovers, (approvers));
         vm.startPrank(deployer);
-        boundCompliance.setAsksPaused(bytes32(0), true);
+        boundCompliance.setNewTicketsPaused(bytes32(0), true);
         boundCompliance.addAndSetModule(address(module), settings);
-        boundCompliance.setAsksPaused(bytes32(0), false);
+        boundCompliance.setNewTicketsPaused(bytes32(0), false);
         vm.stopPrank();
     }
 

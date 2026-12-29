@@ -383,7 +383,7 @@ contract TREXAccessManager is AccessManagerUpgradeable {
         _setTargetFunctionRole(compliance, ITickets.setWaitingTime.selector, complianceManagerRole);
         _setTargetFunctionRole(compliance, ITickets.setMeasuredTimes.selector, complianceManagerRole);
         _setTargetFunctionRole(compliance, ITickets.setTicketLimits.selector, complianceManagerRole);
-        _setTargetFunctionRole(compliance, ITickets.setAsksPaused.selector, complianceManagerRole);
+        _setTargetFunctionRole(compliance, ITickets.setNewTicketsPaused.selector, complianceManagerRole);
         _setTargetFunctionRole(compliance, ITickets.setAskLimits.selector, complianceManagerRole);
         _setTargetFunctionRole(compliance, ITickets.setAskLimitOf.selector, complianceManagerRole);
 

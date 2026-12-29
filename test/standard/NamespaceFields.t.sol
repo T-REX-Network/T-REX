@@ -350,7 +350,7 @@ contract NamespaceFieldsTest is Test {
         ticketStorage.measuredTimes[KEY] =
             ITickets.MeasuredTimes({ clockLead: 3, fullFinalityDelivery: 5, reorgSlotShift: 6 });
         ticketStorage.latestStopWaitingAt = 44;
-        ticketStorage.asksPaused = true;
+        ticketStorage.newTicketsPaused = true;
         ticketStorage.askLimits = ITickets.AskLimits({
             openTicketsPerIdentity: 45, asksPerIdentityPerWindow: 46, askWindow: 47, smallestAmount: 48
         });
@@ -360,7 +360,7 @@ contract NamespaceFieldsTest is Test {
         ticketStorage.openBringHome[KEY] = bytes32(uint256(53));
         ticketStorage.uncountedCreditFrom[KEY] = bytes32(uint256(55));
         ticketStorage.ticketRouteVolumes[KEY] = TicketLib.TicketRouteVolume({ windowStart: 56, amount: 57 });
-        ticketStorage.asksPausedOn[KEY] = true;
+        ticketStorage.newTicketsPausedOn[KEY] = true;
         ticketStorage.formerPerTicketCaps[KEY] = TicketLib.FormerCap({ perTicketCap: 38, loweredAt: 39 });
 
         // Two uint64 fill bytes 0 to 15 of one slot.
@@ -382,8 +382,8 @@ contract NamespaceFieldsTest is Test {
         assertEq(_word(_entry(_field(base, 6), KEY)), 1, "blockedAwayChains");
         bytes32 times = _entry(_field(base, 7), KEY);
         assertEq(_word(_field(times, 0)), 3 | (5 << 64) | (6 << 128), "measuredTimes");
-        // latestStopWaitingAt fills bytes 0 to 7, asksPaused byte 8.
-        assertEq(_word(_field(base, 8)), 44 | (1 << 64), "latestStopWaitingAt and asksPaused");
+        // latestStopWaitingAt fills bytes 0 to 7, newTicketsPaused byte 8.
+        assertEq(_word(_field(base, 8)), 44 | (1 << 64), "latestStopWaitingAt and newTicketsPaused");
         assertEq(_word(_field(base, 9)), 45 | (46 << 32) | (47 << 64), "askLimits, the three counts");
         assertEq(_word(_field(base, 10)), 48, "askLimits.smallestAmount");
         assertEq(_word(_entry(_field(base, 11), _key(ALICE))), 49, "askLimitOverrides");
@@ -393,7 +393,7 @@ contract NamespaceFieldsTest is Test {
         bytes32 volume = _entry(_field(base, 15), KEY);
         assertEq(_word(_field(volume, 0)), 56, "ticketRouteVolumes.windowStart");
         assertEq(_word(_field(volume, 1)), 57, "ticketRouteVolumes.amount");
-        assertEq(_word(_entry(_field(base, 16), KEY)), 1, "asksPausedOn");
+        assertEq(_word(_entry(_field(base, 16), KEY)), 1, "newTicketsPausedOn");
         bytes32 formerCap = _entry(_field(base, 17), KEY);
         assertEq(_word(_field(formerCap, 0)), 38, "formerPerTicketCaps.perTicketCap");
         assertEq(_word(_field(formerCap, 1)), 39, "formerPerTicketCaps.loweredAt");
