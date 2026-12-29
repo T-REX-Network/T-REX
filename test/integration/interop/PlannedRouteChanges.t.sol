@@ -142,7 +142,7 @@ contract PlannedRouteChangesTest is InteropSuiteTest {
         ERC7786GatewayMock nextBridge = _changeRoute();
         ERC7786GatewayMock thirdBridge = _newReceiptBridge(POLYGON);
         uint256 onTheOlderPair =
-            _formerLiteSends(polygonBridge, MessageTypesLib.encodeSettlement(_secondHalfReceipt(neverSent)));
+            _formerLiteSends(polygonBridge, MessageTypesLib.encodeReceipt(_secondHalfReceipt(neverSent)));
         (bytes2 chainType, bytes memory chainReference) = _evmChain(POLYGON);
 
         vm.warp(acceptedUntil - 1);
@@ -197,7 +197,7 @@ contract PlannedRouteChangesTest is InteropSuiteTest {
         bytes32 neverSent = keccak256("a second half home never sent");
         ERC7786GatewayMock nextBridge = _changeRoute();
         uint256 onTheFormerPair =
-            _formerLiteSends(polygonBridge, MessageTypesLib.encodeSettlement(_secondHalfReceipt(neverSent)));
+            _formerLiteSends(polygonBridge, MessageTypesLib.encodeReceipt(_secondHalfReceipt(neverSent)));
         bytes memory nextAwayReceiptBridge = abi.encode(makeAddr("next away receipt bridge"));
         uint64 awayChainSelector = _awayChainSelector(POLYGON);
         nextBridge.setReceivingPolicy(awayChainSelector, nextAwayReceiptBridge, FULL_FINALITY);
@@ -219,7 +219,7 @@ contract PlannedRouteChangesTest is InteropSuiteTest {
         bytes32 neverSent = keccak256("a second half home never sent");
         _changeRoute();
         uint256 onTheFormerPair =
-            _formerLiteSends(polygonBridge, MessageTypesLib.encodeSettlement(_secondHalfReceipt(neverSent)));
+            _formerLiteSends(polygonBridge, MessageTypesLib.encodeReceipt(_secondHalfReceipt(neverSent)));
 
         vm.prank(deployer);
         token.setPeer(polygon, liteEnvelope, false);
@@ -264,7 +264,7 @@ contract PlannedRouteChangesTest is InteropSuiteTest {
 
         bytes32 neverSent = keccak256("a second half home never sent");
         uint256 afterTheEnd =
-            _formerLiteSends(polygonBridge, MessageTypesLib.encodeSettlement(_secondHalfReceipt(neverSent)));
+            _formerLiteSends(polygonBridge, MessageTypesLib.encodeReceipt(_secondHalfReceipt(neverSent)));
         vm.warp(endAfterTheChange);
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.BridgeNotOnRoute.selector, address(polygonBridge), polygon));
         polygonBridge.relay(afterTheEnd);
@@ -338,7 +338,7 @@ contract PlannedRouteChangesTest is InteropSuiteTest {
         assertEq(_pinnedBridgeOf(ticketId), address(nextBridge), "the ask mined again is pinned to the new bridge");
 
         MessageTypesLib.ReceiptMessage memory receipt =
-            _settlementUnder(ticketId, aliceSat, bobSat, 40, droppedCopy.askBlockHash);
+            _receiptUnder(ticketId, aliceSat, bobSat, 40, droppedCopy.askBlockHash);
         receipt.seenValidUntil = droppedCopy.validUntil;
         uint256 index = _formerLiteSends(polygonBridge, receipt);
 
@@ -407,7 +407,7 @@ contract PlannedRouteChangesTest is InteropSuiteTest {
     function test_setPeer_keepsTheFormerPair_forFourWaitingTimes() public {
         uint64 acceptedUntil = uint64(block.timestamp) + 4 * POLYGON_WINDOW;
         bytes32 neverSent = keccak256("a second half home never sent");
-        bytes memory payload = MessageTypesLib.encodeSettlement(_secondHalfReceipt(neverSent));
+        bytes memory payload = MessageTypesLib.encodeReceipt(_secondHalfReceipt(neverSent));
 
         vm.expectEmit(true, false, false, true, address(token));
         emit EventsLib.PeerSet(polygon, nextPeerEnvelope);
@@ -524,7 +524,7 @@ contract PlannedRouteChangesTest is InteropSuiteTest {
 
         MessageTypesLib.ReceiptMessage memory expiredAnswer = _receipt(ticketId, 0);
         expiredAnswer.answer = MessageTypesLib.ReceiptAnswer.Expired;
-        polygonBridge.relay(_queue(polygonBridge, nextPeer, token, MessageTypesLib.encodeSettlement(expiredAnswer)));
+        polygonBridge.relay(_queue(polygonBridge, nextPeer, token, MessageTypesLib.encodeReceipt(expiredAnswer)));
         assertEq(uint8(boundCompliance.statusOf(ticketId)), uint8(ITickets.TicketStatus.Done), "its answer landed");
     }
 
@@ -625,7 +625,7 @@ contract PlannedRouteChangesTest is InteropSuiteTest {
     /* ----- Helpers ----- */
 
     function _ask(uint256 amountMin, uint256 requestedMax) private returns (bytes32) {
-        return _requestValidation(address(aliceIdentity), aliceSat, bobSat, amountMin, requestedMax);
+        return _requestTicket(address(aliceIdentity), aliceSat, bobSat, amountMin, requestedMax);
     }
 
     /// @dev A planned change of Polygon's receipt route to a new bridge, the peer kept.
@@ -653,7 +653,7 @@ contract PlannedRouteChangesTest is InteropSuiteTest {
     }
 
     function _receipt(bytes32 ticketId, uint256 amount) private view returns (MessageTypesLib.ReceiptMessage memory) {
-        return _settlement(ticketId, aliceSat, bobSat, amount);
+        return _receipt(ticketId, aliceSat, bobSat, amount);
     }
 
     /// @dev A receipt the away token sends from the pair it had before the change: through the first bridge, from
@@ -662,7 +662,7 @@ contract PlannedRouteChangesTest is InteropSuiteTest {
         private
         returns (uint256)
     {
-        return _formerLiteSends(gateway, MessageTypesLib.encodeSettlement(receipt));
+        return _formerLiteSends(gateway, MessageTypesLib.encodeReceipt(receipt));
     }
 
     function _formerLiteSends(ERC7786GatewayMock gateway, bytes memory payload) private returns (uint256) {

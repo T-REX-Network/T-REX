@@ -56,7 +56,7 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
         polygonGateway.relay(receiptIndex);
 
         uint256 honestAmount = 3;
-        bytes32 honestId = _requestValidation(address(aliceIdentity), aliceSat, charlieSat, honestAmount, honestAmount);
+        bytes32 honestId = _requestTicket(address(aliceIdentity), aliceSat, charlieSat, honestAmount, honestAmount);
         _relayAll(polygonGateway);
         vm.prank(aliceOnPolygon.addr);
         polygonLite.execute(honestId, honestAmount);
@@ -279,7 +279,7 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
         _setAsksPerWindow(1);
         (bytes32 ticketId, bytes32 salt, uint256 receiptIndex) = _droppedAsk(aliceOnPolygon, aliceSat, bobSat, FOUR);
         polygonGateway.relay(receiptIndex);
-        _requestValidation(address(aliceIdentity), aliceSat, charlieSat, 1, 1);
+        _requestTicket(address(aliceIdentity), aliceSat, charlieSat, 1, 1);
 
         vm.prank(address(aliceIdentity));
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.AskLimitReached.selector, address(aliceIdentity)));
@@ -320,7 +320,7 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
         polygonGateway.relay(receiptIndex);
 
         vm.prank(approver);
-        module.approveValidation(address(boundCompliance), ticketId, FOUR);
+        module.approveTicket(address(boundCompliance), ticketId, FOUR);
         vm.expectRevert(
             abi.encodeWithSelector(
                 ErrorsLib.NotWaitingForApproval.selector, ticketId, uint8(ITickets.TicketStatus.OnHold)
@@ -362,7 +362,7 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
         assertTrue(boundCompliance.waitingReceiptOf(halfKey).bodyHash != bytes32(0), "the receipt waits");
 
         vm.prank(approver);
-        module.approveValidation(address(boundCompliance), ticketId, FOUR);
+        module.approveTicket(address(boundCompliance), ticketId, FOUR);
         module.finalize(address(boundCompliance), ticketId);
         _assertStatus(ticketId, ITickets.TicketStatus.Open, "opened by the answer");
 
@@ -1015,7 +1015,7 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
         assertEq(token.onHoldOf(bobId), 0, "nothing of bob's own on hold yet");
 
         vm.expectEmit(true, true, false, true, address(token));
-        emit EventsLib.HeldInTransit(keccak256(bobSat), bobId, bobSat, TWO);
+        emit EventsLib.PutOnHold(keccak256(bobSat), bobId, bobSat, TWO);
         _askAgain(aliceSat, bobSat, TWO, _lastAliceSalt);
 
         assertEq(token.onHoldOf(bobId), TWO, "the later hold grew by the carried part");
@@ -1352,12 +1352,12 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
         vm.warp(boundCompliance.ticketOf(ticketId).stopWaitingAt);
         boundCompliance.cancelHold(ticketId);
 
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ValidationBodyMismatch.selector, ticketId));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.TicketMismatch.selector, ticketId));
         boundCompliance.sendSecondHalf(ticketId, charlieSat);
     }
 
     function test_cancelHold_reverts_when_theTicketWasWritten() public {
-        bytes32 ticketId = _requestValidation(address(aliceIdentity), aliceSat, bobSat, FOUR, FOUR);
+        bytes32 ticketId = _requestTicket(address(aliceIdentity), aliceSat, bobSat, FOUR, FOUR);
 
         vm.expectRevert(
             abi.encodeWithSelector(ErrorsLib.TicketNotCancellable.selector, ticketId, uint8(ITickets.TicketStatus.Open))
@@ -1436,7 +1436,7 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
 
     function test_receiveReceipt_blocksTheChain_whenANeverSentTicketsReceiptNamesOtherWallets() public {
         _bindApprovalModule(approver);
-        bytes32 ticketId = _requestValidation(address(aliceIdentity), aliceSat, bobSat, FOUR, FOUR);
+        bytes32 ticketId = _requestTicket(address(aliceIdentity), aliceSat, bobSat, FOUR, FOUR);
         MessageTypesLib.ReceiptMessage memory receipt = _receiptWithNoTicket(ticketId, aliceSat, charlieSat, FOUR);
 
         uint256 index = _awayTokenSends(polygonGateway, polygonLite, receipt);
@@ -1480,7 +1480,7 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
 
         vm.expectRevert(
             abi.encodeWithSelector(
-                ErrorsLib.InsufficientBridgedBalance.selector, aliceSat, ALICE_AWAY_BALANCE, aboveTheBalance
+                ErrorsLib.InsufficientAwayBalance.selector, aliceSat, ALICE_AWAY_BALANCE, aboveTheBalance
             )
         );
         boundCompliance.applyWaitingReceipt(halfKey, receipt);
@@ -1497,7 +1497,7 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
         polygonGateway.relay(_awayTokenSends(polygonGateway, polygonLite, receipt));
         bytes32 halfKey = MessageTypesLib.halfKeyOf(unknownId, 0);
 
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.InsufficientBridgedBalance.selector, strangerSat, 0, FOUR));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.InsufficientAwayBalance.selector, strangerSat, 0, FOUR));
         boundCompliance.applyWaitingReceipt(halfKey, receipt);
     }
 
@@ -1593,7 +1593,7 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
 
         vm.expectRevert(
             abi.encodeWithSelector(
-                ErrorsLib.InsufficientBridgedBalance.selector, aliceSat, ALICE_AWAY_BALANCE - spent, ALICE_AWAY_BALANCE
+                ErrorsLib.InsufficientAwayBalance.selector, aliceSat, ALICE_AWAY_BALANCE - spent, ALICE_AWAY_BALANCE
             )
         );
         boundCompliance.applyWaitingReceipt(burnHalfKey, burnReceipt);

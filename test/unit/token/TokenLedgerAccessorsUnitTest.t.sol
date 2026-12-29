@@ -97,22 +97,22 @@ contract TokenLedgerAccessorsUnitTest is TokenBaseUnitTest {
         assertEq(token.totalAwayBalance(), 0);
     }
 
-    function test_bridgedBalanceOf_ReadsZeroForAReferenceChainWallet() public view {
+    function test_awayBalanceOf_ReadsZeroForAHomeChainWallet() public view {
         assertEq(token.awayBalanceOf(InteroperableAddress.formatEvmV1(block.chainid, user1)), 0);
     }
 
-    function test_bridgedBalanceOf_AcceptsANonEvmEnvelope() public view {
+    function test_awayBalanceOf_AcceptsANonEvmEnvelope() public view {
         bytes memory envelope = InteroperableAddress.formatV1(0x0002, hex"0102", new bytes(32));
         assertEq(token.awayBalanceOf(envelope), 0);
     }
 
-    function test_bridgedBalanceOf_RevertWhen_EnvelopeIsNotCanonical() public {
+    function test_awayBalanceOf_RevertWhen_EnvelopeIsNotCanonical() public {
         bytes memory padded = abi.encodePacked(InteroperableAddress.formatEvmV1(SATELLITE_CHAIN, user1), hex"00");
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.NonCanonicalInteroperableAddress.selector, padded));
         token.awayBalanceOf(padded);
     }
 
-    function test_bridgedBalanceOf_RevertWhen_EnvelopeIsEmpty() public {
+    function test_awayBalanceOf_RevertWhen_EnvelopeIsEmpty() public {
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.NonCanonicalInteroperableAddress.selector, ""));
         token.awayBalanceOf("");
     }

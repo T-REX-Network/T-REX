@@ -52,7 +52,7 @@ import { ERC7786GatewayMock } from "test/integration/mocks/ERC7786GatewayMock.so
 /// @dev An ask for the receipt of a ticket, sent through the real messaging layer: anyone may, at fixed times after
 ///      the ticket's valid until, three times at most; what goes out is the copy home sent, byte for byte, through
 ///      the pair the ticket was pinned to; and every refusal.
-contract ValidationResendTest is InteropSuiteTest {
+contract TicketSentAgainTest is InteropSuiteTest {
 
     uint256 internal constant BALANCE = 100;
 
@@ -77,7 +77,7 @@ contract ValidationResendTest is InteropSuiteTest {
         vm.prank(agent);
         token.unpause();
 
-        id = _requestValidation(address(aliceIdentity), aliceSat, bobSat, 10, 90);
+        id = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 10, 90);
         polygonGateway.drop(0);
         firstAskDueAt = boundCompliance.ticketOf(id).validUntil + POLYGON_WINDOW;
     }
@@ -108,7 +108,7 @@ contract ValidationResendTest is InteropSuiteTest {
         vm.warp(firstAskDueAt);
         boundCompliance.sendTicket(id, bobSat, "");
 
-        uint256 index = _liteSettles(polygonGateway, token, _settlement(id, aliceSat, bobSat, 50));
+        uint256 index = _liteSendsReceipt(polygonGateway, token, _receipt(id, aliceSat, bobSat, 50));
         polygonGateway.relay(index);
 
         assertEq(uint8(boundCompliance.statusOf(id)), uint8(ITickets.TicketStatus.Done));
@@ -141,11 +141,11 @@ contract ValidationResendTest is InteropSuiteTest {
         bytes32 withSpender = boundCompliance.askToMove(aliceSat, bobSat, 1, 5, spender, _salt());
         vm.warp(firstAskDueAt);
 
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ValidationBodyMismatch.selector, withSpender));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.TicketMismatch.selector, withSpender));
         boundCompliance.sendTicket(withSpender, bobSat, "");
 
         boundCompliance.sendTicket(withSpender, bobSat, spender);
-        assertEq(_decodeQueuedValidation(polygonGateway, 2).spender, spender);
+        assertEq(_decodeQueuedTicket(polygonGateway, 2).spender, spender);
     }
 
     /* ----- Refusals ----- */
@@ -159,7 +159,7 @@ contract ValidationResendTest is InteropSuiteTest {
         bytes memory other = _linkSatelliteWallet(charlieIdentity, POLYGON, makeAccount("charlieOnPolygon"));
         vm.warp(firstAskDueAt);
 
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ValidationBodyMismatch.selector, id));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.TicketMismatch.selector, id));
         boundCompliance.sendTicket(id, other, "");
     }
 
@@ -172,12 +172,12 @@ contract ValidationResendTest is InteropSuiteTest {
     }
 
     function test_sendTicket_reverts_when_alreadySettled() public {
-        uint256 index = _liteSettles(polygonGateway, token, _settlement(id, aliceSat, bobSat, 50));
+        uint256 index = _liteSendsReceipt(polygonGateway, token, _receipt(id, aliceSat, bobSat, 50));
         polygonGateway.relay(index);
         vm.warp(firstAskDueAt);
 
         vm.expectRevert(
-            abi.encodeWithSelector(ErrorsLib.ValidationNotResendable.selector, id, uint8(ITickets.TicketStatus.Done))
+            abi.encodeWithSelector(ErrorsLib.TicketNotResendable.selector, id, uint8(ITickets.TicketStatus.Done))
         );
         boundCompliance.sendTicket(id, bobSat, "");
     }

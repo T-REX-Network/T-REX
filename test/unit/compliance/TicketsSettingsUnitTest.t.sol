@@ -47,7 +47,7 @@ import { ITickets } from "contracts/compliance/modular/ITickets.sol";
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 import { EventsLib } from "contracts/libraries/EventsLib.sol";
 
-/// @dev The settings of the validation layer: the COMPLIANCE_MANAGER's windows and the pauser's block of an away
+/// @dev The settings of the ticket layer: the COMPLIANCE_MANAGER's windows and the pauser's block of an away
 ///      chain, with their events and their guards.
 contract TicketsSettingsUnitTest is ModularComplianceBaseUnitTest {
 

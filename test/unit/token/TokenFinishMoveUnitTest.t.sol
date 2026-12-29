@@ -47,9 +47,9 @@ import { EventsLib } from "contracts/libraries/EventsLib.sol";
 import { TokenLedgerBaseUnitTest } from "./TokenLedgerBaseUnitTest.t.sol";
 
 /// @dev The compliance-only ledger entry: who may call it, and which transition each wallet shape resolves to.
-contract TokenSettleValidationUnitTest is TokenLedgerBaseUnitTest {
+contract TokenFinishMoveUnitTest is TokenLedgerBaseUnitTest {
 
-    bytes32 internal constant VALIDATION_ID = bytes32(uint256(7));
+    bytes32 internal constant TICKET_ID = bytes32(uint256(7));
 
     bytes internal nativeUser1;
     bytes internal nativeUser2;
@@ -66,25 +66,25 @@ contract TokenSettleValidationUnitTest is TokenLedgerBaseUnitTest {
 
     // ==== caller Tests ====
 
-    function test_settleValidation_RevertWhen_CallerIsNotTheBoundCompliance() public {
+    function test_finishMove_RevertWhen_CallerIsNotTheBoundCompliance() public {
         vm.prank(agent);
         vm.expectRevert(ErrorsLib.OnlyBoundCompliance.selector);
-        token.finishMove(satellite1, satellite2, 30, VALIDATION_ID);
+        token.finishMove(satellite1, satellite2, 30, TICKET_ID);
 
         vm.prank(user1);
         vm.expectRevert(ErrorsLib.OnlyBoundCompliance.selector);
-        token.finishMove(satellite1, satellite2, 30, VALIDATION_ID);
+        token.finishMove(satellite1, satellite2, 30, TICKET_ID);
     }
 
     // ==== shape Tests ====
 
-    function test_settleValidation_Success_WhenBothWalletsAreSatellites() public {
+    function test_finishMove_Success_WhenBothWalletsAreSatellites() public {
         vm.expectEmit(true, true, true, true, address(token));
-        emit EventsLib.BridgedTransfer(
-            keccak256(satellite1), keccak256(satellite2), VALIDATION_ID, satellite1, satellite2, 30
+        emit EventsLib.MovedToAwayWallet(
+            keccak256(satellite1), keccak256(satellite2), TICKET_ID, satellite1, satellite2, 30
         );
         vm.prank(compliance);
-        token.finishMove(satellite1, satellite2, 30, VALIDATION_ID);
+        token.finishMove(satellite1, satellite2, 30, TICKET_ID);
 
         assertEq(token.awayBalanceOf(satellite1), 30);
         assertEq(token.awayBalanceOf(satellite2), 30);
@@ -94,13 +94,13 @@ contract TokenSettleValidationUnitTest is TokenLedgerBaseUnitTest {
         _assertPartition();
     }
 
-    function test_settleValidation_Success_WhenToIsNative() public {
+    function test_finishMove_Success_WhenToIsNative() public {
         vm.expectEmit(true, true, false, true, address(token));
         emit IERC20.Transfer(address(0), user2, 20);
         vm.expectEmit(true, true, true, true, address(token));
-        emit EventsLib.SettledToNative(keccak256(satellite1), user2, VALIDATION_ID, satellite1, 20);
+        emit EventsLib.MovedToHomeWallet(keccak256(satellite1), user2, TICKET_ID, satellite1, 20);
         vm.prank(compliance);
-        token.finishMove(satellite1, nativeUser2, 20, VALIDATION_ID);
+        token.finishMove(satellite1, nativeUser2, 20, TICKET_ID);
 
         assertEq(token.balanceOf(user2), 20);
         assertEq(token.awayBalanceOf(satellite1), 40);
@@ -111,33 +111,33 @@ contract TokenSettleValidationUnitTest is TokenLedgerBaseUnitTest {
 
     // ==== refusal Tests ====
 
-    /// @notice The compliance never issues a validation out of a native wallet, and the ledger refuses one on
-    ///         its own account: a settlement only ever debits a position a satellite held.
+    /// @notice The compliance never issues a ticket out of a native wallet, and the ledger refuses one on
+    ///         its own account: a receipt only ever debits a position an away chain held.
     /// @notice A home wallet holds no away balance: outside a hold of its own move out, nothing is taken from it.
-    function test_settleValidation_RevertWhen_FromIsNative() public {
+    function test_finishMove_RevertWhen_FromIsNative() public {
         vm.prank(compliance);
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.InsufficientBridgedBalance.selector, nativeUser1, 0, 25));
-        token.finishMove(nativeUser1, satellite2, 25, VALIDATION_ID);
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.InsufficientAwayBalance.selector, nativeUser1, 0, 25));
+        token.finishMove(nativeUser1, satellite2, 25, TICKET_ID);
     }
 
-    function test_settleValidation_RevertWhen_TheSatelliteSenderHasNotEnoughBridged() public {
+    function test_finishMove_RevertWhen_TheSatelliteSenderHasNotEnoughBridged() public {
         vm.prank(compliance);
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.InsufficientBridgedBalance.selector, satellite1, 60, 61));
-        token.finishMove(satellite1, satellite2, 61, VALIDATION_ID);
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.InsufficientAwayBalance.selector, satellite1, 60, 61));
+        token.finishMove(satellite1, satellite2, 61, TICKET_ID);
     }
 
-    function test_settleValidation_RevertWhen_AnEnvelopeIsNotCanonical() public {
+    function test_finishMove_RevertWhen_AnEnvelopeIsNotCanonical() public {
         bytes memory padded = abi.encodePacked(satellite2, hex"00");
 
         vm.prank(compliance);
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.NonCanonicalInteroperableAddress.selector, padded));
-        token.finishMove(satellite1, padded, 10, VALIDATION_ID);
+        token.finishMove(satellite1, padded, 10, TICKET_ID);
     }
 
-    function test_settleValidation_RevertWhen_BothWalletsAreNative() public {
+    function test_finishMove_RevertWhen_BothWalletsAreNative() public {
         vm.prank(compliance);
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.InsufficientBridgedBalance.selector, nativeUser1, 0, 10));
-        token.finishMove(nativeUser1, nativeUser2, 10, VALIDATION_ID);
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.InsufficientAwayBalance.selector, nativeUser1, 0, 10));
+        token.finishMove(nativeUser1, nativeUser2, 10, TICKET_ID);
     }
 
 }

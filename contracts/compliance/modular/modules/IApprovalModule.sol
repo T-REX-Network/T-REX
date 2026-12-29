@@ -69,11 +69,11 @@ import { IModule } from "./IModule.sol";
  */
 interface IApprovalModule {
 
-    /// @dev A validation was requested and waits for this module's answer. Called by the compliance inside
+    /// @dev A ticket was requested and waits for this module's answer. Called by the compliance inside
     ///  `askToMove`, once the range was narrowed by every rule and reserved; reverting refuses
     ///  the request. The module answers later, before `deadline`, with `answerApproval` on the compliance; it
-    ///  may also answer at once, from inside this call, since the validation is already `WaitingForApproval`.
-    /// @param ticketId the validation awaiting approval
+    ///  may also answer at once, from inside this call, since the ticket is already `WaitingForApproval`.
+    /// @param ticketId the ticket awaiting approval
     /// @param ctx the movement, as the rules saw it at the request, with the narrowed range
     /// @param deadline the last moment, exclusive, an answer from this module is taken
     function approvalRequested(bytes32 ticketId, IModule.TransferContext calldata ctx, uint64 deadline) external;

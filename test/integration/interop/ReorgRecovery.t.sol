@@ -17,7 +17,7 @@ import { CappedRecipientModule, RecordingModule } from "test/integration/mocks/C
 import { ERC7786GatewayMock } from "test/integration/mocks/ERC7786GatewayMock.sol";
 import { SatelliteLiteMock } from "test/integration/mocks/SatelliteLiteMock.sol";
 
-/// @dev The reference chain against Lites that execute a validation attested before this chain's finality, so a
+/// @dev The home chain against Lites that execute a ticket attested before this chain's finality, so a
 ///      reorg can reorder, drop or re-issue an issuance after a Lite acted on it. Three things hold it together: the
 ///      id is a function of the whole request, never of its block; a leg reported for an id nothing is issued
 ///      under is parked and settled once the request is sent again with the same terms and salt; and the ask block
@@ -221,7 +221,7 @@ contract ReorgRecoveryTest is InteropSuiteTest {
         assertEq(token.reservedOf(aliceSat), 0, "the request's reservation is released");
 
         vm.prank(backend);
-        module.approveValidation(address(boundCompliance), id, 100);
+        module.approveTicket(address(boundCompliance), id, 100);
         vm.expectRevert(
             abi.encodeWithSelector(ErrorsLib.NotWaitingForApproval.selector, id, uint8(ITickets.TicketStatus.OnHold))
         );
@@ -240,7 +240,7 @@ contract ReorgRecoveryTest is InteropSuiteTest {
         vm.prank(address(aliceIdentity));
         boundCompliance.askToMove(aliceSat, bobSat, 90, 100, "", salt);
         vm.prank(backend);
-        module.refuseValidation(address(boundCompliance), id);
+        module.refuseTicket(address(boundCompliance), id);
         assertEq(uint8(_status(id)), uint8(ITickets.TicketStatus.Cancelled));
 
         polygonGateway.relay(receipt);
@@ -354,7 +354,7 @@ contract ReorgRecoveryTest is InteropSuiteTest {
     /// @dev The receipt a queued delivery on the Polygon bridge carries, as `ReceiptWaiting` gives it back.
     function _receiptOf(uint256 index) private view returns (MessageTypesLib.ReceiptMessage memory) {
         (, bytes memory body) = MessageTypesLib.decode(polygonGateway.queuedMessage(index).payload);
-        return MessageTypesLib.decodeSettlement(body);
+        return MessageTypesLib.decodeReceipt(body);
     }
 
     function _last(ERC7786GatewayMock gateway) private view returns (uint256) {
@@ -405,7 +405,7 @@ contract ReorgRecoveryTest is InteropSuiteTest {
     ) private {
         bytes memory recipient = InteroperableAddress.formatEvmV1(gateway.originChainId(), address(lite));
         vm.prank(address(token));
-        gateway.sendMessage(recipient, MessageTypesLib.encodeValidation(body), new bytes[](0));
+        gateway.sendMessage(recipient, MessageTypesLib.encodeTicket(body), new bytes[](0));
         gateway.relay(_last(gateway));
     }
 

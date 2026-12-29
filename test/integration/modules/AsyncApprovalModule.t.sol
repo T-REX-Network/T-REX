@@ -60,15 +60,15 @@ import { ERC7786GatewayMock } from "test/integration/mocks/ERC7786GatewayMock.so
 contract CallbackApprover is IAsyncApprover {
 
     address public askedCompliance;
-    bytes32 public askedValidationId;
+    bytes32 public askedTicketId;
 
     function approvalAsked(address compliance, bytes32 ticketId) external {
         askedCompliance = compliance;
-        askedValidationId = ticketId;
+        askedTicketId = ticketId;
     }
 
     function decide(AsyncApprovalModule module, uint256 amountMax) external {
-        module.approveValidation(askedCompliance, askedValidationId, amountMax);
+        module.approveTicket(askedCompliance, askedTicketId, amountMax);
     }
 
 }
@@ -133,7 +133,7 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
     }
 
     /// @notice Bound without approvers, a request is refused rather than left to hold its reservation.
-    function test_requestTransferValidation_RevertWhen_NoApproverIsSet() public {
+    function test_askToMove_RevertWhen_NoApproverIsSet() public {
         vm.startPrank(deployer);
         boundCompliance.setAsksPaused(bytes32(0), true);
         boundCompliance.removeModule(address(module));
@@ -149,7 +149,7 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
     // ==== The waiting state ====
 
     /// @notice A request is narrowed and reserved as always, but recorded as waiting: nothing is signed or sent.
-    function test_requestTransferValidation_Success_WhenItWaitsForApproval() public {
+    function test_askToMove_Success_WhenItWaitsForApproval() public {
         uint256 freeBefore = token.availableOf(aliceSat);
         bytes32 salt = _salt();
         bytes32 id = _ticketId(aliceSat, bobSat, "", 10, 150, salt);
@@ -171,21 +171,21 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
     }
 
     /// @notice One entry point: an agent's request waits as the identity's does.
-    function test_requestTransferValidation_Success_WhenAnAgentRequestsItWaitsToo() public {
-        bytes32 id = _requestValidation(agent, aliceSat, bobSat, 10, 150);
+    function test_askToMove_Success_WhenAnAgentRequestsItWaitsToo() public {
+        bytes32 id = _requestTicket(agent, aliceSat, bobSat, 10, 150);
 
         assertEq(uint8(boundCompliance.statusOf(id)), uint8(ITickets.TicketStatus.WaitingForApproval));
     }
 
     /// @notice The last approval only records the request as fully approved; `finalize`, from anyone, issues it
-    ///         and sends the legs. The satellite's deadline stays the request's: the wait comes out of it.
+    ///         and sends the legs. The away chain's deadline stays the request's: the wait comes out of it.
     function test_finalize_Success_WhenTheApproverApproved() public {
         uint256 requestedAt = block.timestamp;
         bytes32 id = _request(10, 150);
         vm.warp(block.timestamp + 10 minutes);
 
         vm.expectEmit(address(module));
-        emit AsyncApprovalModule.ValidationFullyApproved(address(boundCompliance), id, 150);
+        emit AsyncApprovalModule.AllApprovalsGiven(address(boundCompliance), id, 150);
         _approve(backend, id, 150);
         assertEq(uint8(boundCompliance.statusOf(id)), uint8(ITickets.TicketStatus.WaitingForApproval));
         assertTrue(module.requestOf(address(boundCompliance), id).fullyApproved);
@@ -201,7 +201,7 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
         assertTrue(issued.sent, "issued");
         assertEq(issued.validUntil, requestedAt + VALIDITY_WINDOW, "the rules are never older than one window");
         assertEq(gateway.queueLength(), 1, "the leg is sent");
-        assertEq(_decodeQueuedValidation(gateway, 0).amountMax, 150);
+        assertEq(_decodeQueuedTicket(gateway, 0).amountMax, 150);
         assertEq(module.requestOf(address(boundCompliance), id).amountMax, 0, "forgotten once issued");
     }
 
@@ -219,7 +219,7 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
         _finalize(id);
         assertEq(boundCompliance.ticketOf(id).amountMax, 1500, "the earlier reservation stands");
 
-        gateway.relay(_liteSettles(gateway, token, _settlement(id, aliceSat, bobSat, 1500)));
+        gateway.relay(_liteSendsReceipt(gateway, token, _receipt(id, aliceSat, bobSat, 1500)));
 
         assertEq(token.awayBalanceOf(aliceSat), 500);
         assertEq(token.awayBalanceOf(bobSat), 1500);
@@ -228,7 +228,7 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
     }
 
     /// @notice An approver can lower the maximum; the difference goes back at once.
-    function test_approveValidation_Success_WhenTheApproverNarrows() public {
+    function test_approveTicket_Success_WhenTheApproverNarrows() public {
         bytes32 id = _request(10, 150);
         uint256 freeWhileWaiting = token.availableOf(aliceSat);
 
@@ -236,13 +236,13 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
         _finalize(id);
 
         assertEq(boundCompliance.ticketOf(id).amountMax, 60);
-        assertEq(_decodeQueuedValidation(gateway, 0).amountMax, 60, "the satellite executes at most that");
+        assertEq(_decodeQueuedTicket(gateway, 0).amountMax, 60, "the satellite executes at most that");
         assertEq(token.availableOf(aliceSat), freeWhileWaiting + 90, "the difference is released");
         assertEq(_ledger().pendingInOf(address(bobIdentity)), 60);
     }
 
     /// @notice An approver can only narrow: a larger answer keeps the requested maximum.
-    function test_approveValidation_Success_WhenTheAnswerIsAboveTheRequest() public {
+    function test_approveTicket_Success_WhenTheAnswerIsAboveTheRequest() public {
         bytes32 id = _request(10, 150);
 
         _approve(backend, id, 1000);
@@ -252,14 +252,14 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
     }
 
     /// @notice A refusal releases everything and sends nothing.
-    function test_refuseValidation_Success_WhenTheApproverRefuses() public {
+    function test_refuseTicket_Success_WhenTheApproverRefuses() public {
         uint256 freeBefore = token.availableOf(aliceSat);
         bytes32 id = _request(10, 150);
 
         vm.expectEmit(address(boundCompliance));
-        emit EventsLib.ValidationApprovalRefused(id);
+        emit EventsLib.TicketRefused(id);
         vm.prank(backend);
-        module.refuseValidation(address(boundCompliance), id);
+        module.refuseTicket(address(boundCompliance), id);
 
         assertEq(uint8(boundCompliance.statusOf(id)), uint8(ITickets.TicketStatus.Cancelled));
         assertEq(token.availableOf(aliceSat), freeBefore, "the room comes back");
@@ -268,7 +268,7 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
     }
 
     /// @notice A maximum below the requested minimum is a refusal.
-    function test_approveValidation_Success_WhenTheAnswerIsBelowTheMinimumItRefuses() public {
+    function test_approveTicket_Success_WhenTheAnswerIsBelowTheMinimumItRefuses() public {
         bytes32 id = _request(50, 150);
 
         _approve(backend, id, 40);
@@ -276,31 +276,31 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
         assertEq(uint8(boundCompliance.statusOf(id)), uint8(ITickets.TicketStatus.Cancelled));
     }
 
-    function test_approveValidation_RevertWhen_TheCallerIsNotTheApprover() public {
+    function test_approveTicket_RevertWhen_TheCallerIsNotTheApprover() public {
         bytes32 id = _request(10, 150);
 
         vm.prank(riskDesk);
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.NotTheNextApprover.selector, riskDesk, backend));
-        module.approveValidation(address(boundCompliance), id, 150);
+        module.approveTicket(address(boundCompliance), id, 150);
     }
 
     /// @notice Once every approver approved, nobody is left to answer and the caller is told to finalize; once
     ///         issued, the request is forgotten.
-    function test_approveValidation_RevertWhen_TheRequestWasAlreadyAnswered() public {
+    function test_approveTicket_RevertWhen_TheRequestWasAlreadyAnswered() public {
         bytes32 id = _request(10, 150);
         _approve(backend, id, 150);
 
         vm.prank(backend);
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.AlreadyFullyApproved.selector, id));
-        module.approveValidation(address(boundCompliance), id, 150);
+        module.approveTicket(address(boundCompliance), id, 150);
         vm.prank(backend);
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.AlreadyFullyApproved.selector, id));
-        module.refuseValidation(address(boundCompliance), id);
+        module.refuseTicket(address(boundCompliance), id);
 
         _finalize(id);
         vm.prank(backend);
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.UnknownApprovalRequest.selector, id));
-        module.approveValidation(address(boundCompliance), id, 150);
+        module.approveTicket(address(boundCompliance), id, 150);
     }
 
     function test_finalize_RevertWhen_NotEveryApproverApproved() public {
@@ -352,14 +352,14 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
     }
 
     /// @notice A refusal sends nothing, so it goes through while the token is paused and gives the room back.
-    function test_refuseValidation_Success_WhileTheTokenIsPaused() public {
+    function test_refuseTicket_Success_WhileTheTokenIsPaused() public {
         uint256 freeBefore = token.availableOf(aliceSat);
         bytes32 id = _request(10, 150);
         vm.prank(agent);
         token.pause();
 
         vm.prank(backend);
-        module.refuseValidation(address(boundCompliance), id);
+        module.refuseTicket(address(boundCompliance), id);
 
         assertEq(uint8(boundCompliance.statusOf(id)), uint8(ITickets.TicketStatus.Cancelled));
         assertEq(token.availableOf(aliceSat), freeBefore);
@@ -368,13 +368,13 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
     // ==== Several approvers ====
 
     /// @notice Approvers answer in order, and the lowest maximum wins.
-    function test_approveValidation_Success_WhenTwoApproversAnswerInOrder() public {
+    function test_approveTicket_Success_WhenTwoApproversAnswerInOrder() public {
         _setApprovers(backend, riskDesk);
         bytes32 id = _request(10, 150);
 
         vm.prank(riskDesk);
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.NotTheNextApprover.selector, riskDesk, backend));
-        module.approveValidation(address(boundCompliance), id, 150);
+        module.approveTicket(address(boundCompliance), id, 150);
 
         _approve(backend, id, 80);
         assertEq(uint8(boundCompliance.statusOf(id)), uint8(ITickets.TicketStatus.WaitingForApproval));
@@ -386,13 +386,13 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
     }
 
     /// @notice The first refusal refuses: a later approver is never asked.
-    function test_refuseValidation_Success_WhenTheSecondApproverRefuses() public {
+    function test_refuseTicket_Success_WhenTheSecondApproverRefuses() public {
         _setApprovers(backend, riskDesk);
         bytes32 id = _request(10, 150);
         _approve(backend, id, 150);
 
         vm.prank(riskDesk);
-        module.refuseValidation(address(boundCompliance), id);
+        module.refuseTicket(address(boundCompliance), id);
 
         assertEq(uint8(boundCompliance.statusOf(id)), uint8(ITickets.TicketStatus.Cancelled));
     }
@@ -401,11 +401,11 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
 
     /// @notice An approver contract is told in the request's own transaction and answers later, from its own
     ///         callback, with no offchain party in between.
-    function test_approveValidation_Success_WhenAContractApproverAnswersFromItsCallback() public {
+    function test_approveTicket_Success_WhenAContractApproverAnswersFromItsCallback() public {
         CallbackApprover approver = new CallbackApprover();
         _setApprovers(address(approver), address(0));
         bytes32 id = _request(10, 150);
-        assertEq(approver.askedValidationId(), id, "told in the request's transaction");
+        assertEq(approver.askedTicketId(), id, "told in the request's transaction");
         assertEq(approver.askedCompliance(), address(boundCompliance));
 
         vm.warp(block.timestamp + 10 minutes);
@@ -418,7 +418,7 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
     }
 
     /// @notice Telling an approver is best effort: a contract that does not listen never refuses the request.
-    function test_requestTransferValidation_Success_WhenTheApproverContractDoesNotListen() public {
+    function test_askToMove_Success_WhenTheApproverContractDoesNotListen() public {
         _setApprovers(address(token), address(0));
 
         bytes32 id = _request(10, 150);
@@ -477,11 +477,11 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
         _approve(backend, id, 150);
         vm.warp(deadline);
 
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ValidationExpired.selector, id, deadline));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.TicketExpired.selector, id, deadline));
         module.finalize(address(boundCompliance), id);
     }
 
-    function test_answerApproval_RevertWhen_TheValidationIsNotWaiting() public {
+    function test_answerApproval_RevertWhen_TheTicketIsNotWaiting() public {
         bytes32 id = _request(10, 150);
         _approve(backend, id, 150);
         _finalize(id);
@@ -493,12 +493,12 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
     }
 
     /// @notice While waiting nothing was sent, so there is no leg to resend and nothing for the keeper.
-    function test_resendValidation_RevertWhen_TheValidationIsWaiting() public {
+    function test_sendTicketAgain_RevertWhen_TheTicketIsWaiting() public {
         bytes32 id = _request(10, 150);
 
         vm.expectRevert(
             abi.encodeWithSelector(
-                ErrorsLib.ValidationNotResendable.selector, id, uint8(ITickets.TicketStatus.WaitingForApproval)
+                ErrorsLib.TicketNotResendable.selector, id, uint8(ITickets.TicketStatus.WaitingForApproval)
             )
         );
         vm.prank(address(aliceIdentity));
@@ -508,7 +508,7 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
     // ==== With the other rules ====
 
     /// @notice Every rule ran at the request: an onchain cap narrows before the approver is even asked.
-    function test_requestTransferValidation_Success_WhenAnotherRuleNarrowsBeforeTheApprovers() public {
+    function test_askToMove_Success_WhenAnotherRuleNarrowsBeforeTheApprovers() public {
         _bindCap(60);
 
         bytes32 id = _request(10, 150);
@@ -520,7 +520,7 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
     }
 
     /// @notice Waiting requests hold room, so two of them cannot jointly break a cap.
-    function test_requestTransferValidation_Success_WhenTwoWaitingRequestsShareACap() public {
+    function test_askToMove_Success_WhenTwoWaitingRequestsShareACap() public {
         _bindCap(200);
 
         bytes32 first = _request(10, 150);
@@ -530,13 +530,13 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
         assertEq(module.requestOf(address(boundCompliance), second).amountMax, 50, "sees the first one waiting");
     }
 
-    /// @notice A validation approved later settles on what the satellite reports, as any other.
-    function test_handleSettlement_Success_WhenAnApprovedValidationSettles() public {
+    /// @notice A ticket approved later settles on what the away chain reports, as any other.
+    function test_receiveReceipt_Success_WhenAnApprovedTicketSettles() public {
         bytes32 id = _request(0, 100);
         _approve(backend, id, 100);
         _finalize(id);
 
-        gateway.relay(_liteSettles(gateway, token, _settlement(id, aliceSat, bobSat, 80)));
+        gateway.relay(_liteSendsReceipt(gateway, token, _receipt(id, aliceSat, bobSat, 80)));
 
         assertEq(uint8(boundCompliance.statusOf(id)), uint8(ITickets.TicketStatus.Done));
         assertEq(_ledger().positionOf(address(bobIdentity)), 80);
@@ -548,8 +548,8 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
     function test_receiveReceipt_putsTheReceiptOnHold_whenTheTicketStillWaitsForApproval() public {
         bytes32 id = _request(10, 150);
 
-        MessageTypesLib.ReceiptMessage memory receipt = _settlementUnder(id, aliceSat, bobSat, 100, keccak256("body"));
-        uint256 index = _liteSettles(gateway, token, receipt);
+        MessageTypesLib.ReceiptMessage memory receipt = _receiptUnder(id, aliceSat, bobSat, 100, keccak256("body"));
+        uint256 index = _liteSendsReceipt(gateway, token, receipt);
         vm.expectEmit(address(boundCompliance));
         emit EventsLib.ReceiptWithoutTicket(id, polygon, aliceSat, bobSat, 100);
         gateway.relay(index);
@@ -567,9 +567,9 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
     function test_receiveReceipt_putsTheReceiptOnHold_whenTheTicketWasRefused() public {
         bytes32 id = _request(10, 150);
         vm.prank(backend);
-        module.refuseValidation(address(boundCompliance), id);
+        module.refuseTicket(address(boundCompliance), id);
 
-        gateway.relay(_liteSettles(gateway, token, _settlementUnder(id, aliceSat, bobSat, 100, keccak256("body"))));
+        gateway.relay(_liteSendsReceipt(gateway, token, _receiptUnder(id, aliceSat, bobSat, 100, keccak256("body"))));
 
         assertFalse(token.paused());
         assertTrue(boundCompliance.isAwayChainBlocked(polygon), "the refused ticket had only its own copy");
@@ -580,7 +580,7 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
 
     /// @notice A relocation between one identity's own wallets changes no position: the module approves it inside
     ///         the request, which opens it; anyone then makes its first send.
-    function test_requestTransferValidation_Success_WhenARelocationIsApprovedAtOnce() public {
+    function test_askToMove_Success_WhenARelocationIsApprovedAtOnce() public {
         bytes memory aliceOther = _linkSatelliteWallet(aliceIdentity, POLYGON, makeAccount("aliceOtherOnPolygon"));
 
         vm.prank(address(aliceIdentity));
@@ -627,7 +627,7 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
     }
 
     /// @notice Unbound, requests are issued at once again: the module is the whole switch.
-    function test_requestTransferValidation_Success_WhenTheModuleIsRemoved() public {
+    function test_askToMove_Success_WhenTheModuleIsRemoved() public {
         vm.startPrank(deployer);
         boundCompliance.setAsksPaused(bytes32(0), true);
         boundCompliance.removeModule(address(module));
@@ -777,7 +777,7 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
 
     // ==== Leaving the compliance Tests ====
 
-    /// @notice A request waiting for approval is reserved like an issued validation, so it keeps the token on its
+    /// @notice A request waiting for approval is reserved like an issued ticket, so it keeps the token on its
     ///         compliance: once the token left, giving the reservation back would call a token no longer bound.
     function test_setCompliance_RevertWhen_ARequestIsWaitingForApproval() public {
         _request(10, 150);
@@ -785,7 +785,7 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
         ModularCompliance fresh = _newUnboundComplianceProxy(address(trexImplementationAuthority));
 
         vm.prank(deployer);
-        vm.expectRevert(ErrorsLib.ValidationsPending.selector);
+        vm.expectRevert(ErrorsLib.StillWaitingForTickets.selector);
         token.setCompliance(address(fresh));
 
         assertEq(boundCompliance.getTokenBound(), address(token), "the token stays bound");
@@ -796,7 +796,7 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
     function test_setCompliance_Success_WhenEveryWaitingRequestIsOver() public {
         bytes32 refused = _request(10, 150);
         vm.prank(backend);
-        module.refuseValidation(address(boundCompliance), refused);
+        module.refuseTicket(address(boundCompliance), refused);
 
         bytes32 unanswered = _request(10, 150);
         bytes32 narrowed = _request(10, 150);
@@ -820,7 +820,7 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
         assertEq(address(token.compliance()), address(fresh));
     }
 
-    /// @dev Brings alice's satellite tokens home and burns them, since the token leaves its compliance only at zero
+    /// @dev Brings alice's away chain tokens home and burns them, since the token leaves its compliance only at zero
     ///  supply. The ledger's own transition stands in for a bring home that burned the whole position: what these
     ///  tests are about is the binding, and a bring home is bounded by what the waiting requests reserve.
     function _recallAndBurnTheWholeSupply() private {
@@ -865,12 +865,12 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
     }
 
     function _request(uint256 min, uint256 max) private returns (bytes32) {
-        return _requestValidation(address(aliceIdentity), aliceSat, bobSat, min, max);
+        return _requestTicket(address(aliceIdentity), aliceSat, bobSat, min, max);
     }
 
     function _approve(address approver, bytes32 ticketId, uint256 amountMax) private {
         vm.prank(approver);
-        module.approveValidation(address(boundCompliance), ticketId, amountMax);
+        module.approveTicket(address(boundCompliance), ticketId, amountMax);
     }
 
     /// @dev The module's answer opens the ticket and sends nothing: anyone makes the first send.

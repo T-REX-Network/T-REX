@@ -60,20 +60,20 @@ contract MessageTypesHarness {
         return MessageTypesLib.decode(payload);
     }
 
-    function decodeSettlement(bytes calldata body) external pure returns (MessageTypesLib.ReceiptMessage memory) {
-        return MessageTypesLib.decodeSettlement(body);
+    function decodeReceipt(bytes calldata body) external pure returns (MessageTypesLib.ReceiptMessage memory) {
+        return MessageTypesLib.decodeReceipt(body);
     }
 
-    function decodeMintInstruction(bytes calldata body) external pure returns (MessageTypesLib.MoveOutMessage memory) {
-        return MessageTypesLib.decodeMintInstruction(body);
+    function decodeMoveOut(bytes calldata body) external pure returns (MessageTypesLib.MoveOutMessage memory) {
+        return MessageTypesLib.decodeMoveOut(body);
     }
 
     function decodeBringHome(bytes calldata body) external pure returns (MessageTypesLib.BringHomeMessage memory) {
         return MessageTypesLib.decodeBringHome(body);
     }
 
-    function decodeValidation(bytes calldata body) external pure returns (MessageTypesLib.TicketMessage memory) {
-        return MessageTypesLib.decodeValidation(body);
+    function decodeTicket(bytes calldata body) external pure returns (MessageTypesLib.TicketMessage memory) {
+        return MessageTypesLib.decodeTicket(body);
     }
 
 }
@@ -178,7 +178,7 @@ contract MessageTypesLibUnitTest is Test {
     function test_decode_RevertWhen_TheMessageIsVersionOne() public {
         assertEq(MessageTypesLib.VERSION, 2, "this format is version 2");
         uint8 versionOne = 1;
-        bytes memory payload = abi.encode(MessageTypesLib.Message.RECEIPT, versionOne, abi.encode(_settlement()));
+        bytes memory payload = abi.encode(MessageTypesLib.Message.RECEIPT, versionOne, abi.encode(_receipt()));
 
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.UnsupportedMessageVersion.selector, versionOne));
         harness.decode(payload);
@@ -186,12 +186,12 @@ contract MessageTypesLibUnitTest is Test {
 
     /* ----- Typed bodies ----- */
 
-    function testSettlementRoundTrip() public view {
-        MessageTypesLib.ReceiptMessage memory receipt = _settlement();
+    function testReceiptRoundTrip() public view {
+        MessageTypesLib.ReceiptMessage memory receipt = _receipt();
 
         (MessageTypesLib.Message messageType, bytes memory decodedBody) =
-            harness.decode(MessageTypesLib.encodeSettlement(receipt));
-        MessageTypesLib.ReceiptMessage memory back = harness.decodeSettlement(decodedBody);
+            harness.decode(MessageTypesLib.encodeReceipt(receipt));
+        MessageTypesLib.ReceiptMessage memory back = harness.decodeReceipt(decodedBody);
 
         assertEq(uint8(messageType), uint8(MessageTypesLib.Message.RECEIPT));
         assertEq(back.ticketId, receipt.ticketId);
@@ -213,7 +213,7 @@ contract MessageTypesLibUnitTest is Test {
         assertEq(uint8(type(MessageTypesLib.ReceiptAnswer).max), 2);
     }
 
-    function testMintInstructionRoundTrip() public view {
+    function testMoveOutRoundTrip() public view {
         MessageTypesLib.MoveOutMessage memory i = MessageTypesLib.MoveOutMessage({
             ticketId: bytes32(uint256(4)),
             half: 1,
@@ -224,7 +224,7 @@ contract MessageTypesLibUnitTest is Test {
 
         (MessageTypesLib.Message messageType, bytes memory decodedBody) =
             harness.decode(MessageTypesLib.encode(MessageTypesLib.Message.MOVE_OUT, abi.encode(i)));
-        MessageTypesLib.MoveOutMessage memory back = harness.decodeMintInstruction(decodedBody);
+        MessageTypesLib.MoveOutMessage memory back = harness.decodeMoveOut(decodedBody);
 
         assertEq(uint8(messageType), uint8(MessageTypesLib.Message.MOVE_OUT));
         assertEq(back.ticketId, i.ticketId);
@@ -251,11 +251,11 @@ contract MessageTypesLibUnitTest is Test {
         assertEq(back.validUntil, i.validUntil);
     }
 
-    function testValidationRoundTrip() public view {
-        MessageTypesLib.TicketMessage memory v = _validation(hex"0001000001890114");
+    function testTicketRoundTrip() public view {
+        MessageTypesLib.TicketMessage memory v = _ticket(hex"0001000001890114");
         (MessageTypesLib.Message messageType, bytes memory decodedBody) =
-            harness.decode(MessageTypesLib.encodeValidation(v));
-        MessageTypesLib.TicketMessage memory back = harness.decodeValidation(decodedBody);
+            harness.decode(MessageTypesLib.encodeTicket(v));
+        MessageTypesLib.TicketMessage memory back = harness.decodeTicket(decodedBody);
 
         assertEq(uint8(messageType), uint8(MessageTypesLib.Message.TICKET));
         assertEq(back.ticketId, v.ticketId);
@@ -272,10 +272,10 @@ contract MessageTypesLibUnitTest is Test {
         assertEq(back.salt, v.salt);
     }
 
-    function testValidationRoundTripPreservesAnEmptySpender() public view {
-        MessageTypesLib.TicketMessage memory v = _validation("");
-        (, bytes memory decodedBody) = harness.decode(MessageTypesLib.encodeValidation(v));
-        MessageTypesLib.TicketMessage memory back = harness.decodeValidation(decodedBody);
+    function testTicketRoundTripPreservesAnEmptySpender() public view {
+        MessageTypesLib.TicketMessage memory v = _ticket("");
+        (, bytes memory decodedBody) = harness.decode(MessageTypesLib.encodeTicket(v));
+        MessageTypesLib.TicketMessage memory back = harness.decodeTicket(decodedBody);
 
         assertEq(back.spender.length, 0);
         assertEq(back.from, v.from);
@@ -283,19 +283,19 @@ contract MessageTypesLibUnitTest is Test {
 
     function testTypedDecodeRevertsOnAForeignBody() public {
         vm.expectRevert();
-        harness.decodeSettlement(hex"deadbeef");
+        harness.decodeReceipt(hex"deadbeef");
 
         vm.expectRevert();
-        harness.decodeMintInstruction(abi.encode(uint256(1)));
+        harness.decodeMoveOut(abi.encode(uint256(1)));
 
         vm.expectRevert();
         harness.decodeBringHome(hex"deadbeef");
 
         vm.expectRevert();
-        harness.decodeValidation(abi.encode(_settlement()));
+        harness.decodeTicket(abi.encode(_receipt()));
     }
 
-    function _validation(bytes memory spender) private pure returns (MessageTypesLib.TicketMessage memory) {
+    function _ticket(bytes memory spender) private pure returns (MessageTypesLib.TicketMessage memory) {
         return MessageTypesLib.TicketMessage({
             ticketId: bytes32(uint256(7)),
             kind: 1,
@@ -312,7 +312,7 @@ contract MessageTypesLibUnitTest is Test {
         });
     }
 
-    function _settlement() private pure returns (MessageTypesLib.ReceiptMessage memory) {
+    function _receipt() private pure returns (MessageTypesLib.ReceiptMessage memory) {
         return MessageTypesLib.ReceiptMessage({
             ticketId: bytes32(uint256(7)),
             from: hex"0001000001890114",
@@ -406,7 +406,7 @@ contract MessageTypesLibUnitTest is Test {
         assertEq(recipient.callCount(), 0);
     }
 
-    /// @dev One mock stands in for one satellite's counterpart gateway, and says so on every delivery.
+    /// @dev One mock stands in for one away chain's counterpart gateway, and says so on every delivery.
     function testRelayAttributesTheMessageToTheConfiguredOriginChain() public {
         ERC7786GatewayMock polygon = new ERC7786GatewayMock(137);
         polygon.sendMessage(InteroperableAddress.formatEvmV1(block.chainid, address(recipient)), body, new bytes[](0));

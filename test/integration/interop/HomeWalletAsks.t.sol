@@ -91,7 +91,7 @@ contract HomeWalletAsksTest is SecondHalvesSuiteTest {
         assertEq(ledger.pendingOutOf(address(aliceIdentity)), MOVED, "still promised out of Alice");
 
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.EmptyValidationRange.selector, MOVED, 0));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.EmptyAmountRange.selector, MOVED, 0));
         boundCompliance.askToMove(aliceHome, bobOnB, MOVED, MOVED, "", _salt());
 
         _deliver(optimismGateway, _minted(id, 1, bobOnB, MOVED));
@@ -300,7 +300,7 @@ contract HomeWalletAsksWithApprovalTest is SecondHalvesSuiteTest {
     ///         is bounded by what is free, so it is refused for even one token; once approved, the ticket executes
     ///         the whole amount and no bring home ever burns those tokens.
     function test_bringHome_reverts_when_aTicketWaitingForApprovalReservedTheTokens() public {
-        bytes32 id = _requestValidation(address(aliceIdentity), aliceOnA, bobOnA, ALICE_ON_A, ALICE_ON_A);
+        bytes32 id = _requestTicket(address(aliceIdentity), aliceOnA, bobOnA, ALICE_ON_A, ALICE_ON_A);
         _assertStatus(id, ITickets.TicketStatus.WaitingForApproval);
 
         vm.prank(agent);
@@ -320,7 +320,7 @@ contract HomeWalletAsksWithApprovalTest is SecondHalvesSuiteTest {
 
     function _approve(bytes32 id, uint256 amountMax) private {
         vm.prank(approver);
-        module.approveValidation(address(boundCompliance), id, amountMax);
+        module.approveTicket(address(boundCompliance), id, amountMax);
         module.finalize(address(boundCompliance), id);
     }
 

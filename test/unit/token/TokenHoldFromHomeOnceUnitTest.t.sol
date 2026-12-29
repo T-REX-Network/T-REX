@@ -47,7 +47,7 @@ contract TokenHoldFromHomeOnceUnitTest is TokenLedgerBaseUnitTest {
         vm.startPrank(compliance);
         token.burnOntoHold(user1AtHome, firstBurn, TICKET_ID);
 
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.TransitAlreadyHeld.selector, TICKET_ID));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.AlreadyOnHold.selector, TICKET_ID));
         token.burnOntoHold(user1AtHome, secondBurn, TICKET_ID);
         vm.stopPrank();
 
@@ -62,7 +62,7 @@ contract TokenHoldFromHomeOnceUnitTest is TokenLedgerBaseUnitTest {
         vm.startPrank(compliance);
         token.putOnHold(satellite1, heldFromTheAwayWallet, TICKET_ID);
 
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.TransitAlreadyHeld.selector, TICKET_ID));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.AlreadyOnHold.selector, TICKET_ID));
         token.burnOntoHold(user1AtHome, homeBurn, TICKET_ID);
         vm.stopPrank();
 

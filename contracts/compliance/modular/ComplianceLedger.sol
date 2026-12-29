@@ -68,10 +68,10 @@ import { IComplianceLedger } from "./IComplianceLedger.sol";
  * listed in `docs/compliance-modules.md`.
  *
  * The rule: a number is kept by the contract that produces it. The compliance sees every movement through the
- * token's hooks and issues every cross-chain validation itself, so it is the one contract that can keep an
+ * token's hooks and issues every ticket itself, so it is the one contract that can keep an
  * identity's total and its outstanding promises. Modules read them and keep none of their own.
  *
- * Only the compliance writes them, from the hooks and from the issuance, settlement and discard paths, each
+ * Only the compliance writes them, from the hooks and from the ask, receipt and cancel paths, each
  * through {ComplianceLedgerLib}. There is no setter, no writer role and no key: six mappings and six views, plus
  * the total `pendingTotal`, which has no view.
  *
@@ -79,7 +79,7 @@ import { IComplianceLedger } from "./IComplianceLedger.sol";
  * registry's storage, or unbinds a registry from that storage. The ledger follows the registry so that rules
  * and positions always agree. It remembers which identity it credited each native wallet to, and the next
  * movement through that wallet moves the wallet's balance to the identity the registry names now. When the
- * registry names nobody, the remembered owner still answers. Satellite wallets resolve through the
+ * registry names nobody, the remembered owner still answers. Away wallets resolve through the
  * IdentityFactory only, so they never change owner.
  *
  * Every token has an owner: the registry admits no wallet without an active identity, even with its

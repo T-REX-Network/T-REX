@@ -47,7 +47,7 @@ import { Utils } from "../helpers/Utils.sol";
 
 /// @dev Pins the two ERC-7201 namespaces the Token spans after the ERC-3643 / T-REX split (issue #65):
 ///  the standard state lives in the ERC3643Token base's namespace, which is OpenZeppelin's, while the
-///  T-REX namespace holds `decimals` and the bridged ledger. Issue #54 records why the layout changed from the single
+///  T-REX namespace holds `decimals` and the away ledger. Issue #54 records why the layout changed from the single
 ///  `token.storage.main` struct: name and symbol are now owned by the ERC-20 base, and the frozen state
 ///  follows OpenZeppelin's two-mapping shape rather than one packed struct.
 contract TokenStorageLocationUnitTest is TokenBaseUnitTest {
@@ -98,7 +98,7 @@ contract TokenStorageLocationUnitTest is TokenBaseUnitTest {
 
     /// @dev The ledger fields follow `decimals` in the T-REX namespace: awayBalance at 1, totalAwayBalance
     ///      at 2. The native balance mapping lives in OpenZeppelin's own namespace and is not touched.
-    function testTREXTokenStorageBridgedBalance() public {
+    function testTREXTokenStorageAwayBalance() public {
         bytes memory wallet = InteroperableAddress.formatEvmV1(8453, user1);
         bytes32 bridgedSlot = bytes32(uint256(Utils.erc7201("erc3643.storage.TREXToken")) + 1);
         bytes32 entry = keccak256(abi.encode(keccak256(wallet), bridgedSlot));
@@ -118,12 +118,12 @@ contract TokenStorageLocationUnitTest is TokenBaseUnitTest {
         assertEq(token.totalSupply(), 55, "totalSupply does not count the away balances");
     }
 
-    /// @dev The ledger keeps `inTransit` (3), `totalOnHold` (4) and `reservedForTickets` (5) at the develop
+    /// @dev The ledger keeps `onHold` (3), `totalOnHold` (4) and `reservedForTickets` (5) at the develop
     ///      version's offsets; the delegation and recall fields that followed are kept unused.
     function testTREXTokenStorageHoldsAndReservations() public {
         bytes32 ticketId = bytes32(uint256(7));
         vm.store(address(token), keccak256(abi.encode(ticketId, _treXSlot(3))), bytes32(uint256(11)));
-        assertEq(token.onHoldOf(ticketId), 11, "inTransit is not at offset 3");
+        assertEq(token.onHoldOf(ticketId), 11, "onHold is not at offset 3");
 
         vm.store(address(token), _treXSlot(4), bytes32(uint256(12)));
         assertEq(token.totalOnHold(), 12, "totalOnHold is not at offset 4");

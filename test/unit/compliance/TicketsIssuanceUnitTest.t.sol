@@ -77,7 +77,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
     bytes32 internal polygon = _evmChainKey(POLYGON);
     bytes32 internal optimism = _evmChainKey(OPTIMISM);
     bytes32 internal arbitrum = _evmChainKey(ARBITRUM);
-    bytes32 internal referenceChain;
+    bytes32 internal homeChain;
 
     address internal alice = makeAddr("alice");
     address internal bob = makeAddr("bob");
@@ -96,7 +96,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
 
     function setUp() public override {
         super.setUp();
-        referenceChain = _evmChainKey(block.chainid);
+        homeChain = _evmChainKey(block.chainid);
         fromSat = InteroperableAddress.formatEvmV1(POLYGON, satelliteAlice);
         toSat = InteroperableAddress.formatEvmV1(POLYGON, satelliteBob);
         toOptimism = InteroperableAddress.formatEvmV1(OPTIMISM, satelliteBob);
@@ -113,7 +113,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         // token address gets a stub with real arithmetic. `vm.mockCall` still wins over etched code for the
         // selectors mocked below, so only the reservation calls actually reach the stub.
         vm.etch(token, address(new TokenReservationStub()).code);
-        TokenReservationStub(token).setBridgedBalance(fromSat, BRIDGED_BALANCE);
+        TokenReservationStub(token).setAwayBalance(fromSat, BRIDGED_BALANCE);
         // The ask checks that its chains have an open receipt route with a peer.
         TokenReservationStub(token).setChainOpen(polygon, true);
         TokenReservationStub(token).setChainOpen(optimism, true);
@@ -138,7 +138,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
 
     // ==== authorization Tests ====
 
-    function test_requestTransferValidation_Success_WhenCalledByTheIdentity() public configured {
+    function test_askToMove_Success_WhenCalledByTheIdentity() public configured {
         bytes32 salt = _salt();
         vm.prank(aliceIdentity);
         bytes32 id = mc.askToMove(fromSat, toSat, 10, 90, "", salt);
@@ -147,21 +147,21 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         assertEq(mc.ticketOf(id).fromIdentity, aliceIdentity);
     }
 
-    function test_requestTransferValidation_Success_WhenCalledByAnAgent() public configured {
+    function test_askToMove_Success_WhenCalledByAnAgent() public configured {
         vm.prank(agentAccount);
         bytes32 id = mc.askToMove(fromSat, toSat, 10, 90, "", _salt());
 
         assertEq(mc.ticketOf(id).fromIdentity, aliceIdentity);
     }
 
-    function test_requestTransferValidation_RevertWhen_CallerIsAStranger() public configured {
+    function test_askToMove_RevertWhen_CallerIsAStranger() public configured {
         vm.prank(stranger);
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.NotAuthorizedForWallet.selector, stranger, fromSat));
         mc.askToMove(fromSat, toSat, 10, 90, "", _salt());
     }
 
-    /// @notice A satellite wallet's own address proves nothing on this chain.
-    function test_requestTransferValidation_RevertWhen_SatelliteWalletCallsForItself() public configured {
+    /// @notice An away wallet's own address proves nothing on this chain.
+    function test_askToMove_RevertWhen_SatelliteWalletCallsForItself() public configured {
         vm.prank(satelliteAlice);
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.NotAuthorizedForWallet.selector, satelliteAlice, fromSat));
         mc.askToMove(fromSat, toSat, 10, 90, "", _salt());
@@ -169,9 +169,9 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
 
     // ==== preconditions Tests ====
 
-    function test_requestTransferValidation_RevertWhen_RangeIsInverted() public configured {
+    function test_askToMove_RevertWhen_RangeIsInverted() public configured {
         vm.prank(aliceIdentity);
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.EmptyValidationRange.selector, 20, 10));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.EmptyAmountRange.selector, 20, 10));
         mc.askToMove(fromSat, toSat, 20, 10, "", _salt());
     }
 
@@ -192,7 +192,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         mc.askToMove(nativeAlice, nativeBob, 10, 40, "", _salt());
     }
 
-    function test_requestTransferValidation_RevertWhen_SpenderIsNotCanonical() public configured {
+    function test_askToMove_RevertWhen_SpenderIsNotCanonical() public configured {
         bytes memory padded = abi.encodePacked(toSat, hex"00");
         vm.prank(aliceIdentity);
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.NonCanonicalInteroperableAddress.selector, padded));
@@ -203,14 +203,14 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         mc.askToMove(fromSat, toSat, 10, 90, hex"deadbeef", _salt());
     }
 
-    function test_requestTransferValidation_RevertWhen_EnvelopeIsNotCanonical() public configured {
+    function test_askToMove_RevertWhen_EnvelopeIsNotCanonical() public configured {
         bytes memory padded = abi.encodePacked(toSat, hex"00");
         vm.prank(aliceIdentity);
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.NonCanonicalInteroperableAddress.selector, padded));
         mc.askToMove(fromSat, padded, 10, 90, "", _salt());
     }
 
-    function test_requestTransferValidation_RevertWhen_ValidityWindowIsNotSet() public {
+    function test_askToMove_RevertWhen_ValidityWindowIsNotSet() public {
         mc.setAskLimits(
             ITickets.AskLimits({
                 openTicketsPerIdentity: 100, asksPerIdentityPerWindow: 1000, askWindow: 1 days, smallestAmount: 1
@@ -222,7 +222,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
     }
 
     /// @notice The waiting time that counts is the sender's away chain's, which owes the receipt.
-    function test_requestTransferValidation_RevertWhen_ReconciliationWindowIsNotSet() public configured {
+    function test_askToMove_RevertWhen_ReconciliationWindowIsNotSet() public configured {
         bytes memory fromArbitrum = InteroperableAddress.formatEvmV1(ARBITRUM, satelliteAlice);
         _bind(fromArbitrum, aliceIdentity);
 
@@ -231,7 +231,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         mc.askToMove(fromArbitrum, toArbitrum, 10, 90, "", _salt());
     }
 
-    function test_requestTransferValidation_RevertWhen_FromChainIsPaused() public configured {
+    function test_askToMove_RevertWhen_FromChainIsPaused() public configured {
         mc.blockAwayChain(polygon);
 
         vm.prank(aliceIdentity);
@@ -256,7 +256,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         assertEq(TokenReservationStub(token).receiptRouteSends(), 1, "one message only");
     }
 
-    function test_requestTransferValidation_Success_AfterTheChainIsUnpaused() public configured {
+    function test_askToMove_Success_AfterTheChainIsUnpaused() public configured {
         mc.blockAwayChain(polygon);
         mc.unblockAwayChain(polygon);
 
@@ -267,7 +267,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
 
     // ==== eligibility Tests ====
 
-    function test_requestTransferValidation_RevertWhen_FromIsUnbound() public configured {
+    function test_askToMove_RevertWhen_FromIsUnbound() public configured {
         _bind(fromSat, address(0));
 
         vm.prank(agentAccount);
@@ -275,7 +275,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         mc.askToMove(fromSat, toSat, 10, 90, "", _salt());
     }
 
-    function test_requestTransferValidation_RevertWhen_ToIsNotVerified() public configured {
+    function test_askToMove_RevertWhen_ToIsNotVerified() public configured {
         vm.mockCall(registry, abi.encodeWithSignature("isWalletVerified(bytes)", toSat), abi.encode(false));
 
         vm.prank(aliceIdentity);
@@ -294,7 +294,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         _assertNothingRecorded(fromSat, toSat, "", 90, 110);
     }
 
-    function test_requestTransferValidation_Success_WhenTheRequestIsInsideTheBalance() public configured {
+    function test_askToMove_Success_WhenTheRequestIsInsideTheBalance() public configured {
         vm.prank(aliceIdentity);
         bytes32 id = mc.askToMove(fromSat, toSat, 9, 11, "", _salt());
 
@@ -311,14 +311,14 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         _assertNothingRecorded(fromSat, toSat, "", 150, 200);
     }
 
-    /// @notice A validation authorizing nothing is never issued: a zero maximum is below the smallest amount, and a
+    /// @notice A ticket authorizing nothing is never issued: a zero maximum is below the smallest amount, and a
     ///         wallet holding nothing has nothing free to ask for.
-    function test_requestTransferValidation_RevertWhen_TheMaximumIsZero() public configured {
+    function test_askToMove_RevertWhen_TheMaximumIsZero() public configured {
         vm.prank(aliceIdentity);
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.BelowMinimumAmount.selector, 0, 1));
         mc.askToMove(fromSat, toSat, 0, 0, "", _salt());
 
-        TokenReservationStub(token).setBridgedBalance(fromSat, 0);
+        TokenReservationStub(token).setAwayBalance(fromSat, 0);
         vm.prank(aliceIdentity);
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.RequestAboveBalance.selector, fromSat, 0, 90));
         mc.askToMove(fromSat, toSat, 0, 90, "", _salt());
@@ -327,7 +327,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
     }
 
     /// @notice Two wallets of one identity: issued, recorded, but no module consulted.
-    function test_requestTransferValidation_Success_WhenBothWalletsBelongToOneIdentity() public configured {
+    function test_askToMove_Success_WhenBothWalletsBelongToOneIdentity() public configured {
         address module = _bindAllowedAmountModule();
         RecordingModule(module).setAllowedAmount(5);
         _bind(toSat, aliceIdentity);
@@ -342,7 +342,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         assertEq(record.toIdentity, aliceIdentity);
     }
 
-    function test_requestTransferValidation_Success_WhenAModuleNarrowsTheMaximum() public configured {
+    function test_askToMove_Success_WhenAModuleNarrowsTheMaximum() public configured {
         address module = _bindAllowedAmountModule();
         RecordingModule(module).setAllowedAmount(60);
 
@@ -356,7 +356,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         assertEq(record.toIdentity, bobIdentity);
     }
 
-    function test_requestTransferValidation_Success_WhenTheSmallestAnswerWins() public configured {
+    function test_askToMove_Success_WhenTheSmallestAnswerWins() public configured {
         RecordingModule(_bindAllowedAmountModule()).setAllowedAmount(60);
         RecordingModule(_bindAllowedAmountModule()).setAllowedAmount(30);
         RecordingModule(_bindAllowedAmountModule()).setAllowedAmount(80);
@@ -367,7 +367,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         assertEq(mc.ticketOf(id).amountMax, 30);
     }
 
-    function test_requestTransferValidation_Success_WhenAModuleAnswersNoLimit() public configured {
+    function test_askToMove_Success_WhenAModuleAnswersNoLimit() public configured {
         _bindAllowedAmountModule();
 
         vm.prank(aliceIdentity);
@@ -376,20 +376,20 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         assertEq(mc.ticketOf(id).amountMax, 90);
     }
 
-    function test_requestTransferValidation_RevertWhen_AModuleEmptiesTheRange() public configured {
+    function test_askToMove_RevertWhen_AModuleEmptiesTheRange() public configured {
         address module = _bindAllowedAmountModule();
         RecordingModule(module).setAllowedAmount(5);
 
         vm.prank(aliceIdentity);
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.EmptyValidationRange.selector, 10, 5));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.EmptyAmountRange.selector, 10, 5));
         mc.askToMove(fromSat, toSat, 10, 90, "", _salt());
     }
 
-    function test_requestTransferValidation_RevertWhen_AModuleRefuses() public configured {
+    function test_askToMove_RevertWhen_AModuleRefuses() public configured {
         RecordingModule(_bindAllowedAmountModule()).setAllow(false);
 
         vm.prank(aliceIdentity);
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.EmptyValidationRange.selector, 10, 0));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.EmptyAmountRange.selector, 10, 0));
         mc.askToMove(fromSat, toSat, 10, 90, "", _salt());
 
         vm.prank(aliceIdentity);
@@ -397,7 +397,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         mc.askToMove(fromSat, toSat, 0, 90, "", _salt());
     }
 
-    function test_requestTransferValidation_RevertWhen_AModuleWritesInAllowedAmount() public configured {
+    function test_askToMove_RevertWhen_AModuleWritesInAllowedAmount() public configured {
         address module = address(new WritingRuleModule());
         mc.addModule(module);
 
@@ -409,10 +409,10 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         _assertNothingRecorded(fromSat, toSat, "", 10, 90);
     }
 
-    /// @notice A named spender is carried on the wire for the satellite to enforce, not resolved here: a
-    ///         spender policy is about who moves the tokens, and the satellite is where that call happens.
+    /// @notice A named spender is carried on the wire for the away chain to enforce, not resolved here: a
+    ///         spender policy is about who moves the tokens, and the away chain is where that call happens.
     ///         The envelope must still parse, which is what keeps an unusable one out of the record.
-    function test_requestTransferValidation_Success_WhenTheSpenderIsUnknownHere() public configured {
+    function test_askToMove_Success_WhenTheSpenderIsUnknownHere() public configured {
         bytes memory spender = InteroperableAddress.formatEvmV1(POLYGON, makeAddr("spender"));
         _bind(spender, address(0));
         _bindAllowedAmountModule();
@@ -423,7 +423,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         assertEq(mc.ticketOf(id).amountMax, 90);
     }
 
-    function test_requestTransferValidation_Success_WhenTheSpenderResolves() public configured {
+    function test_askToMove_Success_WhenTheSpenderResolves() public configured {
         bytes memory spender = InteroperableAddress.formatEvmV1(POLYGON, makeAddr("spender"));
         _bind(spender, makeAddr("SpenderIdentity"));
         _bindAllowedAmountModule();
@@ -434,7 +434,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
     }
 
     /// @notice A rule capping the range sees who will execute it, as the spender modules do.
-    function test_requestTransferValidation_Success_RulesAreAskedWithTheNamedSpender() public configured {
+    function test_askToMove_Success_RulesAreAskedWithTheNamedSpender() public configured {
         bytes memory spender = InteroperableAddress.formatEvmV1(POLYGON, makeAddr("spender"));
         _bind(spender, makeAddr("SpenderIdentity"));
         address module = _bindAllowedAmountModule();
@@ -459,7 +459,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
 
     /* ----- The reservation ----- */
 
-    function test_requestTransferValidation_Success_WhenReservingThePendingAmounts() public configured {
+    function test_askToMove_Success_WhenReservingThePendingAmounts() public configured {
         _track();
 
         vm.prank(aliceIdentity);
@@ -473,7 +473,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         assertEq(mc.positionOf(bobIdentity), 0);
     }
 
-    function test_requestTransferValidation_Success_WhenReservationsAccumulate() public configured {
+    function test_askToMove_Success_WhenReservationsAccumulate() public configured {
         _track();
 
         vm.startPrank(aliceIdentity);
@@ -486,7 +486,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         assertEq(TokenReservationStub(token).reservedOf(fromSat), 70);
     }
 
-    function test_requestTransferValidation_Success_WhenPendingOutOfTheWalletCapsTheNext() public configured {
+    function test_askToMove_Success_WhenPendingOutOfTheWalletCapsTheNext() public configured {
         _track();
 
         vm.startPrank(aliceIdentity);
@@ -502,7 +502,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         mc.askToMove(fromSat, toSat, 0, 90, "", _salt());
     }
 
-    function test_requestTransferValidation_Success_WhenOneIdentityReservesNothing() public configured {
+    function test_askToMove_Success_WhenOneIdentityReservesNothing() public configured {
         _track();
         _bind(toSat, aliceIdentity);
 
@@ -519,8 +519,8 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
     }
 
     /// @notice The wallet's share of a reservation is written on every issuance, whatever the identities do:
-    ///         it is what stops a second validation drawing more than the wallet can cover.
-    function test_requestTransferValidation_Success_WhenTheWalletShareIsAlwaysReserved() public configured {
+    ///         it is what stops a second ticket drawing more than the wallet can cover.
+    function test_askToMove_Success_WhenTheWalletShareIsAlwaysReserved() public configured {
         _track();
 
         vm.prank(aliceIdentity);
@@ -530,7 +530,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         assertEq(TokenReservationStub(token).reservedOf(fromSat), 90);
     }
 
-    function test_requestTransferValidation_Success_WhenTwoValidationsRaceForOneCap() public configured {
+    function test_askToMove_Success_WhenTwoTicketsRaceForOneCap() public configured {
         _track();
         address capped = _bindCappedModule(50);
 
@@ -544,7 +544,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         assertEq(CappedRecipientModule(capped).capOf(address(mc)), 50);
 
         vm.prank(aliceIdentity);
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.EmptyValidationRange.selector, 1, 0));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.EmptyAmountRange.selector, 1, 0));
         mc.askToMove(fromSat, toSat, 1, 50, "", _salt());
     }
 
@@ -563,7 +563,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
 
     /// @notice The id is a function of the request alone: the same request lands under the same id whatever
     ///         was issued before it.
-    function test_requestTransferValidation_Success_WhenTheIdDependsOnTheRequestAlone() public configured {
+    function test_askToMove_Success_WhenTheIdDependsOnTheRequestAlone() public configured {
         bytes32 salt = _salt();
         bytes32 expected = _ticketId(fromSat, toSat, "", 10, 30, salt);
 
@@ -688,7 +688,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         assertEq(ticketId, expected, "the sender's chain, then the request with a zero spender key");
     }
 
-    function test_requestTransferValidation_Success_WhenIdsFollowTheSaltAndNeverRepeat() public configured {
+    function test_askToMove_Success_WhenIdsFollowTheSaltAndNeverRepeat() public configured {
         bytes32 saltA = _salt();
         bytes32 saltB = _salt();
         vm.startPrank(aliceIdentity);
@@ -701,7 +701,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         assertTrue(first != second);
     }
 
-    function test_requestTransferValidation_Success_WhenSnapshottingTheDeadlines() public configured {
+    function test_askToMove_Success_WhenSnapshottingTheDeadlines() public configured {
         vm.warp(1_700_000_000);
 
         vm.prank(aliceIdentity);
@@ -719,7 +719,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
     }
 
     /// @notice A ticket's waiting time is the sender's away chain's: that chain owes its receipt.
-    function test_requestTransferValidation_Success_WhenCrossChainTakesTheLargerWindow() public configured {
+    function test_askToMove_Success_WhenCrossChainTakesTheLargerWindow() public configured {
         vm.warp(1_700_000_000);
 
         vm.prank(aliceIdentity);
@@ -728,21 +728,21 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         ITickets.Ticket memory record = mc.ticketOf(id);
         assertEq(record.stopWaitingAt, record.validUntil + 4 * POLYGON_WINDOW);
         assertEq(record.fromChainKey, polygon);
-        assertEq(record.toChainKey, referenceChain);
+        assertEq(record.toChainKey, homeChain);
     }
 
-    function test_requestTransferValidation_Success_WhenTheNativeRecipientKeepsTheReferenceKey() public configured {
+    function test_askToMove_Success_WhenTheNativeRecipientKeepsTheReferenceKey() public configured {
         vm.prank(aliceIdentity);
         bytes32 id = mc.askToMove(fromSat, nativeBob, 10, 40, "", _salt());
 
         ITickets.Ticket memory record = mc.ticketOf(id);
         assertEq(record.fromChainKey, polygon);
-        assertEq(record.toChainKey, referenceChain);
+        assertEq(record.toChainKey, homeChain);
         assertEq(record.fromKey, WalletKeyLib.canonicalKey(fromSat));
         assertEq(record.toKey, WalletKeyLib.canonicalKey(nativeBob));
     }
 
-    function test_requestTransferValidation_Success_WhenRecordingTheWalletKeysAndTheLegCount() public configured {
+    function test_askToMove_Success_WhenRecordingTheWalletKeysAndTheLegCount() public configured {
         vm.prank(aliceIdentity);
         bytes32 sameChain = mc.askToMove(fromSat, toSat, 10, 90, "", _salt());
 
@@ -751,7 +751,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         assertEq(record.toKey, WalletKeyLib.canonicalKey(toSat));
     }
 
-    function test_requestTransferValidation_Success_WhenTheEventAndRecordMatchTheObject() public configured {
+    function test_askToMove_Success_WhenTheEventAndRecordMatchTheObject() public configured {
         vm.warp(1_700_000_000);
         bytes memory spender = InteroperableAddress.formatEvmV1(POLYGON, makeAddr("spender"));
         _bind(spender, makeAddr("SpenderIdentity"));
@@ -770,7 +770,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         assertEq(mc.ticketOf(id).requestedMax, 90);
     }
 
-    function test_requestTransferValidation_Success_WhenDispatchingOneLegForASameChainMovement() public configured {
+    function test_askToMove_Success_WhenDispatchingOneLegForASameChainMovement() public configured {
         vm.warp(1_700_000_000);
         bytes32 salt = _salt();
         bytes32 id = _ticketId(fromSat, toSat, "", 10, 90, salt);
@@ -788,7 +788,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         mc.askToMove(fromSat, toSat, 10, 90, "", salt);
     }
 
-    function test_requestTransferValidation_Success_WhenDispatchingToTheSatelliteSideOnly() public configured {
+    function test_askToMove_Success_WhenDispatchingToTheSatelliteSideOnly() public configured {
         bytes32 salt = _salt();
         bytes32 id = _ticketId(fromSat, nativeBob, "", 10, 40, salt);
         vm.expectCall(token, abi.encodeWithSelector(Token.sendOnReceiptRoute.selector, polygon, id), 1);
@@ -798,7 +798,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
     }
 
     /// @notice A dispatch the token refuses reverts the whole request, nothing recorded.
-    function test_requestTransferValidation_RevertWhen_TheTokenRefusesTheDispatch() public configured {
+    function test_askToMove_RevertWhen_TheTokenRefusesTheDispatch() public configured {
         vm.mockCallRevert(
             token,
             abi.encodeWithSelector(Token.sendOnReceiptRoute.selector),
@@ -862,7 +862,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         mc.callModuleFunction(abi.encodeCall(CappedRecipientModule.setCap, (cap)), module);
     }
 
-    /// @dev Gives alice's identity the position her satellite wallet holds, the way a real deployment does:
+    /// @dev Gives alice's identity the position her away wallet holds, the way a real deployment does:
     ///  through the token's mint hook. The compliance keeps positions from the token's first mint, so there
     ///  is nothing to turn on.
     function _track() private {

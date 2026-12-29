@@ -74,15 +74,17 @@ contract TokenLedgerMoveOutUnitTest is TokenLedgerBaseUnitTest {
         _assertPartition();
     }
 
-    function test_ledgerMoveOut_EmitsHeldInTransitThenTransferToZeroThenBridgedTransfer() public {
+    function test_ledgerMoveOut_EmitsPutOnHoldThenTransferToZeroThenMoveToAwayWallet() public {
         bytes memory homeWallet = satelliteEnvelope(block.chainid, user1);
         bytes32 holdId = keccak256(abi.encode("ledger move out", user1, satellite1));
         vm.expectEmit(true, true, true, true, address(token));
-        emit EventsLib.HeldInTransit(keccak256(homeWallet), holdId, homeWallet, 50);
+        emit EventsLib.PutOnHold(keccak256(homeWallet), holdId, homeWallet, 50);
         vm.expectEmit(true, true, true, true, address(token));
         emit IERC20.Transfer(user1, address(0), 50);
         vm.expectEmit(true, true, true, true, address(token));
-        emit EventsLib.BridgedTransfer(keccak256(homeWallet), keccak256(satellite1), holdId, homeWallet, satellite1, 50);
+        emit EventsLib.MovedToAwayWallet(
+            keccak256(homeWallet), keccak256(satellite1), holdId, homeWallet, satellite1, 50
+        );
 
         vm.prank(agent);
         ledger.ledgerMoveOut(user1, satellite1, 50);
@@ -169,9 +171,9 @@ contract TokenLedgerMoveOutUnitTest is TokenLedgerBaseUnitTest {
         ledger.ledgerMoveOut(user2, satellite2, 1);
     }
 
-    function test_ledgerMoveOut_RevertWhen_WalletIsOnTheReferenceChain() public {
+    function test_ledgerMoveOut_RevertWhen_WalletIsOnTheHomeChain() public {
         bytes memory native = satelliteEnvelope(block.chainid, user1);
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.NotASatelliteWallet.selector, native));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.NotAnAwayWallet.selector, native));
         vm.prank(agent);
         ledger.ledgerMoveOut(user1, native, 10);
     }

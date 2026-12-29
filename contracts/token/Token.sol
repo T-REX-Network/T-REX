@@ -92,7 +92,7 @@ import { TokenRecoveryLib } from "./TokenRecoveryLib.sol";
 /// @title Token
 /// @dev The T-REX security token: {ERC3643Token} plus AccessManager authorization, validation on the
 /// collaborator setters, the spender check on `transferFrom`, the extra recovery preconditions,
-/// ERC-2612 permit, ERC-165, and the bridged ledger the ERC-7786 messaging endpoint settles onto.
+/// ERC-2612 permit, ERC-165, and the away ledger the ERC-7786 receipts are applied to.
 contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgradeable, TREXMessaging, IToken {
 
     string internal constant VERSION = "5.0.0";
@@ -197,7 +197,7 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
     function sendOnTicketRoute(bytes32 chainKey, bytes32 ticketId, bytes calldata body) external returns (bytes32) {
         require(_msgSender() == address(_getCompliance()), ErrorsLib.SenderNotCompliance(_msgSender()));
 
-        return _sendComplianceValidation(chainKey, ticketId, body);
+        return _sendComplianceTicket(chainKey, ticketId, body);
     }
 
     /// @inheritdoc IToken
@@ -217,7 +217,7 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
         whenNotPaused
     {
         _requireBoundCompliance();
-        _settle(from, to, amount, ticketId);
+        _applyMove(from, to, amount, ticketId);
     }
 
     /// @inheritdoc IToken
@@ -242,10 +242,10 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
     ///  changes the sum; only a mint or a burn does.
     ///
     ///  The register reports the issuance, not the native float, and the events say so at the cost of one
-    ///  trade-off. A native-to-bridged move emits `Transfer(holder, 0x0)` deliberately: that is what makes
+    ///  trade-off. A move from home to an away wallet emits `Transfer(holder, 0x0)` deliberately: that is what makes
     ///  `balanceOf` drop visibly and keeps every ERC-20 balance indexer correct. The price is that a supply
-    ///  derived by summing `Transfer` events under-reports by `totalAwayBalance + totalOnHold`; `HeldInTransit` and
-    ///  `SettledToNative` are the reconciliation for anyone deriving it that way, and
+    ///  derived by summing `Transfer` events under-reports by `totalAwayBalance + totalOnHold`; `PutOnHold` and
+    ///  `MovedToHomeWallet` make up the difference for anyone deriving it that way, and
     ///  `totalSupply() - totalAwayBalance() - totalOnHold()` is the native float. An escrow address holding the delegated float
     ///  would keep Transfer-summing whole and was rejected: it would show the token holding its own supply.
     ///  The three terms always add up to this figure, and no escrow address ever holds part of it; the total away
@@ -310,7 +310,7 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
 
     /// @inheritdoc IToken
     function onHoldOf(bytes32 ticketId) external view returns (uint256) {
-        return TokenLedgerLib.layout().inTransit[ticketId];
+        return TokenLedgerLib.layout().onHold[ticketId];
     }
 
     /// @inheritdoc IToken
@@ -375,7 +375,7 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
     // Pause policy for everything below: the transitions move balances without {_update} and check no pause
     // themselves; the entry points that reach them do. Those are `finishMove`, `putOnHold` and `burnOntoHold`, each
     // of which requires the token not to be paused, so that the pause halts every movement between wallets, native or
-    // satellite, while mints and burns stay allowed.
+    // away chain, while mints and burns stay allowed.
 
     /// @dev Ends a move: the amount leaves the ticket's hold, or `from`'s away balance for a move inside one away
     ///  chain, and either lands on `to`'s free balance when `to` is on this chain (a native mint, `Transfer(0x0,
@@ -383,13 +383,13 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
     ///  (nothing native). `ticketId` is the ticket of the move. The compliance owns the lifecycle; the ledger checks
     ///  the buckets and the envelopes only. The one path every move's end takes, {finishMove} adding only the caller
     ///  and pause checks.
-    function _settle(bytes calldata from, bytes calldata to, uint256 amount, bytes32 ticketId) internal {
-        (bool toNative, address recipient, bytes32 fromKey) = TokenLedgerLib.settle(from, to, amount, ticketId);
+    function _applyMove(bytes calldata from, bytes calldata to, uint256 amount, bytes32 ticketId) internal {
+        (bool toNative, address recipient, bytes32 fromKey) = TokenLedgerLib.applyMove(from, to, amount, ticketId);
         if (!toNative) return;
 
         ERC20Upgradeable._update(address(0), recipient, amount);
 
-        emit EventsLib.SettledToNative(fromKey, recipient, ticketId, from, amount);
+        emit EventsLib.MovedToHomeWallet(fromKey, recipient, ticketId, from, amount);
     }
 
     /// @dev The ledger entry points only the bound compliance may call, which classified the movement first.
@@ -552,19 +552,19 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
 
     /// @inheritdoc TREXMessaging
     /// @dev The destination is structural: the bound compliance owns the slot lifecycle, so an attributed
-    ///      settlement goes there and nowhere else. It is forwarded as decoded, by the linked messaging
-    ///      library and with the token as the caller; classifying it against the stored validation is the
+    ///      receipt goes there and nowhere else. It is forwarded as decoded, by the linked messaging
+    ///      library and with the token as the caller; classifying it against the stored ticket is the
     ///      compliance's business, not the token's.
     ///
     ///      No pause guard: while the token is stopped the compliance keeps the receipt waiting, with the bridge
     ///      and peer that delivered it, and applies nothing, see {IReceiptHandler-receiveReceipt}. Blocking the
     ///      away chain of a bad receipt is the compliance's too.
-    function _handleSettlement(bytes32 chainKey, address bridge, bytes32 senderPeerKey, bytes memory body)
+    function _handleReceipt(bytes32 chainKey, address bridge, bytes32 senderPeerKey, bytes memory body)
         internal
         override
         nonReentrant
     {
-        TREXMessagingLib.forwardSettlement(address(_getCompliance()), chainKey, bridge, senderPeerKey, body);
+        TREXMessagingLib.forwardReceipt(address(_getCompliance()), chainKey, bridge, senderPeerKey, body);
     }
 
     /// @dev {TokenGuardsLib-checkOnchainID}, from `init` and from the setter. One function for both because every

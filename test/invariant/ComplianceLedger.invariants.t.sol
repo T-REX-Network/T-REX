@@ -60,18 +60,18 @@ import { ERC7786GatewayMock } from "test/integration/mocks/ERC7786GatewayMock.so
 /// @title ComplianceLedgerInvariants
 /// @notice Stateful check of the four numbers the compliance keeps, against the token's own buckets.
 ///
-/// Three identities, each with a native wallet and two wallets on one satellite chain, so every issued
-/// validation has a single leg and nothing waits in transit. The transitions are the ones the ledger is written
-/// from: mint, burn, transfer, forced transfer, validation issuance (to another identity, to the same identity,
-/// to a native wallet), settlement in time or late, a cancel after an unanswered ask, and a wallet no registry names that an
+/// Three identities, each with a native wallet and two wallets on one away chain, so every issued
+/// ticket has a single leg and nothing waits in transit. The transitions are the ones the ledger is written
+/// from: mint, burn, transfer, forced transfer, ticket issuance (to another identity, to the same identity,
+/// to a native wallet), receipt in time or late, a cancel after an unanswered ask, and a wallet no registry names that an
 /// agent tries to pay with eligibility checks disabled, links, and moves tokens out of. A cap is bound so
 /// issuance is really narrowed by the ledger.
 ///
-///   LEDGER-1  positionOf(identity) == native balance + bridged balances over the identity's wallets
+///   LEDGER-1  positionOf(identity) == native balance + away balances over the identity's wallets
 ///   LEDGER-2  sum of positions == totalSupply()
-///   LEDGER-3  pendingInOf / pendingOutOf == sum of amountMax over stored-Open validations of the identity,
+///   LEDGER-3  pendingInOf / pendingOutOf == sum of amountMax over stored-Open tickets of the identity,
 ///             relocations excluded
-///   LEDGER-4  the token's reservedOf(wallet) == sum of amountMax over open validations out of that wallet
+///   LEDGER-4  the token's reservedOf(wallet) == sum of amountMax over open tickets out of that wallet
 ///   LEDGER-5  a wallet no registry names holds nothing, even with eligibility checks disabled; once linked, its
 ///             tokens are counted under the identity it was linked to, and never under the wallet itself
 /// forge-config: default.invariant.fail-on-revert = true
@@ -201,7 +201,7 @@ contract ComplianceLedgerInvariants is StdInvariant, InteropSuiteTest {
         try token.forcedTransfer(from, to, amount) { } catch { }
     }
 
-    /// @dev Issues from one satellite wallet toward another satellite wallet or a native wallet. The
+    /// @dev Issues from one away wallet toward another away wallet or a native wallet. The
     ///      recipient is any actor, so the same identity comes up one time in three and exercises the
     ///      relocation path, where nothing is reserved against the identity.
     function issue(uint256 fromSeed, uint256 fromWallet, uint256 toSeed, uint256 toWallet, uint256 min, uint256 max)
@@ -232,18 +232,18 @@ contract ComplianceLedgerInvariants is StdInvariant, InteropSuiteTest {
         } catch { }
     }
 
-    /// @dev Settles an issued validation that has not settled yet, in time or late, at any amount inside its
+    /// @dev Settles an issued ticket that has not settled yet, in time or late, at any amount inside its
     ///      range. A late one after a discard is what the late-reconciliation path is for.
     function settle(uint256 idSeed, uint256 amountSeed) external {
         callsSettle++;
         if (issued.length == 0) return;
         bytes32 id = issued[idSeed % issued.length];
-        ITickets.Ticket memory validation = boundCompliance.ticketOf(id);
-        if (_receiptLanded(validation.status)) return;
-        uint256 amount = bound(amountSeed, validation.amountMin, validation.amountMax);
+        ITickets.Ticket memory ticket = boundCompliance.ticketOf(id);
+        if (_receiptLanded(ticket.status)) return;
+        uint256 amount = bound(amountSeed, ticket.amountMin, ticket.amountMax);
 
-        (bytes memory from, bytes memory to) = _walletsOf(validation);
-        uint256 index = _liteSettles(gateway, token, _settlement(id, from, to, amount));
+        (bytes memory from, bytes memory to) = _walletsOf(ticket);
+        uint256 index = _liteSendsReceipt(gateway, token, _receipt(id, from, to, amount));
         try gateway.relay(index) { } catch { }
     }
 
@@ -253,9 +253,9 @@ contract ComplianceLedgerInvariants is StdInvariant, InteropSuiteTest {
         callsDiscard++;
         if (issued.length == 0) return;
         bytes32 id = issued[idSeed % issued.length];
-        ITickets.Ticket memory validation = boundCompliance.ticketOf(id);
-        if (validation.status != ITickets.TicketStatus.Open) return;
-        if (validation.asksForReceipt == 3) return;
+        ITickets.Ticket memory ticket = boundCompliance.ticketOf(id);
+        if (ticket.status != ITickets.TicketStatus.Open) return;
+        if (ticket.asksForReceipt == 3) return;
         // A receipt for the ticket that waits is applied, not raced: the cancel refuses while it can be.
         if (boundCompliance.waitingReceiptOf(id).bodyHash != bytes32(0)) return;
         if (boundCompliance.isAwayChainBlocked(polygon)) {
@@ -263,9 +263,8 @@ contract ComplianceLedgerInvariants is StdInvariant, InteropSuiteTest {
             boundCompliance.unblockAwayChain(polygon);
         }
 
-        (, bytes memory to) = _walletsOf(validation);
-        uint64 askDueAt =
-            validation.validUntil + (validation.asksForReceipt + 1) * boundCompliance.waitingTimeOf(polygon);
+        (, bytes memory to) = _walletsOf(ticket);
+        uint64 askDueAt = ticket.validUntil + (ticket.asksForReceipt + 1) * boundCompliance.waitingTimeOf(polygon);
         if (block.timestamp < askDueAt) vm.warp(askDueAt);
         boundCompliance.sendTicket(id, to, "");
         vm.warp(block.timestamp + boundCompliance.waitingTimeOf(polygon) + 1);
@@ -373,8 +372,8 @@ contract ComplianceLedgerInvariants is StdInvariant, InteropSuiteTest {
         }
     }
 
-    /// LEDGER-3: the pending amounts of an identity are the open validations' maxima, relocations excluded.
-    function invariant_pendingMatchesOpenValidations() public view {
+    /// LEDGER-3: the pending amounts of an identity are the open tickets' maxima, relocations excluded.
+    function invariant_pendingMatchesOpenTickets() public view {
         for (uint256 i = 0; i < ACTORS; i++) {
             (uint256 expectedIn, uint256 expectedOut) = _openPendingOf(address(identities[i]));
             assertEq(ledger.pendingInOf(address(identities[i])), expectedIn, "LEDGER-3 pendingIn drifted");
@@ -382,8 +381,8 @@ contract ComplianceLedgerInvariants is StdInvariant, InteropSuiteTest {
         }
     }
 
-    /// LEDGER-4: a wallet's pending amount is the open validations' maxima out of it, relocations included.
-    function invariant_walletPendingMatchesOpenValidations() public view {
+    /// LEDGER-4: a wallet's pending amount is the open tickets' maxima out of it, relocations included.
+    function invariant_walletPendingMatchesOpenTickets() public view {
         for (uint256 i = 0; i < ACTORS; i++) {
             for (uint256 j = 0; j < WALLETS_PER_ACTOR; j++) {
                 bytes memory wallet = satellites[i][j];
@@ -409,7 +408,7 @@ contract ComplianceLedgerInvariants is StdInvariant, InteropSuiteTest {
         console.log("              ", "landed after it");
         console.log("linkStranger  ", callsLinkStranger);
         console.log("fromStranger  ", callsFromStranger);
-        console.log("validations   ", issued.length);
+        console.log("tickets   ", issued.length);
     }
 
     /* ----- Recounts ----- */
@@ -448,30 +447,30 @@ contract ComplianceLedgerInvariants is StdInvariant, InteropSuiteTest {
 
     function _openPendingOf(address identity) private view returns (uint256 pendingIn, uint256 pendingOut) {
         for (uint256 i = 0; i < issued.length; i++) {
-            ITickets.Ticket memory validation = boundCompliance.ticketOf(issued[i]);
-            if (!_reservesIdentities(validation)) continue;
-            if (validation.toIdentity == identity) pendingIn += validation.amountMax;
-            if (validation.fromIdentity == identity) pendingOut += validation.amountMax;
+            ITickets.Ticket memory ticket = boundCompliance.ticketOf(issued[i]);
+            if (!_reservesIdentities(ticket)) continue;
+            if (ticket.toIdentity == identity) pendingIn += ticket.amountMax;
+            if (ticket.fromIdentity == identity) pendingOut += ticket.amountMax;
         }
     }
 
     function _openWalletPendingOf(bytes32 key) private view returns (uint256 pending) {
         for (uint256 i = 0; i < issued.length; i++) {
-            ITickets.Ticket memory validation = boundCompliance.ticketOf(issued[i]);
-            if (_reservesWallet(validation) && validation.fromKey == key) pending += validation.amountMax;
+            ITickets.Ticket memory ticket = boundCompliance.ticketOf(issued[i]);
+            if (_reservesWallet(ticket) && ticket.fromKey == key) pending += ticket.amountMax;
         }
     }
 
-    /// @dev The envelopes a validation was issued for, found again by their canonical keys.
-    function _walletsOf(ITickets.Ticket memory validation) private view returns (bytes memory from, bytes memory to) {
+    /// @dev The envelopes a ticket was issued for, found again by their canonical keys.
+    function _walletsOf(ITickets.Ticket memory ticket) private view returns (bytes memory from, bytes memory to) {
         for (uint256 i = 0; i < ACTORS; i++) {
-            if (validation.toKey == WalletKeyLib.canonicalKey(_nativeEnvelope(actors[i]))) {
+            if (ticket.toKey == WalletKeyLib.canonicalKey(_nativeEnvelope(actors[i]))) {
                 to = _nativeEnvelope(actors[i]);
             }
             for (uint256 j = 0; j < WALLETS_PER_ACTOR; j++) {
                 bytes32 key = WalletKeyLib.canonicalKey(satellites[i][j]);
-                if (key == validation.fromKey) from = satellites[i][j];
-                if (key == validation.toKey) to = satellites[i][j];
+                if (key == ticket.fromKey) from = satellites[i][j];
+                if (key == ticket.toKey) to = satellites[i][j];
             }
         }
     }

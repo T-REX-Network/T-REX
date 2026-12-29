@@ -74,23 +74,23 @@ library EventsLib {
 
     // Token Events
 
-    /// A validation being issued reserved part of a satellite wallet's bridged balance.
-    event ReservedForValidation(bytes32 indexed walletKey, bytes wallet, uint256 amount);
+    /// A ticket being issued reserved part of an away wallet's balance.
+    event ReservedForTicket(bytes32 indexed walletKey, bytes wallet, uint256 amount);
 
-    /// A reservation against a satellite wallet was given back, because the ticket left its open row: a receipt
+    /// A reservation against an away wallet was given back, because the ticket left its open row: a receipt
     /// or a cancel.
-    event ReleasedFromValidation(bytes32 indexed walletKey, bytes wallet, uint256 amount);
+    event ReleasedFromTicket(bytes32 indexed walletKey, bytes wallet, uint256 amount);
 
     /// @notice Emitted when the money of a move goes on hold between its two halves: an away chain burned it from
     ///         `fromWallet`, or a home wallet that moves out burned it at home.
-    event HeldInTransit(bytes32 indexed fromKey, bytes32 indexed ticketId, bytes fromWallet, uint256 amount);
+    event PutOnHold(bytes32 indexed fromKey, bytes32 indexed ticketId, bytes fromWallet, uint256 amount);
     /// @notice Emitted when a move ends on an away wallet, from the sender's away balance or from the move's hold.
-    event BridgedTransfer(
+    event MovedToAwayWallet(
         bytes32 indexed fromKey, bytes32 indexed toKey, bytes32 indexed ticketId, bytes from, bytes to, uint256 amount
     );
-    /// @notice Emitted on a settled movement leaving a satellite wallet for a native one, under the ticket it
+    /// @notice Emitted when a move leaves an away wallet for a home wallet, under the ticket it
     ///  consumed: a move, or a bring home, which keeps its owner.
-    event SettledToNative(
+    event MovedToHomeWallet(
         bytes32 indexed fromKey, address indexed to, bytes32 indexed ticketId, bytes fromWallet, uint256 amount
     );
 
@@ -167,7 +167,7 @@ library EventsLib {
 
     // ModularCompliance Interop Events
 
-    /// @notice Emitted by the compliance when the token hands it an attributed settlement notification.
+    /// @notice Emitted by the compliance when the token hands it an attributed receipt.
     event ReceiptReceived(
         bytes32 indexed originChainKey, bytes32 indexed ticketId, bytes from, bytes to, uint256 amount
     );
@@ -240,7 +240,7 @@ library EventsLib {
     );
     /// @notice Emitted when a ticket is cancelled and its reservation released.
     event TicketCancelled(bytes32 indexed ticketId);
-    /// @notice Emitted when a validation is recorded and reserved while an `APPROVAL` module decides it.
+    /// @notice Emitted when a ticket is recorded and reserved while an `APPROVAL` module decides it.
     event TicketWaitingForApproval(
         bytes32 indexed ticketId,
         bytes from,
@@ -253,9 +253,9 @@ library EventsLib {
     /// @notice The approver opened `ticketId` for at most `amountMax`. Nothing is sent yet: anyone makes the first send
     ///         with `sendTicket`.
     event TicketApproved(bytes32 indexed ticketId, uint256 amountMax);
-    /// @notice Emitted when a validation awaiting approval is refused, or left unanswered past its deadline, and
+    /// @notice Emitted when a ticket awaiting approval is refused, or left unanswered past its deadline, and
     ///         its reservation released.
-    event ValidationApprovalRefused(bytes32 indexed ticketId);
+    event TicketRefused(bytes32 indexed ticketId);
     /// @notice Emitted when the caps on tickets toward `chainKey` are set.
     event TicketLimitsSet(bytes32 indexed chainKey, uint256 perTicketCap, uint256 perWindowCap);
 

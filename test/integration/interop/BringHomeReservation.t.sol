@@ -40,7 +40,7 @@ contract BringHomeReservationTest is InteropSuiteTest {
 
     /// @dev The away token's receipt for the bring home's first half, burning `amount` from `wallet`, lands.
     function _landTheReceipt(bytes32 bringHomeId, bytes memory wallet, uint256 amount) private {
-        polygonGateway.relay(_liteSettles(polygonGateway, token, _bringHomeReceipt(bringHomeId, wallet, amount)));
+        polygonGateway.relay(_liteSendsReceipt(polygonGateway, token, _bringHomeReceipt(bringHomeId, wallet, amount)));
     }
 
     function _bringHomeReceipt(bytes32 bringHomeId, bytes memory wallet, uint256 amount)
@@ -62,7 +62,7 @@ contract BringHomeReservationTest is InteropSuiteTest {
     }
 
     function _aliceRequests(uint256 min, uint256 max) private returns (bytes32) {
-        return _requestValidation(address(aliceIdentity), aliceSat, bobSat, min, max);
+        return _requestTicket(address(aliceIdentity), aliceSat, bobSat, min, max);
     }
 
     /* ----- From the bring home ----- */
@@ -157,7 +157,7 @@ contract BringHomeReservationTest is InteropSuiteTest {
     function test_receiveReceipt_keepsTheReservation_whenTheReceiptIsRefused() public {
         bytes32 bringHomeId = _bringHome(aliceSat, alice, 200);
 
-        uint256 index = _liteSettles(polygonGateway, token, _bringHomeReceipt(bringHomeId, aliceSat, 201));
+        uint256 index = _liteSendsReceipt(polygonGateway, token, _bringHomeReceipt(bringHomeId, aliceSat, 201));
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptRefused(bringHomeId, polygon, 201, bytes32(0), ITickets.ReceiptRefusal.AboveTheBringHome);
         polygonGateway.relay(index);
@@ -173,7 +173,7 @@ contract BringHomeReservationTest is InteropSuiteTest {
         bytes32 id = _aliceRequests(1, POSITION - 200);
 
         _landTheReceipt(bringHomeId, aliceSat, 200);
-        polygonGateway.relay(_liteSettles(polygonGateway, token, _settlement(id, aliceSat, bobSat, POSITION - 200)));
+        polygonGateway.relay(_liteSendsReceipt(polygonGateway, token, _receipt(id, aliceSat, bobSat, POSITION - 200)));
 
         assertEq(token.awayBalanceOf(aliceSat), 0);
         assertEq(token.awayBalanceOf(bobSat), POSITION + POSITION - 200);

@@ -76,7 +76,7 @@ import { IModule } from "./modules/IModule.sol";
  * compliance reaches them by DELEGATECALL, so the storage is its own `erc3643.storage.TREXCompliance`
  * namespace at the slot it always had, every module sees the compliance as its caller, and every event is
  * the compliance's. Asking the modules, which every transfer does, is internal here: it is compiled into the
- * compliance itself, and into the validation libraries that ask the same modules about a cross-chain movement.
+ * compliance itself, and into the ticket libraries that ask the same modules about a cross-chain movement.
  *
  * Nothing here checks a caller: the compliance's entry points do, before they reach this. Modules may change
  * while tickets are open, since a ticket keeps what was decided at its ask; an approval module is bound or removed

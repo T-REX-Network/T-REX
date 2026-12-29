@@ -127,7 +127,7 @@ library SecondHalfLib {
         MessageTypesLib.ReceiptMessage calldata receipt,
         address token
     ) external {
-        ITickets.Ticket storage ticket = TicketLib.layout().validations[ticketId];
+        ITickets.Ticket storage ticket = TicketLib.layout().tickets[ticketId];
         uint256 amount = receipt.amount;
 
         // Step 1: the money goes on hold and the ask's row is released, so the rules judge the receiver without it.
@@ -140,7 +140,7 @@ library SecondHalfLib {
         bool forward = _chooseWhereItGoes(ticket, receipt.to, token);
 
         // Step 3: a home receiver is minted now; any other wallet gets its move out inside this delivery.
-        (bool receiverAtHome,) = WalletKeyLib.isReferenceChain(receipt.to);
+        (bool receiverAtHome,) = WalletKeyLib.isOnThisChain(receipt.to);
         if (forward && receiverAtHome) {
             _finish(ticket, ticketId, receipt.to, token);
             return;
@@ -158,13 +158,13 @@ library SecondHalfLib {
     /// @param to the receiver's wallet, as asked
     /// @param token the token the compliance is bound to
     function takeTheHold(bytes32 ticketId, bytes calldata from, bytes calldata to, address token) external {
-        ITickets.Ticket storage ticket = TicketLib.layout().validations[ticketId];
+        ITickets.Ticket storage ticket = TicketLib.layout().tickets[ticketId];
 
         // The hold was kept with no destination; it is kept again once the destination is known.
         ComplianceLedgerLib.releasePendingTotal(ticket.moved);
         bool forward = _chooseWhereItGoes(ticket, to, token);
 
-        (bool receiverAtHome,) = WalletKeyLib.isReferenceChain(to);
+        (bool receiverAtHome,) = WalletKeyLib.isOnThisChain(to);
         if (forward && receiverAtHome) {
             _finish(ticket, ticketId, to, token);
             return;
@@ -181,8 +181,8 @@ library SecondHalfLib {
     /// @param to the receiver's wallet, as asked
     /// @param token the token the compliance is bound to
     function moveOutFromHome(bytes32 ticketId, bytes calldata to, address token) external {
-        ITickets.Ticket storage ticket = TicketLib.layout().validations[ticketId];
-        (, address homeWallet) = WalletKeyLib.isReferenceChain(ticket.fromWallet);
+        ITickets.Ticket storage ticket = TicketLib.layout().tickets[ticketId];
+        (, address homeWallet) = WalletKeyLib.isOnThisChain(ticket.fromWallet);
         require(!IToken(token).isFrozen(homeWallet), ErrorsLib.FrozenWallet(homeWallet));
         // The ledger counts the wallet's balance under the owner it credited: a funded wallet relinked to another
         // identity is refused here, before its tokens leave, as a transfer out of it would be.
@@ -234,9 +234,9 @@ library SecondHalfLib {
     /// @dev See {ITickets-sendSecondHalf}.
     /// @param token the token the compliance is bound to
     function sendSecondHalf(bytes32 ticketId, bytes calldata wallet, address token) external {
-        TicketLib.ValidationStorage storage store = TicketLib.layout();
+        TicketLib.TicketStorage storage store = TicketLib.layout();
         require(TicketLib.isRecorded(store, ticketId), ErrorsLib.UnknownTicket(ticketId));
-        ITickets.Ticket storage ticket = store.validations[ticketId];
+        ITickets.Ticket storage ticket = store.tickets[ticketId];
         // The bring home of a cancel of money on hold with no ticket is sent again while it is out, or sent anew once
         // it is owed, the first one included, for what the receiver's uncounted credit covers then.
         bool aCancelsBringHome =
@@ -251,7 +251,7 @@ library SecondHalfLib {
             bool sendable = TicketLib.aBringHomeIsOut(ticket) || anOwedCancelsBringHome;
             require(sendable, ErrorsLib.SecondHalfNotOwed(ticketId));
         }
-        require(WalletKeyLib.canonicalKey(wallet) == ticket.secondHalfToKey, ErrorsLib.ValidationBodyMismatch(ticketId));
+        require(WalletKeyLib.canonicalKey(wallet) == ticket.secondHalfToKey, ErrorsLib.TicketMismatch(ticketId));
         bytes32 chainKey = _chainKeyOf(wallet);
         TicketLib.requireTokenRunning(token);
         TicketLib.requireAwayChainNotBlocked(chainKey);
@@ -298,7 +298,7 @@ library SecondHalfLib {
         MessageTypesLib.ReceiptMessage calldata receipt,
         address token
     ) external {
-        ITickets.Ticket storage ticket = TicketLib.layout().validations[ticketId];
+        ITickets.Ticket storage ticket = TicketLib.layout().tickets[ticketId];
         emit EventsLib.ReceiptApplied(ticketId, originChainKey, receipt.amount);
 
         bool answersABringHome = receipt.from.length != 0;
@@ -333,8 +333,8 @@ library SecondHalfLib {
         external
         returns (uint256 returnedAmount)
     {
-        TicketLib.ValidationStorage storage store = TicketLib.layout();
-        ITickets.Ticket storage ticket = store.validations[ticketId];
+        TicketLib.TicketStorage storage store = TicketLib.layout();
+        ITickets.Ticket storage ticket = store.tickets[ticketId];
         bool anOpenBringHome =
             ticket.kind == ITickets.TicketKind.BRING_HOME && ticket.status == ITickets.TicketStatus.Open;
         bool onHold = ticket.status == ITickets.TicketStatus.OnHold;
@@ -349,7 +349,7 @@ library SecondHalfLib {
         }
 
         returnedAmount = ticket.moved;
-        (bool senderAtHome,) = WalletKeyLib.isReferenceChain(ticket.fromWallet);
+        (bool senderAtHome,) = WalletKeyLib.isOnThisChain(ticket.fromWallet);
         bool sendersChainClosed = ITREXMessaging(token).receiptRouteFor(ticket.fromChainKey) == address(0);
         if (senderAtHome || sendersChainClosed) {
             _mintTheReturnAtHome(ticket, ticketId, returnedAmount, senderAtHome, token);
@@ -390,7 +390,7 @@ library SecondHalfLib {
         address token
     ) private view returns (bytes32 ticketId, address identity) {
         require(amount != 0, ErrorsLib.ZeroValue());
-        bytes32 walletKey = WalletKeyLib.satelliteKey(awayWallet);
+        bytes32 walletKey = WalletKeyLib.awayWalletKey(awayWallet);
         _requireChainTakesTheHalf(_chainKeyOf(awayWallet), token);
         identity = _identityOfBoth(awayWallet, homeWallet, token);
         bytes32 openTicketId = TicketLib.layout().openBringHome[walletKey];
@@ -452,8 +452,8 @@ library SecondHalfLib {
         address homeWallet,
         address identity
     ) private returns (ITickets.Ticket storage ticket) {
-        TicketLib.ValidationStorage storage store = TicketLib.layout();
-        ticket = store.validations[ticketId];
+        TicketLib.TicketStorage storage store = TicketLib.layout();
+        ticket = store.tickets[ticketId];
         bytes32 chainKey = _chainKeyOf(awayWallet);
         uint64 waitingTime = store.waitingTimes[chainKey];
         uint64 validUntil = uint64(block.timestamp) + waitingTime;
@@ -552,7 +552,7 @@ library SecondHalfLib {
         IToken(token).finishMove(ticket.fromWallet, _homeEnvelopeOf(homeWallet), amount, ticketId);
 
         bytes32 homeWalletId = WalletKeyLib.walletId(homeWallet);
-        IModule.TransferContext memory context = TransferContextLib.settlement(
+        IModule.TransferContext memory context = TransferContextLib.finishedMove(
             ticket.fromChainKey, MovementKindLib.RECALL, identity, identity, homeWalletId, homeWalletId, amount, ""
         );
         ModuleSetLib.callAfterTransfer(context);
@@ -609,7 +609,7 @@ library SecondHalfLib {
         view
         returns (IModule.TransferContext memory)
     {
-        return TransferContextLib.settlement(
+        return TransferContextLib.finishedMove(
             ticket.fromChainKey,
             _kindOf(ticket, toIdentity),
             ticket.fromIdentity,
@@ -624,7 +624,7 @@ library SecondHalfLib {
     /// @dev A home wallet's move out to a wallet of the same identity is a `DELEGATION`: only the location changes. Any
     ///  other move is a `CROSS_CHAIN`, the kind the rules were asked about, so what a module limits it also counts.
     function _kindOf(ITickets.Ticket storage ticket, address toIdentity) private view returns (uint8) {
-        (bool senderAtHome,) = WalletKeyLib.isReferenceChain(ticket.fromWallet);
+        (bool senderAtHome,) = WalletKeyLib.isOnThisChain(ticket.fromWallet);
         bool keepsItsOwner = ComplianceLedgerLib.isRelocation(ticket.fromIdentity, toIdentity);
         if (senderAtHome && keepsItsOwner) return MovementKindLib.DELEGATION;
         return MovementKindLib.CROSS_CHAIN;
@@ -638,7 +638,7 @@ library SecondHalfLib {
         returns (address)
     {
         address askedIdentity = ticket.toIdentity;
-        (bool receiverAtHome, address homeReceiver) = WalletKeyLib.isReferenceChain(toWallet);
+        (bool receiverAtHome, address homeReceiver) = WalletKeyLib.isOnThisChain(toWallet);
         if (!receiverAtHome) return askedIdentity;
         address registryIdentity = address(_registryOf(token).identity(homeReceiver));
         if (registryIdentity == address(0)) registryIdentity = askedIdentity;
@@ -667,7 +667,7 @@ library SecondHalfLib {
         returns (bool)
     {
         bool receiverEligible = _registryOf(token).isWalletVerified(to);
-        (bool receiverAtHome, address homeReceiver) = WalletKeyLib.isReferenceChain(to);
+        (bool receiverAtHome, address homeReceiver) = WalletKeyLib.isOnThisChain(to);
         bool chainTakesIt;
         if (receiverAtHome) chainTakesIt = !_homeReceiverCountedUnderAnother(ticket, homeReceiver, token);
         if (!receiverAtHome) chainTakesIt = _awayChainTakesHalves(ticket.toChainKey, token);
@@ -694,7 +694,7 @@ library SecondHalfLib {
         view
         returns (IModule.TransferContext memory)
     {
-        return TransferContextLib.settlement(
+        return TransferContextLib.finishedMove(
             ticket.fromChainKey,
             MovementKindLib.CROSS_CHAIN,
             ticket.fromIdentity,
@@ -709,7 +709,7 @@ library SecondHalfLib {
     /// @dev Whether an away chain takes a second half now: its receipt route is open, it is not blocked, and it has a
     ///  waiting time to give the half its valid until.
     function _awayChainTakesHalves(bytes32 chainKey, address token) private view returns (bool) {
-        TicketLib.ValidationStorage storage store = TicketLib.layout();
+        TicketLib.TicketStorage storage store = TicketLib.layout();
         bool routeOpen = ITREXMessaging(token).isChainOpen(chainKey);
         bool blocked = store.blockedAwayChains[chainKey];
         bool hasAWaitingTime = store.waitingTimes[chainKey] != 0;

@@ -52,7 +52,7 @@ import { BeaconProxyDeployer } from "test/unit/helpers/BeaconProxyDeployer.sol";
 /// @notice Base for the ModularCompliance unit suites: one compliance behind a beacon proxy and a real
 ///         AccessManager, its selectors wired through `AccessManagerSetupLib`, the token and the registry
 ///         replaced by addresses ready for `vm.mockCall`.
-/// @dev The implementation is {TicketsHarness}, a ModularCompliance that also exposes the validation
+/// @dev The implementation is {TicketsHarness}, a ModularCompliance that also exposes the ticket
 ///      layer's internal hooks; suites that need none of them use it as a plain compliance.
 abstract contract ModularComplianceBaseUnitTest is AccessManagerHelper {
 
@@ -115,7 +115,7 @@ abstract contract ModularComplianceBaseUnitTest is AccessManagerHelper {
     }
 
     /// @dev The issued ask block hash of `id`, read straight off the compliance's storage so that building a leg
-    ///  makes no call and consumes neither a prank nor an expected emit. `validations` is the namespace's fourth
+    ///  makes no call and consumes neither a prank nor an expected emit. `tickets` is the namespace's fourth
     ///  field and `askBlockHash` the record's first.
     function _issuedAskBlockHash(bytes32 id) internal view returns (bytes32) {
         return vm.load(address(mc), _ticketSlot(id));
@@ -129,7 +129,7 @@ abstract contract ModularComplianceBaseUnitTest is AccessManagerHelper {
         validUntil = uint64(uint256(vm.load(address(mc), bytes32(uint256(recordSlot) + 3))));
     }
 
-    /// @dev The first slot of the record of `id`: `validations` is the namespace's tenth field, after the develop
+    /// @dev The first slot of the record of `id`: `tickets` is the namespace's tenth field, after the develop
     ///  version's seven kept unused, the validity windows and the waiting times.
     function _ticketSlot(bytes32 id) private pure returns (bytes32) {
         bytes32 base = 0x518dcda4927033bd42da8dd6047b92b4a950cebbc5bdd8461a5e9bb9c0545400;

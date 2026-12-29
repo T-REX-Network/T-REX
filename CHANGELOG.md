@@ -83,7 +83,7 @@ All notable changes to this project will be documented in this file.
     for approval: it has no ask, and a holder that spent or froze the tokens left it unsendable.
     A bring home's burn receipt above the away wallet's away balance waits (`ReceiptWaiting`), as a ticket's receipt
     does, instead of reverting its delivery; anyone applies it with `applyWaitingReceipt` once the balance covers it.
-    Unbinding the compliance from its token reverts `ValidationsPending` while the reserved total is above zero, as
+    Unbinding the compliance from its token reverts `StillWaitingForTickets` while the reserved total is above zero, as
     before, and also before `latestStopWaitingAt`, the latest `stopWaitingAt` of any ticket.
   - *Interfaces.* `ITransferValidation` is replaced by `ITickets` (the `TransferValidation` contract by `Tickets`),
     and `ISettlementHandler.handleSettlement` by `IReceiptHandler.receiveReceipt(originChainKey, bridge,
@@ -117,7 +117,7 @@ All notable changes to this project will be documented in this file.
     `TicketAlreadyWritten`, `TicketNotCancellable`, `TooManyOpenTickets`, `UnknownTicket`, `ValidityWindowOutOfRange(duration,
     mustBeAtMost)`, `WaitingTimeNotSet`, `WaitingTimeTooShort`, `WrongFinality(bridge, chainKey)`. Deleted:
     `ChainInboundPaused`, `ChainNotPartOfValidation`, `DelegationMismatch`, `InvalidRequestedRange` (an ask with
-    `requestedMin` above `requestedMax` reverts `EmptyValidationRange(requestedMin, requestedMax)`), `FastRouteIsFinalRoute`,
+    `requestedMin` above `requestedMax` reverts `EmptyAmountRange(requestedMin, requestedMax)`), `FastRouteIsFinalRoute`,
     `GatewayIsFastRoute`, `GatewayNotPinned`, `GatewayNotRouted`, `GatewayNotTrusted`, `NothingInTransit`,
     `ParkedLegAwaitsSettlement`, `ParkedLegNotSettleable`, `RecallAmountExceeded`, `RecallMismatch`,
     `RecallNotPending`, `RecallPending`, `ReconciliationWindowNotSet`, `SenderNotOnSatellite`,
@@ -126,6 +126,16 @@ All notable changes to this project will be documented in this file.
     `ValidationNotAwaitingApproval`, `ValidationNotDiscardable`, `ValidationNotPubliclyDiscardable`,
     `ValidationNotReleasable`, `ValidationNotStuck`, `ValidationNotYetResolvable`. The errors
     that keep their name take a `ticketId` where they took a `validationId`, with the same types.
+  - *Renamed, with the same arguments.* Errors: `ValidationExpired` is `TicketExpired`, `ValidationBodyMismatch`
+    `TicketMismatch`, `ValidationNotResendable` `TicketNotResendable`, `ValidationSpenderRefused` `SpenderRefused`,
+    `EmptyValidationRange` `EmptyAmountRange`, `ValidationsPending` `StillWaitingForTickets`,
+    `InsufficientBridgedBalance` `InsufficientAwayBalance`, `NotASatelliteWallet` `NotAnAwayWallet` and
+    `TransitAlreadyHeld` `AlreadyOnHold`. Events: `ReservedForValidation` is `ReservedForTicket`,
+    `ReleasedFromValidation` `ReleasedFromTicket`, `HeldInTransit` `PutOnHold`, `BridgedTransfer`
+    `MovedToAwayWallet`, `SettledToNative` `MovedToHomeWallet` and `ValidationApprovalRefused` `TicketRefused`. On
+    `AsyncApprovalModule`: `approveValidation` is `approveTicket`, `refuseValidation` `refuseTicket`, and the events
+    `ValidationApproved`, `ValidationRefused` and `ValidationFullyApproved` are `ApprovalGiven`, `ApprovalRefused` and
+    `AllApprovalsGiven`. Every renamed error has a new selector and every renamed event a new topic.
   - *Deleted functions.* `requestTransferValidation`, `resendValidation`, `discardExpiredValidations`,
     `resolveStuckValidation`, `settleParkedLeg`, `parkedLegOf`, `validationOf`, `handleSettlement`,
     `setReconciliationWindow`, `reconciliationWindowOf`, `setDefaultValidityWindow`, `defaultValidityWindow`,
@@ -164,7 +174,7 @@ All notable changes to this project will be documented in this file.
   - *Storage: every namespace keeps develop's slots and appends.* No field of the develop version moves:
     `erc3643.storage.TransferValidation` (the compliance) keeps `defaultValidityWindow`, `reconciliationWindows`,
     `issuancePaused`, `issuedValidations` (develop's `validations`), `awaitedTerms`, `parkedLegs` and `reportedLegs`
-    in slots 0 to 6, unused, and appends from slot 7 `validityWindows`, `waitingTimes`, `validations` (the
+    in slots 0 to 6, unused, and appends from slot 7 `validityWindows`, `waitingTimes`, `tickets` (the
     `ITickets.Ticket` records, at slot 9), `waitingReceipts`, `receiptHashes`, `ticketLimits`, `blockedAwayChains`,
     `measuredTimes`, `latestStopWaitingAt`, `asksPaused`, `askLimits`, `askLimitOverrides`, `identityAsks`,
     `openBringHome`, `uncountedCreditFrom`, `ticketRouteVolumes`, `asksPausedOn` and `formerPerTicketCaps` (the
@@ -175,7 +185,7 @@ All notable changes to this project will be documented in this file.
     the peer itself), `awayReceiptBridges`,
     `formerReceiptRoutes` and `hostileChangedAt` follow from slot 9.
     `erc3643.storage.TREXToken` (the token) keeps `decimals` at slot 0, `bridgedBalance` as `awayBalance` at slot 1,
-    `inTransit` at slot 3 (now keyed by ticket id), `totalInTransit` as `totalOnHold` at slot 4 and
+    `inTransit` as `onHold` at slot 3 (now keyed by ticket id), `totalInTransit` as `totalOnHold` at slot 4 and
     `reservedForValidations` as `reservedForTickets` at slot 5; `totalBridged` at slot 2 and `recalls`,
     `lastRecallId`, `openRecall`, `settledProofs`, `lastDelegationId` and `delegations` at slots 6 to 11 stay unused;
     `totalAwayBalance` (away balances only) is appended at slot 12 and `uncountedCredit`, each away wallet's

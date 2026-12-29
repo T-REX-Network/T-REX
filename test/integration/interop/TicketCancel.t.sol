@@ -54,7 +54,7 @@ import { ERC7786GatewayMock } from "test/integration/mocks/ERC7786GatewayMock.so
 
 /// @dev The cancel against a real suite: the status over time, the cancel releasing a counter module once an ask for
 ///      the receipt went unanswered, the re-issuance it enables, and every refusal, including one whose receipt waits.
-contract ValidationDiscardTest is InteropSuiteTest {
+contract TicketCancelTest is InteropSuiteTest {
 
     uint256 internal constant CAP = 100;
     uint256 internal constant BALANCE = 1000;
@@ -87,7 +87,7 @@ contract ValidationDiscardTest is InteropSuiteTest {
         vm.stopPrank();
 
         issuedAt = block.timestamp;
-        id = _requestValidation(address(aliceIdentity), aliceSat, bobSat, 10, CAP);
+        id = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 10, CAP);
     }
 
     function _deployImplementations() internal override {
@@ -124,7 +124,7 @@ contract ValidationDiscardTest is InteropSuiteTest {
         assertEq(uint8(boundCompliance.statusOf(id)), uint8(ITickets.TicketStatus.Cancelled));
         assertEq(IComplianceLedger(address(boundCompliance)).pendingInOf(address(bobIdentity)), 0);
 
-        bytes32 next = _requestValidation(address(aliceIdentity), aliceSat, bobSat, 10, CAP);
+        bytes32 next = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 10, CAP);
         assertEq(boundCompliance.ticketOf(next).amountMax, CAP);
         assertEq(IComplianceLedger(address(boundCompliance)).pendingInOf(address(bobIdentity)), CAP);
     }
@@ -151,7 +151,7 @@ contract ValidationDiscardTest is InteropSuiteTest {
     ///         released.
     function test_cancelTickets_reverts_when_oneIdOfTheBatchWasNeverAsked() public {
         bytes memory charlieSat = _linkSatelliteWallet(charlieIdentity, POLYGON, makeAccount("charlieOnPolygon"));
-        bytes32 later = _requestValidation(address(aliceIdentity), aliceSat, charlieSat, 10, CAP);
+        bytes32 later = _requestTicket(address(aliceIdentity), aliceSat, charlieSat, 10, CAP);
         uint64 laterValidUntil = boundCompliance.ticketOf(later).validUntil;
         _askAndLetTheAskGoUnanswered(id, bobSat, "");
 
@@ -188,8 +188,8 @@ contract ValidationDiscardTest is InteropSuiteTest {
         boundCompliance.sendTicket(id, bobSat, "");
         vm.prank(agent);
         boundCompliance.blockAwayChain(polygon);
-        MessageTypesLib.ReceiptMessage memory receipt = _settlement(id, aliceSat, bobSat, 40);
-        polygonBridge.relay(_liteSettles(polygonBridge, token, receipt));
+        MessageTypesLib.ReceiptMessage memory receipt = _receipt(id, aliceSat, bobSat, 40);
+        polygonBridge.relay(_liteSendsReceipt(polygonBridge, token, receipt));
         vm.warp(askedAt + POLYGON_WINDOW + 1);
 
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.AwayChainBlocked.selector, polygon));
@@ -222,7 +222,7 @@ contract ValidationDiscardTest is InteropSuiteTest {
     /// @notice A ticket its receipt ended is done: no clock makes it cancellable.
     function test_cancelTickets_reverts_when_theTicketIsDone() public {
         ERC7786GatewayMock polygonGateway = ERC7786GatewayMock(token.receiptRouteFor(polygon));
-        polygonGateway.relay(_liteSettles(polygonGateway, token, _settlement(id, aliceSat, bobSat, CAP)));
+        polygonGateway.relay(_liteSendsReceipt(polygonGateway, token, _receipt(id, aliceSat, bobSat, CAP)));
         vm.warp(issuedAt + 100 * VALIDITY_WINDOW);
 
         vm.expectRevert(

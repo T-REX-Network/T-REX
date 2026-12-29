@@ -73,7 +73,7 @@ library MessageTypesLib {
     /// @dev The four types that cross the interop boundary, numbered from zero as their wire codes.
     /// Appending a member is the only backward-compatible way to grow the surface.
     enum Message {
-        /// Outbound. A `TicketMessage` issued on the reference chain for a satellite to execute.
+        /// Outbound. A `TicketMessage` issued on the home chain for an away chain to execute.
         TICKET,
         /// Outbound. Home's order to an away chain to mint, the second half of a move into it. The away token mints
         /// once per half, strictly before the half's valid until, and answers with a `RECEIPT` for that half.
@@ -220,31 +220,31 @@ library MessageTypesLib {
     }
 
     /// @dev Wraps a ticket in the envelope, as the compliance does before sending it.
-    function encodeValidation(TicketMessage memory validation) internal pure returns (bytes memory) {
-        return abi.encode(Message.TICKET, VERSION, abi.encode(validation));
+    function encodeTicket(TicketMessage memory ticket) internal pure returns (bytes memory) {
+        return abi.encode(Message.TICKET, VERSION, abi.encode(ticket));
     }
 
     /// @dev Unwraps a `TICKET` body. Reverts on a body that is not one.
-    function decodeValidation(bytes memory body) internal pure returns (TicketMessage memory) {
+    function decodeTicket(bytes memory body) internal pure returns (TicketMessage memory) {
         return abi.decode(body, (TicketMessage));
     }
 
-    /// @dev Wraps a settlement notification in the envelope, as a satellite's Lite does before sending.
-    function encodeSettlement(ReceiptMessage memory notification) internal pure returns (bytes memory) {
+    /// @dev Wraps a receipt in the envelope, as an away chain's Lite does before sending.
+    function encodeReceipt(ReceiptMessage memory notification) internal pure returns (bytes memory) {
         return abi.encode(Message.RECEIPT, VERSION, abi.encode(notification));
     }
 
     /// @dev Unwraps a `RECEIPT` body. Reverts on a body that is not one.
-    function decodeSettlement(bytes memory body) internal pure returns (ReceiptMessage memory) {
+    function decodeReceipt(bytes memory body) internal pure returns (ReceiptMessage memory) {
         return abi.decode(body, (ReceiptMessage));
     }
 
-    /// @dev Unwraps a `MOVE_OUT` body, as a satellite's Lite does. Reverts on a body that is not one.
-    function decodeMintInstruction(bytes memory body) internal pure returns (MoveOutMessage memory) {
+    /// @dev Unwraps a `MOVE_OUT` body, as an away chain's Lite does. Reverts on a body that is not one.
+    function decodeMoveOut(bytes memory body) internal pure returns (MoveOutMessage memory) {
         return abi.decode(body, (MoveOutMessage));
     }
 
-    /// @dev Unwraps a `BRING_HOME` body, as a satellite's Lite does. Reverts on a body that is not one.
+    /// @dev Unwraps a `BRING_HOME` body, as an away chain's Lite does. Reverts on a body that is not one.
     function decodeBringHome(bytes memory body) internal pure returns (BringHomeMessage memory) {
         return abi.decode(body, (BringHomeMessage));
     }

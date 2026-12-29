@@ -92,7 +92,7 @@ library MovementKindLib {
     /// A home wallet's move out to an away wallet of the same identity, burned at home and minted on the away chain by
     /// its second half: only the location changes. Told once, when the move is done.
     uint8 internal constant DELEGATION = 7;
-    /// A bring home: an away position brought back onto a home wallet of the same identity, answered by the away
+    /// A bring home: an away balance brought back onto a home wallet of the same identity, answered by the away
     /// token's receipt. `fromWallet` and `toWallet` are both the home wallet the credit landed on: the position keeps
     /// its owner. Told once the mint is done, after the owner of that wallet was settled.
     uint8 internal constant RECALL = 8;

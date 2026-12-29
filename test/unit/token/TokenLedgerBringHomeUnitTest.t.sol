@@ -72,14 +72,14 @@ contract TokenLedgerBringHomeUnitTest is TokenLedgerBaseUnitTest {
         _assertPartition();
     }
 
-    function test_ledgerBringHome_EmitsHeldInTransitThenTransferFromZeroThenSettledToNative() public {
+    function test_ledgerBringHome_EmitsPutOnHoldThenTransferFromZeroThenMovedToHomeWallet() public {
         bytes32 holdId = keccak256(abi.encode("ledger bring home", satellite1, user1));
         vm.expectEmit(true, true, true, true, address(token));
-        emit EventsLib.HeldInTransit(keccak256(satellite1), holdId, satellite1, 40);
+        emit EventsLib.PutOnHold(keccak256(satellite1), holdId, satellite1, 40);
         vm.expectEmit(true, true, true, true, address(token));
         emit IERC20.Transfer(address(0), user1, 40);
         vm.expectEmit(true, true, true, true, address(token));
-        emit EventsLib.SettledToNative(keccak256(satellite1), user1, holdId, satellite1, 40);
+        emit EventsLib.MovedToHomeWallet(keccak256(satellite1), user1, holdId, satellite1, 40);
 
         vm.prank(agent);
         ledger.ledgerBringHome(satellite1, user1, 40);
@@ -145,20 +145,20 @@ contract TokenLedgerBringHomeUnitTest is TokenLedgerBaseUnitTest {
     }
 
     function test_ledgerBringHome_RevertWhen_AmountAboveTheBridgedPosition() public {
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.InsufficientBridgedBalance.selector, satellite1, 60, 61));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.InsufficientAwayBalance.selector, satellite1, 60, 61));
         vm.prank(agent);
         ledger.ledgerBringHome(satellite1, user1, 61);
     }
 
     function test_ledgerBringHome_RevertWhen_WalletHoldsNoPosition() public {
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.InsufficientBridgedBalance.selector, satellite2, 0, 1));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.InsufficientAwayBalance.selector, satellite2, 0, 1));
         vm.prank(agent);
         ledger.ledgerBringHome(satellite2, user1, 1);
     }
 
-    function test_ledgerBringHome_RevertWhen_WalletIsOnTheReferenceChain() public {
+    function test_ledgerBringHome_RevertWhen_WalletIsOnTheHomeChain() public {
         bytes memory native = satelliteEnvelope(block.chainid, user1);
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.NotASatelliteWallet.selector, native));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.NotAnAwayWallet.selector, native));
         vm.prank(agent);
         ledger.ledgerBringHome(native, user1, 0);
     }

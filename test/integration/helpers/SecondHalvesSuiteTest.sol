@@ -57,7 +57,7 @@ abstract contract SecondHalvesSuiteTest is InteropSuiteTest {
 
     /// @dev Alice asks to move exactly `amount` from her wallet on A to Bob's wallet on B.
     function _askAToB(uint256 amount) internal returns (bytes32) {
-        return _requestValidation(address(aliceIdentity), aliceOnA, bobOnB, amount, amount);
+        return _requestTicket(address(aliceIdentity), aliceOnA, bobOnB, amount, amount);
     }
 
     /// @dev Alice asks for `amount` from A to Bob on B, and A's receipt lands: the money goes on hold and half 1
@@ -69,7 +69,7 @@ abstract contract SecondHalvesSuiteTest is InteropSuiteTest {
 
     /// @dev A's away token reports that it executed the ticket for `amount` toward `to`.
     function _aSendsTheTicketsReceipt(bytes32 ticketId, bytes memory to, uint256 amount) internal {
-        polygonGateway.relay(_liteSettles(polygonGateway, token, _settlement(ticketId, aliceOnA, to, amount)));
+        polygonGateway.relay(_liteSendsReceipt(polygonGateway, token, _receipt(ticketId, aliceOnA, to, amount)));
     }
 
     /* ----- Second-half receipts ----- */
@@ -136,7 +136,7 @@ abstract contract SecondHalvesSuiteTest is InteropSuiteTest {
 
     /// @dev Queues `receipt` on `gateway` from the token's own peer there and delivers it.
     function _deliver(ERC7786GatewayMock gateway, MessageTypesLib.ReceiptMessage memory receipt) internal {
-        gateway.relay(_liteSettles(gateway, token, receipt));
+        gateway.relay(_liteSendsReceipt(gateway, token, receipt));
     }
 
     /* ----- Reads ----- */
@@ -158,7 +158,7 @@ abstract contract SecondHalvesSuiteTest is InteropSuiteTest {
         (MessageTypesLib.Message messageType, bytes memory body) =
             MessageTypesLib.decode(gateway.queuedMessage(index).payload);
         assertEq(uint8(messageType), uint8(MessageTypesLib.Message.MOVE_OUT), "a move out");
-        return MessageTypesLib.decodeMintInstruction(body);
+        return MessageTypesLib.decodeMoveOut(body);
     }
 
     /// @dev The decoded `BRING_HOME` queued at `index` of `gateway`.

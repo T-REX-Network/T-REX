@@ -197,7 +197,7 @@ abstract contract HoldsSuiteTest is InteropSuiteTest {
     ) internal {
         bytes memory recipient = InteroperableAddress.formatEvmV1(gateway.originChainId(), address(awayToken));
         vm.prank(address(token));
-        gateway.sendMessage(recipient, MessageTypesLib.encodeValidation(copy), new bytes[](0));
+        gateway.sendMessage(recipient, MessageTypesLib.encodeTicket(copy), new bytes[](0));
         gateway.relay(gateway.queueLength() - 1);
     }
 
@@ -249,7 +249,7 @@ abstract contract HoldsSuiteTest is InteropSuiteTest {
         SatelliteLiteMock awayToken,
         MessageTypesLib.ReceiptMessage memory receipt
     ) internal returns (uint256) {
-        return _queue(gateway, address(awayToken), token, MessageTypesLib.encodeSettlement(receipt));
+        return _queue(gateway, address(awayToken), token, MessageTypesLib.encodeReceipt(receipt));
     }
 
     /// @dev The receipt a queued delivery carries, as `ReceiptWaiting` gives it back.
@@ -259,7 +259,7 @@ abstract contract HoldsSuiteTest is InteropSuiteTest {
         returns (MessageTypesLib.ReceiptMessage memory)
     {
         (, bytes memory body) = MessageTypesLib.decode(gateway.queuedMessage(index).payload);
-        return MessageTypesLib.decodeSettlement(body);
+        return MessageTypesLib.decodeReceipt(body);
     }
 
     /// @dev A first-half receipt for an id home has no record of, as an away token that moved `amount` reports it.

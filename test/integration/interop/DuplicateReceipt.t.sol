@@ -11,7 +11,7 @@ import { ERC7786GatewayMock } from "test/integration/mocks/ERC7786GatewayMock.so
 ///      delivery is consumed, changes nothing and pauses nothing. That is what a gateway redelivery or a Lite
 ///      resending a lost receipt produces. Another body for a half that already has one is a bad receipt and
 ///      blocks the chain that sent it.
-contract DuplicateSettlementTest is InteropSuiteTest {
+contract DuplicateReceiptTest is InteropSuiteTest {
 
     uint256 internal constant BALANCE = 1000;
 
@@ -46,10 +46,10 @@ contract DuplicateSettlementTest is InteropSuiteTest {
 
     /* ----- One leg ----- */
 
-    function test_handleSettlement_AppliesOnce_WhenTheSameLegIsDeliveredTwice() public {
-        bytes32 id = _requestValidation(address(aliceIdentity), aliceSat, bobSat, 90, 100);
-        uint256 first = _liteSettles(polygonGateway, token, _settlement(id, aliceSat, bobSat, 95));
-        uint256 again = _liteSettles(polygonGateway, token, _settlement(id, aliceSat, bobSat, 95));
+    function test_receiveReceipt_AppliesOnce_WhenTheSameLegIsDeliveredTwice() public {
+        bytes32 id = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 90, 100);
+        uint256 first = _liteSendsReceipt(polygonGateway, token, _receipt(id, aliceSat, bobSat, 95));
+        uint256 again = _liteSendsReceipt(polygonGateway, token, _receipt(id, aliceSat, bobSat, 95));
         assertTrue(polygonGateway.receiveIdFor(first) != polygonGateway.receiveIdFor(again), "two receive ids");
         polygonGateway.relay(first);
 
@@ -65,10 +65,10 @@ contract DuplicateSettlementTest is InteropSuiteTest {
     }
 
     /// @dev The same leg any number of times is still one movement.
-    function test_handleSettlement_AppliesOnce_WhenTheSameLegIsDeliveredManyTimes() public {
-        bytes32 id = _requestValidation(address(aliceIdentity), aliceSat, bobSat, 90, 100);
+    function test_receiveReceipt_AppliesOnce_WhenTheSameLegIsDeliveredManyTimes() public {
+        bytes32 id = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 90, 100);
         for (uint256 i; i < 4; ++i) {
-            polygonGateway.relay(_liteSettles(polygonGateway, token, _settlement(id, aliceSat, bobSat, 95)));
+            polygonGateway.relay(_liteSendsReceipt(polygonGateway, token, _receipt(id, aliceSat, bobSat, 95)));
         }
 
         _assertNothingPaused();
@@ -77,10 +77,10 @@ contract DuplicateSettlementTest is InteropSuiteTest {
 
     /// @dev A second, different receipt for a half that already has one is a bad receipt: refused, and its away
     ///      chain blocked. An away token answers one half once and sends that very receipt again on every repeat.
-    function test_handleSettlement_PausesTheChain_WhenAnotherBodyArrivesForASettledId() public {
-        bytes32 id = _requestValidation(address(aliceIdentity), aliceSat, bobSat, 90, 100);
-        polygonGateway.relay(_liteSettles(polygonGateway, token, _settlement(id, aliceSat, bobSat, 95)));
-        uint256 conflicting = _liteSettles(polygonGateway, token, _settlement(id, aliceSat, bobSat, 96));
+    function test_receiveReceipt_PausesTheChain_WhenAnotherBodyArrivesForASettledId() public {
+        bytes32 id = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 90, 100);
+        polygonGateway.relay(_liteSendsReceipt(polygonGateway, token, _receipt(id, aliceSat, bobSat, 95)));
+        uint256 conflicting = _liteSendsReceipt(polygonGateway, token, _receipt(id, aliceSat, bobSat, 96));
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptRefused(
@@ -96,13 +96,13 @@ contract DuplicateSettlementTest is InteropSuiteTest {
     }
 
     /// @dev A duplicate does not clear a conflict either: the conflicting body still pauses after it.
-    function test_handleSettlement_PausesTheChain_WhenAConflictFollowsADuplicate() public {
-        bytes32 id = _requestValidation(address(aliceIdentity), aliceSat, bobSat, 90, 100);
-        polygonGateway.relay(_liteSettles(polygonGateway, token, _settlement(id, aliceSat, bobSat, 95)));
-        polygonGateway.relay(_liteSettles(polygonGateway, token, _settlement(id, aliceSat, bobSat, 95)));
+    function test_receiveReceipt_PausesTheChain_WhenAConflictFollowsADuplicate() public {
+        bytes32 id = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 90, 100);
+        polygonGateway.relay(_liteSendsReceipt(polygonGateway, token, _receipt(id, aliceSat, bobSat, 95)));
+        polygonGateway.relay(_liteSendsReceipt(polygonGateway, token, _receipt(id, aliceSat, bobSat, 95)));
         _assertNothingPaused();
 
-        polygonGateway.relay(_liteSettles(polygonGateway, token, _settlement(id, aliceSat, bobSat, 90)));
+        polygonGateway.relay(_liteSendsReceipt(polygonGateway, token, _receipt(id, aliceSat, bobSat, 90)));
 
         assertTrue(boundCompliance.isAwayChainBlocked(polygon));
     }
@@ -110,10 +110,10 @@ contract DuplicateSettlementTest is InteropSuiteTest {
     /// @dev A receipt outside the terms of home's own copy is applied as it happened and blocks its chain. Once the
     ///      pauser has reopened it, the copy still waiting at the bridge is consumed as a duplicate: the chain is not
     ///      blocked twice over one receipt, and nothing is applied twice.
-    function test_handleSettlement_KeepsTheChainOpen_WhenARejectedLegIsDeliveredAgainAfterThePauseIsLifted() public {
-        bytes32 id = _requestValidation(address(aliceIdentity), aliceSat, bobSat, 90, 100);
-        uint256 first = _liteSettles(polygonGateway, token, _settlement(id, aliceSat, bobSat, 101));
-        uint256 again = _liteSettles(polygonGateway, token, _settlement(id, aliceSat, bobSat, 101));
+    function test_receiveReceipt_KeepsTheChainOpen_WhenARejectedLegIsDeliveredAgainAfterThePauseIsLifted() public {
+        bytes32 id = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 90, 100);
+        uint256 first = _liteSendsReceipt(polygonGateway, token, _receipt(id, aliceSat, bobSat, 101));
+        uint256 again = _liteSendsReceipt(polygonGateway, token, _receipt(id, aliceSat, bobSat, 101));
         polygonGateway.relay(first);
         assertTrue(boundCompliance.isAwayChainBlocked(polygon), "the receipt outside the terms blocks its chain");
         vm.prank(agent);

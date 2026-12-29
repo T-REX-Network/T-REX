@@ -56,8 +56,8 @@ import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-Intero
  * OpenZeppelin `ERC7786Recipient` keeps no record of delivered ids and leaves that to the gateway.
  *
  * The mock presents every delivered message as coming from `originChainId`, so one instance stands in
- * for the counterpart gateway of one satellite chain: a test deploys one per chain it needs, and a
- * message from the "satellite" is simply sent through the mock by the address playing the Lite.
+ * for the counterpart gateway of one away chain: a test deploys one per chain it needs, and a
+ * message from the "away chain" is simply sent through the mock by the address playing the Lite.
  *
  * Standing in for a home receipt bridge, it also answers CCIP's receiving policy read for one named source only,
  * the one a test sets with `setReceivingPolicy`; any other source reverts, so no test passes on a default answer.

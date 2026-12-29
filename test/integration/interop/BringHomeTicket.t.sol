@@ -53,7 +53,7 @@ contract BringHomeTicketTest is SecondHalvesSuiteTest {
         );
         boundCompliance.askToMove(aliceOnA, bobOnA, FREE_AFTER_IT + 1, FREE_AFTER_IT + 1, "", _salt());
 
-        _requestValidation(address(aliceIdentity), aliceOnA, bobOnA, FREE_AFTER_IT, FREE_AFTER_IT);
+        _requestTicket(address(aliceIdentity), aliceOnA, bobOnA, FREE_AFTER_IT, FREE_AFTER_IT);
         assertEq(token.availableOf(aliceOnA), 0);
     }
 
@@ -61,7 +61,7 @@ contract BringHomeTicketTest is SecondHalvesSuiteTest {
     ///         free, the away token executes it first, and the bring home still burns its whole amount.
     function test_askToMove_cannotOvertakeAnEarlierBringHome_whenTheAwayTokenExecutesTheTicketFirst() public {
         bytes32 bringHomeId = _bringHome(BROUGHT);
-        bytes32 ticketId = _requestValidation(address(aliceIdentity), aliceOnA, bobOnA, FREE_AFTER_IT, FREE_AFTER_IT);
+        bytes32 ticketId = _requestTicket(address(aliceIdentity), aliceOnA, bobOnA, FREE_AFTER_IT, FREE_AFTER_IT);
 
         _aSendsTheTicketsReceipt(ticketId, bobOnA, FREE_AFTER_IT);
         _deliver(polygonGateway, _burned(bringHomeId, 1, BROUGHT));
@@ -105,7 +105,7 @@ contract BringHomeTicketTest is SecondHalvesSuiteTest {
 
     function test_bringHome_reverts_when_theAwayWalletIsAHomeWallet() public {
         vm.prank(agent);
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.NotASatelliteWallet.selector, aliceHome));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.NotAnAwayWallet.selector, aliceHome));
         boundCompliance.bringHome(aliceHome, BROUGHT, alice, _salt());
     }
 
@@ -155,7 +155,7 @@ contract BringHomeTicketTest is SecondHalvesSuiteTest {
         boundCompliance.askToMove(aliceOnA, bobOnA, 1, 1, "", _salt());
 
         _deliver(polygonGateway, _burned(id, 1, BROUGHT));
-        _requestValidation(address(aliceIdentity), aliceOnA, bobOnA, 1, 1);
+        _requestTicket(address(aliceIdentity), aliceOnA, bobOnA, 1, 1);
     }
 
     function test_blockAwayChain_reverts_when_theBoundTokenCallsIt() public {
@@ -169,12 +169,12 @@ contract BringHomeTicketTest is SecondHalvesSuiteTest {
     function test_receiveReceipt_mintsAtHomeAndTellsTheTrackersOnce_whenTheWholeAmountIsBurned() public {
         TrackerOnlyModule tracker = _bindTracker();
         bytes32 id = _bringHome(BROUGHT);
-        uint256 index = _liteSettles(polygonGateway, token, _burned(id, 1, BROUGHT));
+        uint256 index = _liteSendsReceipt(polygonGateway, token, _burned(id, 1, BROUGHT));
 
         vm.expectEmit(true, true, false, true, address(token));
         emit IERC20.Transfer(address(0), alice, BROUGHT);
         vm.expectEmit(true, true, true, true, address(token));
-        emit EventsLib.SettledToNative(keccak256(aliceOnA), alice, id, aliceOnA, BROUGHT);
+        emit EventsLib.MovedToHomeWallet(keccak256(aliceOnA), alice, id, aliceOnA, BROUGHT);
         polygonGateway.relay(index);
 
         _assertStatus(id, ITickets.TicketStatus.Done);
@@ -235,7 +235,7 @@ contract BringHomeTicketTest is SecondHalvesSuiteTest {
         bytes32 id = _bringHome(BROUGHT);
         _revokeWallet(aliceIdentity, aliceHome);
         uint256 alicePosition = ledger.positionOf(address(aliceIdentity));
-        uint256 index = _liteSettles(polygonGateway, token, _burned(id, 1, BROUGHT));
+        uint256 index = _liteSendsReceipt(polygonGateway, token, _burned(id, 1, BROUGHT));
 
         vm.expectEmit(true, true, true, true, address(boundCompliance));
         emit EventsLib.SecondHalfSent(id, 2, polygon, aliceOnA, BROUGHT, uint64(block.timestamp) + POLYGON_WINDOW);
@@ -272,7 +272,7 @@ contract BringHomeTicketTest is SecondHalvesSuiteTest {
     /// @notice A receipt for a bring home id home never wrote stops nothing and blocks nobody.
     function test_receiveReceipt_stopsNothing_whenTheBringHomeIdIsUnknown() public {
         bytes32 unknownId = _unknownIdOf(polygon, "never written");
-        uint256 index = _liteSettles(polygonGateway, token, _burned(unknownId, 1, BROUGHT));
+        uint256 index = _liteSendsReceipt(polygonGateway, token, _burned(unknownId, 1, BROUGHT));
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptUnknown(MessageTypesLib.halfKeyOf(unknownId, 1), polygon);
@@ -322,7 +322,7 @@ contract BringHomeTicketTest is SecondHalvesSuiteTest {
         _revokeWallet(aliceIdentity, aliceHome);
         _deliver(polygonGateway, _burned(id, 1, BROUGHT));
         _assertStatus(id, ITickets.TicketStatus.OnHold);
-        uint256 index = _liteSettles(
+        uint256 index = _liteSendsReceipt(
             polygonGateway, token, _bringHomeReceipt(id, 2, aliceOnA, 0, MessageTypesLib.ReceiptAnswer.Expired)
         );
 
@@ -341,7 +341,7 @@ contract BringHomeTicketTest is SecondHalvesSuiteTest {
     function test_receiveReceipt_refusesASecondBodyForTheSameHalf() public {
         bytes32 id = _bringHome(BROUGHT);
         _deliver(polygonGateway, _burned(id, 1, BROUGHT));
-        uint256 index = _liteSettles(polygonGateway, token, _burned(id, 1, BROUGHT - 1));
+        uint256 index = _liteSendsReceipt(polygonGateway, token, _burned(id, 1, BROUGHT - 1));
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptRefused(id, polygon, BROUGHT - 1, bytes32(0), ITickets.ReceiptRefusal.AnotherBody);
@@ -377,7 +377,7 @@ contract BringHomeTicketTest is SecondHalvesSuiteTest {
         vm.warp(block.timestamp + 10 * POLYGON_WINDOW);
 
         vm.expectRevert(
-            abi.encodeWithSelector(ErrorsLib.ValidationNotResendable.selector, id, uint8(ITickets.TicketStatus.Open))
+            abi.encodeWithSelector(ErrorsLib.TicketNotResendable.selector, id, uint8(ITickets.TicketStatus.Open))
         );
         boundCompliance.sendTicket(id, aliceHome, "");
     }
@@ -424,7 +424,7 @@ contract BringHomeTicketTest is SecondHalvesSuiteTest {
     ///         goes again to the same peer through the chain's new route, whose receipt mints at home.
     function test_sendSecondHalf_sendsTheSameHalfThroughTheNewRoute_whenThePinnedBridgeIsDistrusted() public {
         bytes32 id = _bringHome(BROUGHT);
-        uint256 throughTheOldBridge = _liteSettles(polygonGateway, token, _burned(id, 1, BROUGHT));
+        uint256 throughTheOldBridge = _liteSendsReceipt(polygonGateway, token, _burned(id, 1, BROUGHT));
         trustedGatewayRegistry.setTrustedGateway(address(polygonGateway), false, 0);
 
         vm.expectRevert(
@@ -467,7 +467,7 @@ contract BringHomeTicketTest is SecondHalvesSuiteTest {
         token.pause();
         MessageTypesLib.ReceiptMessage memory receipt = _burned(id, 1, BROUGHT);
         bytes32 halfKey = MessageTypesLib.halfKeyOf(id, 1);
-        uint256 index = _liteSettles(polygonGateway, token, receipt);
+        uint256 index = _liteSendsReceipt(polygonGateway, token, receipt);
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptWaiting(halfKey, polygon, address(polygonGateway), receipt);
@@ -559,7 +559,7 @@ contract BringHomeTicketTest is SecondHalvesSuiteTest {
 
         vm.revertToState(beforeTheReorg);
         vm.roll(block.number + 100);
-        uint256 early = _liteSettles(polygonGateway, token, _burned(droppedId, 1, BROUGHT));
+        uint256 early = _liteSendsReceipt(polygonGateway, token, _burned(droppedId, 1, BROUGHT));
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptUnknown(MessageTypesLib.halfKeyOf(droppedId, 1), polygon);
         polygonGateway.relay(early);
@@ -616,8 +616,8 @@ contract BringHomeTicketTest is SecondHalvesSuiteTest {
         vm.prank(charlie);
         bytes32 moveOutId = boundCompliance.askToMove(charlieHome, charlieOnA, moved, moved, "", _salt());
         _deliver(polygonGateway, _minted(moveOutId, 1, charlieOnA, moved));
-        bytes32 ticketId = _requestValidation(address(charlieIdentity), charlieOnA, bobOnA, moved, moved);
-        _deliver(polygonGateway, _settlement(ticketId, charlieOnA, bobOnA, moved));
+        bytes32 ticketId = _requestTicket(address(charlieIdentity), charlieOnA, bobOnA, moved, moved);
+        _deliver(polygonGateway, _receipt(ticketId, charlieOnA, bobOnA, moved));
         vm.prank(agent);
         bytes32 bringHomeId = boundCompliance.bringHome(bobOnA, moved, bob, _salt());
 
@@ -663,7 +663,7 @@ contract BringHomeTicketTest is SecondHalvesSuiteTest {
     function _assertRefused(bytes32 id, MessageTypesLib.ReceiptMessage memory receipt, ITickets.ReceiptRefusal reason)
         private
     {
-        uint256 index = _liteSettles(polygonGateway, token, receipt);
+        uint256 index = _liteSendsReceipt(polygonGateway, token, receipt);
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptRefused(id, polygon, receipt.amount, bytes32(0), reason);

@@ -70,7 +70,7 @@ contract RouteSwitchTest is InteropSuiteTest {
     bytes32 neverDispatched = _unknownIdOf(polygon, "never dispatched");
     uint256 amount = 100;
 
-    bytes validationBody = abi.encode("validation");
+    bytes ticketBody = abi.encode("ticket");
 
     function setUp() public override {
         super.setUp();
@@ -91,19 +91,16 @@ contract RouteSwitchTest is InteropSuiteTest {
 
     function _dispatch(bytes32 ticketId) private {
         vm.prank(compliance);
-        token.sendOnTicketRoute(satellite, ticketId, validationBody);
+        token.sendOnTicketRoute(satellite, ticketId, ticketBody);
     }
 
-    function _settlementFrom(ERC7786GatewayMock gateway, bytes32 ticketId) private returns (uint256) {
-        return
-            _liteSends(
-                gateway, token, MessageTypesLib.encodeSettlement(_sameChainSettlement(ticketId, POLYGON, amount))
-            );
+    function _receiptFrom(ERC7786GatewayMock gateway, bytes32 ticketId) private returns (uint256) {
+        return _liteSends(gateway, token, MessageTypesLib.encodeReceipt(_sameChainReceipt(ticketId, POLYGON, amount)));
     }
 
     /// @dev The receipt got through the transport and reached the compliance, which announces it.
     function _expectHandled(bytes32 ticketId) private {
-        MessageTypesLib.ReceiptMessage memory receipt = _sameChainSettlement(ticketId, POLYGON, amount);
+        MessageTypesLib.ReceiptMessage memory receipt = _sameChainReceipt(ticketId, POLYGON, amount);
         vm.expectEmit(true, true, false, true, compliance);
         emit EventsLib.ReceiptReceived(satellite, ticketId, receipt.from, receipt.to, receipt.amount);
     }
@@ -132,7 +129,7 @@ contract RouteSwitchTest is InteropSuiteTest {
     }
 
     function testOldLegIsAcceptedFromThePinnedGatewayAfterTheSwitch() public {
-        uint256 index = _settlementFrom(oldGateway, inFlight);
+        uint256 index = _receiptFrom(oldGateway, inFlight);
 
         _expectHandled(inFlight);
         oldGateway.relay(index);
@@ -141,7 +138,7 @@ contract RouteSwitchTest is InteropSuiteTest {
     }
 
     function test_receiveMessage_acceptsAReceiptOnTheCurrentRoute_whenTheHalfIsPinnedToTheOldOne() public {
-        uint256 index = _settlementFrom(newGateway, inFlight);
+        uint256 index = _receiptFrom(newGateway, inFlight);
 
         _expectHandled(inFlight);
         newGateway.relay(index);
@@ -152,8 +149,8 @@ contract RouteSwitchTest is InteropSuiteTest {
     /// @dev The receipt of the old ticket is taken from the pinned or the current route alike: both reach the
     ///      compliance.
     function testEveryLegOfTheOldTicketIsTakenFromThePinnedOrTheCurrentRoute() public {
-        uint256 viaOld = _settlementFrom(oldGateway, inFlight);
-        uint256 viaNew = _settlementFrom(newGateway, inFlight);
+        uint256 viaOld = _receiptFrom(oldGateway, inFlight);
+        uint256 viaNew = _receiptFrom(newGateway, inFlight);
 
         _expectHandled(inFlight);
         oldGateway.relay(viaOld);
@@ -162,9 +159,9 @@ contract RouteSwitchTest is InteropSuiteTest {
         newGateway.relay(viaNew);
     }
 
-    /* ----- The new validation ----- */
+    /* ----- The new ticket ----- */
 
-    function testNewValidationGoesOutThroughTheNewRouteAndPinsIt() public {
+    function testNewTicketGoesOutThroughTheNewRouteAndPinsIt() public {
         _dispatch(issuedAfterSwitch);
 
         assertEq(oldGateway.queueLength(), 1, "only the in-flight one went through the old gateway");
@@ -172,12 +169,12 @@ contract RouteSwitchTest is InteropSuiteTest {
         assertEq(_pinnedBridgeOf(issuedAfterSwitch), address(newGateway));
     }
 
-    function testNewValidationSettlesThroughTheNewRouteOnly() public {
+    function testNewTicketSettlesThroughTheNewRouteOnly() public {
         _dispatch(issuedAfterSwitch);
         _endTheChangeWindow();
 
-        uint256 viaOld = _settlementFrom(oldGateway, issuedAfterSwitch);
-        uint256 viaNew = _settlementFrom(newGateway, issuedAfterSwitch);
+        uint256 viaOld = _receiptFrom(oldGateway, issuedAfterSwitch);
+        uint256 viaNew = _receiptFrom(newGateway, issuedAfterSwitch);
 
         _expectNotOnRoute(oldGateway);
         oldGateway.relay(viaOld);
@@ -191,10 +188,10 @@ contract RouteSwitchTest is InteropSuiteTest {
 
     /// @dev An id this token never sent is not refused by transport: the compliance must see it. It follows the
     ///      current route, like any unpinned message.
-    function testUnpinnedSettlementFollowsTheCurrentRoute() public {
+    function testUnpinnedReceiptFollowsTheCurrentRoute() public {
         _endTheChangeWindow();
-        uint256 viaOld = _settlementFrom(oldGateway, neverDispatched);
-        uint256 viaNew = _settlementFrom(newGateway, neverDispatched);
+        uint256 viaOld = _receiptFrom(oldGateway, neverDispatched);
+        uint256 viaNew = _receiptFrom(newGateway, neverDispatched);
 
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.BridgeNotOnRoute.selector, address(oldGateway), satellite));
         oldGateway.relay(viaOld);
@@ -219,7 +216,7 @@ contract RouteSwitchTest is InteropSuiteTest {
             half: 1,
             answer: MessageTypesLib.ReceiptAnswer.Executed
         });
-        bytes memory payload = MessageTypesLib.encodeSettlement(receipt);
+        bytes memory payload = MessageTypesLib.encodeReceipt(receipt);
 
         uint256 viaOld = _liteSends(oldGateway, token, payload);
         uint256 viaNew = _liteSends(newGateway, token, payload);
@@ -237,8 +234,8 @@ contract RouteSwitchTest is InteropSuiteTest {
     /// @dev Distrust reaches pinned routes too: nothing arrives through the old bridge any more, and the old half's
     ///      receipt lands through the current route instead.
     function testDistrustingThePinnedBridgeLetsTheOldHalfLandOnTheCurrentRoute() public {
-        uint256 viaOld = _settlementFrom(oldGateway, inFlight);
-        uint256 viaNew = _settlementFrom(newGateway, inFlight);
+        uint256 viaOld = _receiptFrom(oldGateway, inFlight);
+        uint256 viaNew = _receiptFrom(newGateway, inFlight);
 
         trustedGatewayRegistry.setTrustedGateway(address(oldGateway), false, 0);
 

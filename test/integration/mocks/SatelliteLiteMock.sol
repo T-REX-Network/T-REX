@@ -81,8 +81,8 @@ contract SatelliteLiteMock is IERC7786Recipient {
     error NotTheReferenceToken(bytes sender);
     error AlreadyDelivered(bytes32 receiveId);
     error UnknownTicket(bytes32 ticketId);
-    error ValidationConsumed(bytes32 ticketId);
-    error ValidationExpired(bytes32 ticketId);
+    error TicketConsumed(bytes32 ticketId);
+    error TicketExpired(bytes32 ticketId);
     error AmountOutOfRange(bytes32 ticketId, uint256 amount);
     error NotTheExecutor(bytes32 ticketId, address caller);
     error AllowanceTooLow(bytes32 ticketId, uint256 allowance, uint256 amount);
@@ -241,10 +241,10 @@ contract SatelliteLiteMock is IERC7786Recipient {
         (uint8 messageType, uint8 messageVersion, bytes memory body) = abi.decode(payload, (uint8, uint8, bytes));
         require(messageVersion == MessageTypesLib.VERSION, ErrorsLib.UnsupportedMessageVersion(messageVersion));
         if (messageType == uint8(MessageTypesLib.Message.TICKET)) {
-            _receiveTicket(MessageTypesLib.decodeValidation(body));
+            _receiveTicket(MessageTypesLib.decodeTicket(body));
         } else if (messageType == uint8(MessageTypesLib.Message.MOVE_OUT)) {
             require(fromTheReceiptBridge, NotTheGateway(msg.sender));
-            _moveOut(MessageTypesLib.decodeMintInstruction(body));
+            _moveOut(MessageTypesLib.decodeMoveOut(body));
         } else if (messageType == uint8(MessageTypesLib.Message.BRING_HOME)) {
             require(fromTheReceiptBridge, NotTheGateway(msg.sender));
             _bringHome(MessageTypesLib.decodeBringHome(body));
@@ -258,8 +258,8 @@ contract SatelliteLiteMock is IERC7786Recipient {
     function execute(bytes32 ticketId, uint256 amount) external {
         require(known[ticketId], UnknownTicket(ticketId));
         MessageTypesLib.TicketMessage storage ticket = _tickets[ticketId];
-        require(block.timestamp < ticket.validUntil, ValidationExpired(ticketId));
-        require(!answered[uint8(MessageTypesLib.Message.TICKET)][ticketId], ValidationConsumed(ticketId));
+        require(block.timestamp < ticket.validUntil, TicketExpired(ticketId));
+        require(!answered[uint8(MessageTypesLib.Message.TICKET)][ticketId], TicketConsumed(ticketId));
         require(ticket.amountMin <= amount && amount <= ticket.amountMax, AmountOutOfRange(ticketId, amount));
         _spendAsExecutor(ticket, ticketId, amount);
 
@@ -465,7 +465,7 @@ contract SatelliteLiteMock is IERC7786Recipient {
         receiptSends[messageType][halfKey].lastSentAt = uint64(block.timestamp);
         receiptGateway.sendMessage(
             InteroperableAddress.formatEvmV1(block.chainid, referenceToken),
-            MessageTypesLib.encodeSettlement(receipt),
+            MessageTypesLib.encodeReceipt(receipt),
             new bytes[](0)
         );
     }

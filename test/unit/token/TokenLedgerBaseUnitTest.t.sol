@@ -50,7 +50,7 @@ import { BeaconProxyDeployer } from "test/unit/helpers/BeaconProxyDeployer.sol";
 import { TokenBaseUnitTest } from "./TokenBaseUnitTest.t.sol";
 
 /// @notice Same mocks as {TokenBaseUnitTest}, with the harness as implementation so the ledger transitions are
-///         reachable. Two native holders and three satellite wallets on two chains.
+///         reachable. Two native holders and three away wallets on two chains.
 abstract contract TokenLedgerBaseUnitTest is TokenBaseUnitTest {
 
     uint256 internal constant SATELLITE_CHAIN = 8453;
@@ -108,8 +108,8 @@ abstract contract TokenLedgerBaseUnitTest is TokenBaseUnitTest {
         return InteroperableAddress.formatEvmV1(chainId, wallet);
     }
 
-    /// @dev Conservation over every position the suite knows: the native balances, the bridged positions and
-    ///  the in-transit holds partition `totalSupply`, and `totalAwayBalance` is the bridged sum alone.
+    /// @dev Conservation over every position the suite knows: the native balances, the away balances and
+    ///  the money on hold partition `totalSupply`, and `totalAwayBalance` is the bridged sum alone.
     function _assertPartition() internal view {
         uint256 bridgedSum =
             token.awayBalanceOf(satellite1) + token.awayBalanceOf(satellite2) + token.awayBalanceOf(satellite3);

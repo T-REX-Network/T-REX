@@ -144,7 +144,7 @@ contract SecondHalvesAwayTokensTest is InteropSuiteTest {
 
     /// @dev Alice asks to move `amount` from A to Bob on B; A's away token gets the ticket and Alice executes it.
     function _askAndExecute(uint256 amount) private returns (bytes32 id) {
-        id = _requestValidation(address(aliceIdentity), aliceOnA, bobOnB, amount, amount);
+        id = _requestTicket(address(aliceIdentity), aliceOnA, bobOnB, amount, amount);
         _relayAll(polygonGateway);
         vm.prank(aliceOnPolygon.addr);
         polygonLite.execute(id, amount);

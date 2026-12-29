@@ -53,7 +53,7 @@ import { TREXSuiteTest } from "test/integration/helpers/TREXSuiteTest.sol";
 import { TokenLedgerHarness } from "test/integration/helpers/TokenLedgerHarness.sol";
 import { ERC7786GatewayMock } from "test/integration/mocks/ERC7786GatewayMock.sol";
 
-/// @dev A deployed suite plus the vocabulary the interop tests share: satellite chains, their keys,
+/// @dev A deployed suite plus the vocabulary the interop tests share: away chains, their keys,
 ///      how a chain is opened, and how a Lite is impersonated when it sends something back.
 abstract contract InteropSuiteTest is TREXSuiteTest {
 
@@ -112,7 +112,7 @@ abstract contract InteropSuiteTest is TREXSuiteTest {
         });
     }
 
-    /// @dev The token is the ledger harness, so a test can fund a satellite wallet before any flow does.
+    /// @dev The token is the ledger harness, so a test can fund an away wallet before any flow does.
     function _deployImplementations() internal virtual override {
         super._deployImplementations();
         tokenImplementation = Token(address(new TokenLedgerHarness()));
@@ -133,7 +133,7 @@ abstract contract InteropSuiteTest is TREXSuiteTest {
         vm.stopPrank();
     }
 
-    function _requestValidation(address caller, bytes memory from, bytes memory to, uint256 min, uint256 max)
+    function _requestTicket(address caller, bytes memory from, bytes memory to, uint256 min, uint256 max)
         internal
         returns (bytes32)
     {
@@ -217,14 +217,14 @@ abstract contract InteropSuiteTest is TREXSuiteTest {
         assertEq(boundCompliance.ticketOf(refusedId).fromIdentity, address(0), "nothing recorded");
     }
 
-    /// @dev The validation a queued message carries, as the Lite would decode it.
-    function _decodeQueuedValidation(ERC7786GatewayMock gateway, uint256 index)
+    /// @dev The ticket a queued message carries, as the Lite would decode it.
+    function _decodeQueuedTicket(ERC7786GatewayMock gateway, uint256 index)
         internal
         view
         returns (MessageTypesLib.TicketMessage memory)
     {
         (, bytes memory body) = MessageTypesLib.decode(gateway.queuedMessage(index).payload);
-        return MessageTypesLib.decodeValidation(body);
+        return MessageTypesLib.decodeTicket(body);
     }
 
     /// @dev The ERC-7930 prefix of an EVM chain, as a gateway derives it from a canonical sender.
@@ -295,23 +295,21 @@ abstract contract InteropSuiteTest is TREXSuiteTest {
 
     /// @dev A leg echoing the issued copy, as a Lite that executed it reports it; zero when the id was never
     ///  issued here.
-    function _settlement(bytes32 ticketId, bytes memory from, bytes memory to, uint256 amount)
+    function _receipt(bytes32 ticketId, bytes memory from, bytes memory to, uint256 amount)
         internal
         view
         returns (MessageTypesLib.ReceiptMessage memory)
     {
-        return _settlementUnder(ticketId, from, to, amount, boundCompliance.ticketOf(ticketId).askBlockHash);
+        return _receiptUnder(ticketId, from, to, amount, boundCompliance.ticketOf(ticketId).askBlockHash);
     }
 
     /// @dev A leg echoing the copy named by `askBlockHash`, with the issued maximum and valid until: what a Lite
     ///  that executed another copy than the issued one reports.
-    function _settlementUnder(
-        bytes32 ticketId,
-        bytes memory from,
-        bytes memory to,
-        uint256 amount,
-        bytes32 askBlockHash
-    ) internal view returns (MessageTypesLib.ReceiptMessage memory) {
+    function _receiptUnder(bytes32 ticketId, bytes memory from, bytes memory to, uint256 amount, bytes32 askBlockHash)
+        internal
+        view
+        returns (MessageTypesLib.ReceiptMessage memory)
+    {
         ITickets.Ticket memory issued = boundCompliance.ticketOf(ticketId);
         return MessageTypesLib.ReceiptMessage({
             ticketId: ticketId,
@@ -326,11 +324,11 @@ abstract contract InteropSuiteTest is TREXSuiteTest {
         });
     }
 
-    function _sameChainSettlement(bytes32 ticketId, uint256 chainId, uint256 amount)
+    function _sameChainReceipt(bytes32 ticketId, uint256 chainId, uint256 amount)
         internal
         returns (MessageTypesLib.ReceiptMessage memory)
     {
-        return _settlement(
+        return _receipt(
             ticketId,
             InteroperableAddress.formatEvmV1(chainId, makeAddr("SatelliteFrom")),
             InteroperableAddress.formatEvmV1(chainId, makeAddr("SatelliteTo")),
@@ -338,12 +336,13 @@ abstract contract InteropSuiteTest is TREXSuiteTest {
         );
     }
 
-    /// @dev Queues a settlement authored by `_token`'s Lite on `gateway`'s chain, returning its index.
-    function _liteSettles(ERC7786GatewayMock gateway, Token _token, MessageTypesLib.ReceiptMessage memory notification)
-        internal
-        returns (uint256)
-    {
-        return _liteSends(gateway, _token, MessageTypesLib.encodeSettlement(notification));
+    /// @dev Queues a receipt authored by `_token`'s Lite on `gateway`'s chain, returning its index.
+    function _liteSendsReceipt(
+        ERC7786GatewayMock gateway,
+        Token _token,
+        MessageTypesLib.ReceiptMessage memory notification
+    ) internal returns (uint256) {
+        return _liteSends(gateway, _token, MessageTypesLib.encodeReceipt(notification));
     }
 
 }

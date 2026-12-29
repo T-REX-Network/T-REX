@@ -553,17 +553,17 @@ contract TREXSuiteTest is AccessManagerHelper {
         return abi.encode(abi.encodePacked(vm.addr(_signerPrivateKey)), abi.encodePacked(r, s, v));
     }
 
-    /// @dev ERC-7930 envelope of an EVM wallet on `chainId`; a satellite wallet when `chainId` is not this chain.
+    /// @dev ERC-7930 envelope of an EVM wallet on `chainId`; an away wallet when `chainId` is not this chain.
     function _satelliteEnvelope(uint256 chainId, address wallet) internal pure returns (bytes memory) {
         return InteroperableAddress.formatEvmV1(chainId, wallet);
     }
 
-    /// @dev Address the factory trusts as the ERC-7786 gateway for satellite chains. A bare address: the factory only
+    /// @dev Address the factory trusts as the ERC-7786 gateway for away chains. A bare address: the factory only
     ///      checks that `msg.sender` is trusted for the origin chain of the delivered message.
     address internal constant SATELLITE_GATEWAY = address(uint160(uint256(keccak256("trex.test.satelliteGateway"))));
 
     /// @dev Links `signer`'s wallet on `chainId` to `identity` in the global registry. A local wallet links through
-    ///      the signature path. The factory refuses a foreign-chain envelope there, so a satellite wallet goes through
+    ///      the signature path. The factory refuses a foreign-chain envelope there, so an away wallet goes through
     ///      the cross-chain path: a trusted gateway delivers the proposal and the identity settles it.
     function _linkSatelliteWallet(IIdentity identity, uint256 chainId, Account memory signer)
         internal

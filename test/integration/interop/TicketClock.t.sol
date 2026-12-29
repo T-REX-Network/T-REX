@@ -39,7 +39,7 @@ contract TicketClockTest is InteropSuiteTest {
         vm.prank(agent);
         token.unpause();
 
-        id = _requestValidation(address(aliceIdentity), aliceSat, bobSat, 10, ASKED_MAX);
+        id = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 10, ASKED_MAX);
         validUntil = boundCompliance.ticketOf(id).validUntil;
         firstAskDueAt = validUntil + POLYGON_WINDOW;
     }
@@ -87,7 +87,7 @@ contract TicketClockTest is InteropSuiteTest {
     function test_sendTicket_resendsALostTicketBeforeValidUntil_withoutCountingAnAsk() public {
         vm.prank(deployer);
         boundCompliance.setValidityWindows(1 days, 1 days);
-        bytes32 longTicket = _requestValidation(address(aliceIdentity), aliceSat, bobSat, 10, ASKED_MAX);
+        bytes32 longTicket = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 10, ASKED_MAX);
         uint64 firstSentAt = uint64(block.timestamp);
         uint64 resendDueAt = firstSentAt + POLYGON_WINDOW;
         uint256 sentSoFar = polygonBridge.queueLength();
@@ -148,7 +148,7 @@ contract TicketClockTest is InteropSuiteTest {
     function test_cancelTickets_usesTheWaitingTimeOfTheAwayChainThatOwesTheReceipt() public {
         _openEvmChain(token, OPTIMISM, address(_newReceiptBridge(OPTIMISM)));
         bytes memory bobOnOptimism = _linkSatelliteWallet(bobIdentity, OPTIMISM, makeAccount("bobOnOptimism"));
-        bytes32 crossChainId = _requestValidation(address(aliceIdentity), aliceSat, bobOnOptimism, 10, ASKED_MAX);
+        bytes32 crossChainId = _requestTicket(address(aliceIdentity), aliceSat, bobOnOptimism, 10, ASKED_MAX);
         ITickets.Ticket memory ticket = boundCompliance.ticketOf(crossChainId);
 
         uint64 askedAt = ticket.validUntil + POLYGON_WINDOW;
@@ -197,8 +197,8 @@ contract TicketClockTest is InteropSuiteTest {
         boundCompliance.sendTicket(id, bobSat, "");
         vm.prank(agent);
         boundCompliance.blockAwayChain(polygon);
-        MessageTypesLib.ReceiptMessage memory receipt = _settlement(id, aliceSat, bobSat, 40);
-        polygonBridge.relay(_liteSettles(polygonBridge, token, receipt));
+        MessageTypesLib.ReceiptMessage memory receipt = _receipt(id, aliceSat, bobSat, 40);
+        polygonBridge.relay(_liteSendsReceipt(polygonBridge, token, receipt));
         vm.warp(firstAskDueAt + 10 * POLYGON_WINDOW);
 
         vm.prank(agent);
@@ -317,7 +317,7 @@ contract TicketClockTest is InteropSuiteTest {
         vm.prank(deployer);
         token.setTicketRoute(chainType, chainReference, address(ticketBridge));
 
-        bytes32 onTheTicketRoute = _requestValidation(address(aliceIdentity), aliceSat, bobSat, 10, ASKED_MAX);
+        bytes32 onTheTicketRoute = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 10, ASKED_MAX);
 
         assertEq(boundCompliance.ticketOf(onTheTicketRoute).validUntil, askedAt + TICKET_ROUTE_WINDOW);
         assertFalse(boundCompliance.ticketOf(onTheTicketRoute).onReceiptRoute);
@@ -328,10 +328,10 @@ contract TicketClockTest is InteropSuiteTest {
 
     /// @dev Queues a still open answer for `id` from Polygon's away token, on the copy `askBlockHash` names.
     function _queueStillOpen(bytes32 askBlockHash, uint64 seenValidUntil) private returns (uint256) {
-        MessageTypesLib.ReceiptMessage memory stillOpen = _settlementUnder(id, aliceSat, bobSat, 0, askBlockHash);
+        MessageTypesLib.ReceiptMessage memory stillOpen = _receiptUnder(id, aliceSat, bobSat, 0, askBlockHash);
         stillOpen.seenValidUntil = seenValidUntil;
         stillOpen.answer = MessageTypesLib.ReceiptAnswer.StillOpen;
-        return _liteSettles(polygonBridge, token, stillOpen);
+        return _liteSendsReceipt(polygonBridge, token, stillOpen);
     }
 
     /// @dev Measures Polygon again with another full finality delivery and clock lead, the rest as the suite has it.

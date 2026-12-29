@@ -40,10 +40,10 @@
 pragma solidity 0.8.30;
 
 /// @title TokenReservationStub
-/// @dev The part of the token the issuance layer talks to about a satellite wallet's room, with real state.
+/// @dev The part of the token the issuance layer talks to about an away wallet's room, with real state.
 ///
 ///      These unit tests mock the token as a bare address, which cannot accumulate anything. The reservation a
-///      validation takes against a wallet now lives on the token, and several of these tests are about
+///      ticket takes against a wallet now lives on the token, and several of these tests are about
 ///      reservations adding up and capping the next issuance, so a static mock would assert nothing. This keeps
 ///      the same arithmetic the token does: reserve adds, release subtracts and floors, available is the
 ///      balance less what is reserved.
@@ -58,7 +58,7 @@ contract TokenReservationStub {
         paused = paused_;
     }
 
-    function setBridgedBalance(bytes calldata wallet, uint256 amount) external {
+    function setAwayBalance(bytes calldata wallet, uint256 amount) external {
         bridged[keccak256(wallet)] = amount;
     }
 

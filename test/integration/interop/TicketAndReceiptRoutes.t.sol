@@ -56,7 +56,7 @@ contract TicketAndReceiptRoutesTest is InteropSuiteTest {
     }
 
     function _issue() private returns (bytes32) {
-        return _requestValidation(address(aliceIdentity), aliceSat, bobSat, 10, 100);
+        return _requestTicket(address(aliceIdentity), aliceSat, bobSat, 10, 100);
     }
 
     function _bringHome(uint256 amount) private returns (bytes32) {
@@ -77,7 +77,7 @@ contract TicketAndReceiptRoutesTest is InteropSuiteTest {
             half: 1,
             answer: MessageTypesLib.ReceiptAnswer.Executed
         });
-        return _liteSettles(bridge, token, receipt);
+        return _liteSendsReceipt(bridge, token, receipt);
     }
 
     function _aliceHome() private view returns (bytes memory) {
@@ -181,7 +181,7 @@ contract TicketAndReceiptRoutesTest is InteropSuiteTest {
 
         assertEq(ticketBridge.queueLength(), 1, "the ticket took the ticket route");
         assertEq(receiptBridge.queueLength(), 0);
-        assertEq(_decodeQueuedValidation(ticketBridge, 0).ticketId, id);
+        assertEq(_decodeQueuedTicket(ticketBridge, 0).ticketId, id);
         assertEq(_pinnedBridgeOf(id), address(receiptBridge), "its receipt comes back on the receipt route");
     }
 
@@ -308,7 +308,7 @@ contract TicketAndReceiptRoutesTest is InteropSuiteTest {
     function test_receiveReceipt_landsFromTheReceiptRoute() public {
         bytes32 id = _issue();
 
-        receiptBridge.relay(_liteSettles(receiptBridge, token, _settlement(id, aliceSat, bobSat, 60)));
+        receiptBridge.relay(_liteSendsReceipt(receiptBridge, token, _receipt(id, aliceSat, bobSat, 60)));
 
         assertEq(uint8(boundCompliance.statusOf(id)), uint8(ITickets.TicketStatus.Done));
         assertEq(token.awayBalanceOf(bobSat), 60);
@@ -316,7 +316,7 @@ contract TicketAndReceiptRoutesTest is InteropSuiteTest {
 
     function test_receiveReceipt_RevertWhen_ItArrivesThroughTheTicketRoute() public {
         bytes32 id = _issue();
-        uint256 index = _liteSettles(ticketBridge, token, _settlement(id, aliceSat, bobSat, 60));
+        uint256 index = _liteSendsReceipt(ticketBridge, token, _receipt(id, aliceSat, bobSat, 60));
 
         _expectNotAReceiptBridgeDelivery(ticketBridge);
         ticketBridge.relay(index);
@@ -331,7 +331,7 @@ contract TicketAndReceiptRoutesTest is InteropSuiteTest {
         ERC7786GatewayMock optimismTicketBridge = _newTicketBridge(POLYGON, TICKET_DEPTH);
         _setTicketRoute(OPTIMISM, address(optimismTicketBridge));
         bytes32 id = _issue();
-        uint256 index = _liteSettles(optimismTicketBridge, token, _settlement(id, aliceSat, bobSat, 60));
+        uint256 index = _liteSendsReceipt(optimismTicketBridge, token, _receipt(id, aliceSat, bobSat, 60));
 
         _expectNotAReceiptBridgeDelivery(optimismTicketBridge);
         optimismTicketBridge.relay(index);
@@ -344,7 +344,7 @@ contract TicketAndReceiptRoutesTest is InteropSuiteTest {
     function test_receiveMessage_RevertWhen_TheBridgePolicyNoLongerAsksFullFinality() public {
         bytes4 depthThree = 0x00000003;
         bytes32 id = _issue();
-        uint256 index = _liteSettles(receiptBridge, token, _settlement(id, aliceSat, bobSat, 60));
+        uint256 index = _liteSendsReceipt(receiptBridge, token, _receipt(id, aliceSat, bobSat, 60));
         receiptBridge.setReceivingPolicy(_awayChainSelector(POLYGON), _awayReceiptBridge(POLYGON), depthThree);
 
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.WrongFinality.selector, address(receiptBridge), polygon));
@@ -396,7 +396,7 @@ contract TicketAndReceiptRoutesTest is InteropSuiteTest {
     ///  depth zero delivers nothing, and its receipt stays deliverable until the depth is zero again.
     function test_receiveReceipt_RevertWhen_TheReceiptBridgeDepthIsSetAboveZero() public {
         bytes32 id = _issue();
-        uint256 index = _liteSettles(receiptBridge, token, _settlement(id, aliceSat, bobSat, 60));
+        uint256 index = _liteSendsReceipt(receiptBridge, token, _receipt(id, aliceSat, bobSat, 60));
         trustedGatewayRegistry.setTrustedGateway(address(receiptBridge), true, TICKET_DEPTH);
 
         _expectNotAReceiptBridgeDelivery(receiptBridge);

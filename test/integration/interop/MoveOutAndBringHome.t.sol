@@ -131,7 +131,7 @@ contract MoveOutAndBringHomeTest is InteropSuiteTest {
         TrackerOnlyModule tracker = _bindTracker();
         bytes32 id = _moveOut(400);
 
-        polygonGateway.relay(_liteSettles(polygonGateway, token, _moveOutReceipt(id, 1, aliceSat, 400)));
+        polygonGateway.relay(_liteSendsReceipt(polygonGateway, token, _moveOutReceipt(id, 1, aliceSat, 400)));
 
         assertEq(uint8(boundCompliance.statusOf(id)), uint8(ITickets.TicketStatus.Done));
         assertEq(token.awayBalanceOf(aliceSat), 400);
@@ -332,7 +332,7 @@ contract MoveOutAndBringHomeTest is InteropSuiteTest {
     /// @notice A ticket's reservation bounds a bring home: it never burns the tokens a ticket may move.
     function test_bringHome_reverts_when_aTicketReservedPartOfTheBalance() public {
         _moveOutAndLand(500);
-        _requestValidation(address(aliceIdentity), aliceSat, bobSat, 1, 300);
+        _requestTicket(address(aliceIdentity), aliceSat, bobSat, 1, 300);
 
         vm.prank(agent);
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.RequestAboveBalance.selector, aliceSat, 200, 500));
@@ -349,7 +349,7 @@ contract MoveOutAndBringHomeTest is InteropSuiteTest {
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.BringHomeAlreadyOpen.selector, keccak256(aliceSat), first));
         boundCompliance.bringHome(aliceSat, 100, alice, _salt());
 
-        polygonGateway.relay(_liteSettles(polygonGateway, token, _bringHomeReceipt(first, 1, aliceSat, 100)));
+        polygonGateway.relay(_liteSendsReceipt(polygonGateway, token, _bringHomeReceipt(first, 1, aliceSat, 100)));
         vm.prank(agent);
         boundCompliance.bringHome(aliceSat, 100, alice, _salt());
     }
@@ -400,7 +400,7 @@ contract MoveOutAndBringHomeTest is InteropSuiteTest {
         bytes32 id = _broughtHome(200);
         uint256 trackerCallsBefore = tracker.transferActionCalls();
 
-        uint256 index = _liteSettles(polygonGateway, token, _bringHomeReceipt(id, 1, aliceSat, 200));
+        uint256 index = _liteSendsReceipt(polygonGateway, token, _bringHomeReceipt(id, 1, aliceSat, 200));
         vm.expectEmit(true, true, false, true, address(token));
         emit IERC20.Transfer(address(0), alice, 200);
         polygonGateway.relay(index);
@@ -419,7 +419,7 @@ contract MoveOutAndBringHomeTest is InteropSuiteTest {
     function test_receiveReceipt_mintsWhatWasBurned_whenTheAwayTokenHadLessToBurn() public {
         bytes32 id = _broughtHome(200);
 
-        polygonGateway.relay(_liteSettles(polygonGateway, token, _bringHomeReceipt(id, 1, aliceSat, 150)));
+        polygonGateway.relay(_liteSendsReceipt(polygonGateway, token, _bringHomeReceipt(id, 1, aliceSat, 150)));
 
         assertEq(uint8(boundCompliance.statusOf(id)), uint8(ITickets.TicketStatus.Done));
         assertEq(boundCompliance.ticketOf(id).moved, 150);
@@ -431,7 +431,7 @@ contract MoveOutAndBringHomeTest is InteropSuiteTest {
     function test_receiveReceipt_endsTheBringHomeWithNothingMoved_whenNothingWasBurned() public {
         bytes32 id = _broughtHome(200);
 
-        polygonGateway.relay(_liteSettles(polygonGateway, token, _bringHomeReceipt(id, 1, aliceSat, 0)));
+        polygonGateway.relay(_liteSendsReceipt(polygonGateway, token, _bringHomeReceipt(id, 1, aliceSat, 0)));
 
         assertEq(uint8(boundCompliance.statusOf(id)), uint8(ITickets.TicketStatus.Done));
         assertEq(token.awayBalanceOf(aliceSat), 500);
@@ -443,9 +443,9 @@ contract MoveOutAndBringHomeTest is InteropSuiteTest {
     function test_receiveReceipt_changesNothing_whenTheBringHomeReceiptIsDeliveredAgain() public {
         bytes32 id = _broughtHome(200);
         MessageTypesLib.ReceiptMessage memory receipt = _bringHomeReceipt(id, 1, aliceSat, 200);
-        polygonGateway.relay(_liteSettles(polygonGateway, token, receipt));
+        polygonGateway.relay(_liteSendsReceipt(polygonGateway, token, receipt));
 
-        uint256 again = _liteSettles(polygonGateway, token, receipt);
+        uint256 again = _liteSendsReceipt(polygonGateway, token, receipt);
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptDuplicate(id, polygon);
         polygonGateway.relay(again);
@@ -457,7 +457,7 @@ contract MoveOutAndBringHomeTest is InteropSuiteTest {
     function test_receiveReceipt_blocksTheChain_whenTheBringHomeBurnedMoreThanItsAmount() public {
         bytes32 id = _broughtHome(200);
 
-        polygonGateway.relay(_liteSettles(polygonGateway, token, _bringHomeReceipt(id, 1, aliceSat, 201)));
+        polygonGateway.relay(_liteSendsReceipt(polygonGateway, token, _bringHomeReceipt(id, 1, aliceSat, 201)));
 
         assertTrue(boundCompliance.isAwayChainBlocked(polygon));
         assertEq(uint8(boundCompliance.statusOf(id)), uint8(ITickets.TicketStatus.Open), "the bring home stands");
@@ -467,7 +467,7 @@ contract MoveOutAndBringHomeTest is InteropSuiteTest {
     function test_receiveReceipt_blocksTheChain_whenTheBringHomeReceiptNamesAnotherWallet() public {
         bytes32 id = _broughtHome(200);
 
-        polygonGateway.relay(_liteSettles(polygonGateway, token, _bringHomeReceipt(id, 1, bobSat, 200)));
+        polygonGateway.relay(_liteSendsReceipt(polygonGateway, token, _bringHomeReceipt(id, 1, bobSat, 200)));
 
         assertTrue(boundCompliance.isAwayChainBlocked(polygon));
         assertEq(uint8(boundCompliance.statusOf(id)), uint8(ITickets.TicketStatus.Open));
@@ -477,7 +477,7 @@ contract MoveOutAndBringHomeTest is InteropSuiteTest {
         bytes32 id = _broughtHome(200);
         _openEvmChain(token, OPTIMISM, address(optimismGateway));
 
-        optimismGateway.relay(_liteSettles(optimismGateway, token, _bringHomeReceipt(id, 1, aliceSat, 200)));
+        optimismGateway.relay(_liteSendsReceipt(optimismGateway, token, _bringHomeReceipt(id, 1, aliceSat, 200)));
 
         assertTrue(boundCompliance.isAwayChainBlocked(optimism), "the chain that sent it is blocked");
         assertFalse(boundCompliance.isAwayChainBlocked(polygon));
@@ -489,7 +489,7 @@ contract MoveOutAndBringHomeTest is InteropSuiteTest {
     function test_receiveReceipt_sendsTheBurnedAmountBack_whenTheHomeWalletIsNoLongerTheIdentitys() public {
         bytes32 id = _broughtHome(200);
         _swapStorageAnswer(alice, charlieIdentity);
-        uint256 index = _liteSettles(polygonGateway, token, _bringHomeReceipt(id, 1, aliceSat, 200));
+        uint256 index = _liteSendsReceipt(polygonGateway, token, _bringHomeReceipt(id, 1, aliceSat, 200));
 
         polygonGateway.relay(index);
 
@@ -534,7 +534,7 @@ contract MoveOutAndBringHomeTest is InteropSuiteTest {
         bytes32 id = _broughtHome(200);
         vm.warp(boundCompliance.ticketOf(id).secondHalfValidUntil + POLYGON_WINDOW);
 
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ValidationBodyMismatch.selector, id));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.TicketMismatch.selector, id));
         boundCompliance.sendSecondHalf(id, bobSat);
     }
 
@@ -559,7 +559,7 @@ contract MoveOutAndBringHomeTest is InteropSuiteTest {
     /// @dev Alice moves `amount` out to her away wallet and its receipt lands.
     function _moveOutAndLand(uint256 amount) private returns (bytes32 id) {
         id = _moveOut(amount);
-        polygonGateway.relay(_liteSettles(polygonGateway, token, _moveOutReceipt(id, 1, aliceSat, amount)));
+        polygonGateway.relay(_liteSendsReceipt(polygonGateway, token, _moveOutReceipt(id, 1, aliceSat, amount)));
     }
 
     /// @dev 500 moved out and landed, then a bring home of `amount` written and sent.
@@ -611,7 +611,7 @@ contract MoveOutAndBringHomeTest is InteropSuiteTest {
         (MessageTypesLib.Message messageType, bytes memory body) =
             MessageTypesLib.decode(polygonGateway.queuedMessage(index).payload);
         assertEq(uint8(messageType), uint8(MessageTypesLib.Message.MOVE_OUT));
-        return MessageTypesLib.decodeMintInstruction(body);
+        return MessageTypesLib.decodeMoveOut(body);
     }
 
     function _queuedBringHome(uint256 index) private view returns (MessageTypesLib.BringHomeMessage memory) {

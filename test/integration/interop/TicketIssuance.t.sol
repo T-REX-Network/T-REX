@@ -55,7 +55,7 @@ import { ERC7786GatewayMock } from "test/integration/mocks/ERC7786GatewayMock.so
 
 /// @dev Issuance through the real messaging layer: which legs leave toward which chain, what they carry, how
 ///      the route is pinned, and how a closed chain or a pause stops everything before any write.
-contract ValidationIssuanceTest is InteropSuiteTest {
+contract TicketIssuanceTest is InteropSuiteTest {
 
     uint256 internal constant BALANCE = 100;
 
@@ -84,16 +84,16 @@ contract ValidationIssuanceTest is InteropSuiteTest {
 
     /* ----- Legs ----- */
 
-    function test_requestTransferValidation_Success_WhenSameChainQueuesOneLeg() public {
+    function test_askToMove_Success_WhenSameChainQueuesOneLeg() public {
         vm.warp(1_700_000_000);
-        bytes32 id = _requestValidation(address(aliceIdentity), aliceSat, bobSat, 10, 90);
+        bytes32 id = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 10, 90);
 
         assertEq(polygonGateway.queueLength(), 1);
         assertEq(optimismGateway.queueLength(), 0);
         assertEq(polygonGateway.queuedMessage(0).recipient, token.peerFor(polygon));
         assertEq(_pinnedBridgeOf(id), address(polygonGateway));
 
-        MessageTypesLib.TicketMessage memory sent = _decodeQueuedValidation(polygonGateway, 0);
+        MessageTypesLib.TicketMessage memory sent = _decodeQueuedTicket(polygonGateway, 0);
         assertEq(sent.ticketId, id);
         assertEq(sent.from, aliceSat);
         assertEq(sent.to, bobSat);
@@ -110,7 +110,7 @@ contract ValidationIssuanceTest is InteropSuiteTest {
     /// @notice A move between two away chains is done in two halves: the ticket goes to the sender's chain only, and
     ///         home sends the second half once the first is done.
     function test_askToMove_sendsTheTicketToTheSendersChainOnly_whenTheReceiverIsOnAnotherAwayChain() public {
-        bytes32 id = _requestValidation(address(aliceIdentity), aliceSat, bobOptimism, 10, 90);
+        bytes32 id = _requestTicket(address(aliceIdentity), aliceSat, bobOptimism, 10, 90);
 
         assertEq(polygonGateway.queueLength(), 1, "the ticket went to the sender's chain");
         assertEq(optimismGateway.queueLength(), 0, "nothing goes to the receiver's chain yet");
@@ -130,17 +130,17 @@ contract ValidationIssuanceTest is InteropSuiteTest {
         _assertNothingRecorded(nativeAlice, bobSat, "", 10, 200);
     }
 
-    function test_requestTransferValidation_Success_WhenTheSpenderTravelsWithTheObject() public {
+    function test_askToMove_Success_WhenTheSpenderTravelsWithTheObject() public {
         bytes memory spender = InteroperableAddress.formatEvmV1(POLYGON, makeAddr("operatorOnPolygon"));
 
         vm.prank(address(aliceIdentity));
         boundCompliance.askToMove(aliceSat, bobSat, 10, 90, spender, _salt());
 
-        assertEq(_decodeQueuedValidation(polygonGateway, 0).spender, spender);
+        assertEq(_decodeQueuedTicket(polygonGateway, 0).spender, spender);
     }
 
     /// @notice One encoding per wallet on the wire too: a spender carrying trailing bytes never leaves.
-    function test_requestTransferValidation_RevertWhen_TheSpenderIsNotCanonical() public {
+    function test_askToMove_RevertWhen_TheSpenderIsNotCanonical() public {
         bytes memory spender =
             bytes.concat(InteroperableAddress.formatEvmV1(POLYGON, makeAddr("operatorOnPolygon")), hex"00");
 
@@ -160,12 +160,12 @@ contract ValidationIssuanceTest is InteropSuiteTest {
 
     /* ----- Authorization ----- */
 
-    function test_requestTransferValidation_Success_WhenAnAgentAsksForAnotherWallet() public {
-        bytes32 id = _requestValidation(agent, aliceSat, bobSat, 10, 90);
+    function test_askToMove_Success_WhenAnAgentAsksForAnotherWallet() public {
+        bytes32 id = _requestTicket(agent, aliceSat, bobSat, 10, 90);
         assertEq(id, _ticketId(aliceSat, bobSat, "", 10, 90, lastSalt));
     }
 
-    function test_requestTransferValidation_RevertWhen_AStrangerAsks() public {
+    function test_askToMove_RevertWhen_AStrangerAsks() public {
         vm.prank(another);
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.NotAuthorizedForWallet.selector, another, aliceSat));
         boundCompliance.askToMove(aliceSat, bobSat, 10, 90, "", _salt());
@@ -173,7 +173,7 @@ contract ValidationIssuanceTest is InteropSuiteTest {
 
     /* ----- Eligibility ----- */
 
-    function test_requestTransferValidation_RevertWhen_TheRecipientWasRevoked() public {
+    function test_askToMove_RevertWhen_TheRecipientWasRevoked() public {
         _revokeWallet(bobIdentity, bobSat);
 
         vm.prank(address(aliceIdentity));
@@ -182,10 +182,10 @@ contract ValidationIssuanceTest is InteropSuiteTest {
     }
 
     /// @notice A revoked sender keeps its position and may still move it out.
-    function test_requestTransferValidation_Success_WhenTheSenderWasRevoked() public {
+    function test_askToMove_Success_WhenTheSenderWasRevoked() public {
         _revokeWallet(aliceIdentity, aliceSat);
 
-        bytes32 id = _requestValidation(address(aliceIdentity), aliceSat, bobSat, 10, 90);
+        bytes32 id = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 10, 90);
         assertEq(id, _ticketId(aliceSat, bobSat, "", 10, 90, lastSalt));
     }
 
@@ -197,8 +197,8 @@ contract ValidationIssuanceTest is InteropSuiteTest {
     }
 
     /// @notice Disabling the claim checks does not disable the identity: a recipient the registry cannot
-    ///         name gets no validation, native or satellite, so no position can land on identity zero.
-    function test_requestTransferValidation_RevertWhen_ChecksAreDisabledAndTheRecipientHasNoIdentity() public {
+    ///         name gets no ticket, native or away chain, so no position can land on identity zero.
+    function test_askToMove_RevertWhen_ChecksAreDisabledAndTheRecipientHasNoIdentity() public {
         _disableEligibilityChecks();
         bytes memory nobodyNative = InteroperableAddress.formatEvmV1(block.chainid, david);
         bytes memory nobodySatellite = InteroperableAddress.formatEvmV1(POLYGON, david);
@@ -213,8 +213,8 @@ contract ValidationIssuanceTest is InteropSuiteTest {
     }
 
     /// @notice With the claim checks disabled a recipient with an identity is issued against the rules, the
-    ///         cap narrows the range, and the settlement lands on that identity, not on identity zero.
-    function test_requestTransferValidation_Success_WhenChecksAreDisabledTheCapStillApplies() public {
+    ///         cap narrows the range, and the receipt lands on that identity, not on identity zero.
+    function test_askToMove_Success_WhenChecksAreDisabledTheCapStillApplies() public {
         _disableEligibilityChecks();
         CappedRecipientModule cappedRule = CappedRecipientModule(
             address(
@@ -227,15 +227,15 @@ contract ValidationIssuanceTest is InteropSuiteTest {
         vm.stopPrank();
         IComplianceLedger ledger = IComplianceLedger(address(boundCompliance));
 
-        bytes32 ticketId = _requestValidation(address(aliceIdentity), aliceSat, bobSat, 10, 90);
+        bytes32 ticketId = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 10, 90);
 
-        ITickets.Ticket memory validation = boundCompliance.ticketOf(ticketId);
-        assertEq(validation.toIdentity, address(bobIdentity), "issued to bob's identity");
-        assertEq(validation.amountMax, 50, "the cap narrowed the range");
+        ITickets.Ticket memory ticket = boundCompliance.ticketOf(ticketId);
+        assertEq(ticket.toIdentity, address(bobIdentity), "issued to bob's identity");
+        assertEq(ticket.amountMax, 50, "the cap narrowed the range");
         assertEq(ledger.pendingInOf(address(bobIdentity)), 50);
         assertEq(ledger.pendingInOf(address(0)), 0, "nothing promised to identity zero");
 
-        polygonGateway.relay(_liteSettles(polygonGateway, token, _settlement(ticketId, aliceSat, bobSat, 40)));
+        polygonGateway.relay(_liteSendsReceipt(polygonGateway, token, _receipt(ticketId, aliceSat, bobSat, 40)));
 
         assertEq(ledger.positionOf(address(bobIdentity)), 40, "settled on bob's identity");
         assertEq(ledger.positionOf(address(0)), 0, "nothing on identity zero");
@@ -244,7 +244,7 @@ contract ValidationIssuanceTest is InteropSuiteTest {
 
     /* ----- Fail closed ----- */
 
-    function test_requestTransferValidation_RevertWhen_TheGatewayIsNoLongerTrusted() public {
+    function test_askToMove_RevertWhen_TheGatewayIsNoLongerTrusted() public {
         trustedGatewayRegistry.setTrustedGateway(address(polygonGateway), false, 0);
 
         vm.prank(address(aliceIdentity));
@@ -256,12 +256,12 @@ contract ValidationIssuanceTest is InteropSuiteTest {
         assertEq(polygonGateway.queueLength(), 0);
     }
 
-    function test_requestTransferValidation_Success_WhenARouteSwitchPinsTheNewGatewayForNewIdsOnly() public {
-        bytes32 first = _requestValidation(address(aliceIdentity), aliceSat, bobSat, 10, 40);
+    function test_askToMove_Success_WhenARouteSwitchPinsTheNewGatewayForNewIdsOnly() public {
+        bytes32 first = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 10, 40);
         ERC7786GatewayMock replacement = _newReceiptBridge(POLYGON);
         _openEvmChain(token, POLYGON, address(replacement));
 
-        bytes32 second = _requestValidation(address(aliceIdentity), aliceSat, bobSat, 10, 40);
+        bytes32 second = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 10, 40);
 
         assertEq(_pinnedBridgeOf(first), address(polygonGateway));
         assertEq(_pinnedBridgeOf(second), address(replacement));
@@ -270,7 +270,7 @@ contract ValidationIssuanceTest is InteropSuiteTest {
 
     /// @notice A blocked away chain's receipts wait unapplied, so nothing new is issued toward it; once the block
     ///         is lifted, asks go out as before.
-    function test_requestTransferValidation_RevertWhen_AnInvolvedChainsInboundIsPaused() public {
+    function test_askToMove_RevertWhen_AnInvolvedChainsInboundIsPaused() public {
         vm.prank(agent);
         boundCompliance.blockAwayChain(polygon);
 
@@ -281,12 +281,12 @@ contract ValidationIssuanceTest is InteropSuiteTest {
 
         vm.prank(agent);
         boundCompliance.unblockAwayChain(polygon);
-        bytes32 id = _requestValidation(address(aliceIdentity), aliceSat, bobSat, 10, 90);
+        bytes32 id = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 10, 90);
         assertEq(id, _ticketId(aliceSat, bobSat, "", 10, 90, lastSalt));
         assertEq(polygonGateway.queueLength(), 1);
     }
 
-    function test_requestTransferValidation_Success_WhenAnnouncingBeforeDispatching() public {
+    function test_askToMove_Success_WhenAnnouncingBeforeDispatching() public {
         vm.warp(1_700_000_000);
         bytes32 salt = _salt();
         bytes32 id = _ticketId(aliceSat, bobSat, "", 10, 90, salt);

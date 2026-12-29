@@ -65,9 +65,9 @@ import { WalletKeyLib } from "../libraries/WalletKeyLib.sol";
 
 /**
  * @title TokenLedgerLib
- * @dev The token's bridged ledger, deployed once and linked.
+ * @dev The token's away ledger, deployed once and linked.
  *
- * Satellite positions, in-transit holds and validation reservations are envelope parsing and bucket
+ * Away balances, money on hold and ticket reservations are envelope parsing and bucket
  * arithmetic: bytecode that pushed the token past EIP-170. It lives here and the token reaches it by
  * DELEGATECALL, so the storage is the token's own `erc3643.storage.TREXToken` namespace at the slot it
  * always had, `block.chainid` and `address(this)` are the token's, and every event is the token's.
@@ -82,7 +82,7 @@ library TokenLedgerLib {
     /// @custom:storage-location erc7201:erc3643.storage.TREXToken
     struct TokenStorage {
         uint8 decimals;
-        /// @dev Positions delegated to satellites, keyed by the canonical ERC-7930 wallet key. Separate from the
+        /// @dev Balances of away wallets, keyed by the canonical ERC-7930 wallet key. Separate from the
         ///  native mapping, which stays OpenZeppelin's.
         mapping(bytes32 walletKey => uint256) awayBalance;
         /// @dev No longer used: the former sum of away balances and money on hold together, kept so the fields after
@@ -91,11 +91,11 @@ library TokenLedgerLib {
         /// @dev The money on hold between the two halves of a move, keyed by its ticket: what left the sender's
         ///  wallet, an away wallet or a home wallet, and has not reached the wallet it ends on. Counted in
         ///  `totalOnHold`, still owned by the sender the ticket names.
-        mapping(bytes32 ticketId => uint256) inTransit;
-        /// @dev Sum of every in-transit hold, the third term of `totalSupply` beside the native supply and
+        mapping(bytes32 ticketId => uint256) onHold;
+        /// @dev Sum of all money on hold, the third term of `totalSupply` beside the native supply and
         ///  `totalAwayBalance`.
         uint256 totalOnHold;
-        /// @dev What open validations may still draw from each satellite wallet. Kept here, beside the balance
+        /// @dev What open tickets may still draw from each away wallet. Kept here, beside the balance
         ///  it reserves against, so `availableOf` is one subtraction rather than two contracts agreeing: the
         ///  compliance reserves at issuance and gives back when the ticket leaves its open row, a receipt or a
         ///  cancel.
@@ -147,15 +147,15 @@ library TokenLedgerLib {
 
     /* ----- Reservations ----- */
 
-    /// @dev Records that an open validation may draw `amount` from a satellite `wallet`.
+    /// @dev Records that an open ticket may draw `amount` from an away `wallet`.
     function reserve(bytes calldata wallet, uint256 amount) external {
-        bytes32 key = WalletKeyLib.satelliteKey(wallet);
+        bytes32 key = WalletKeyLib.awayWalletKey(wallet);
         layout().reservedForTickets[key] += amount;
 
-        emit EventsLib.ReservedForValidation(key, wallet, amount);
+        emit EventsLib.ReservedForTicket(key, wallet, amount);
     }
 
-    /// @dev Gives back what a validation reserved against `wallet`. See {_release}.
+    /// @dev Gives back what a ticket reserved against `wallet`. See {_release}.
     function release(bytes calldata wallet, uint256 amount) external {
         _release(WalletKeyLib.canonicalKey(wallet), wallet, amount);
     }
@@ -167,14 +167,14 @@ library TokenLedgerLib {
     ///  `totalAwayBalance` for `totalOnHold` and stays the sender's; only the wallet no longer holds it. A hold may grow: money on hold
     ///  that carried another's credit holds that part too once the other is taken.
     function putOnHold(bytes calldata fromWallet, uint256 amount, bytes32 ticketId) external {
-        bytes32 fromKey = WalletKeyLib.satelliteKey(fromWallet);
+        bytes32 fromKey = WalletKeyLib.awayWalletKey(fromWallet);
 
         TokenStorage storage tokenStorage = layout();
         _debit(tokenStorage, fromWallet, fromKey, amount);
-        tokenStorage.inTransit[ticketId] += amount;
+        tokenStorage.onHold[ticketId] += amount;
         tokenStorage.totalOnHold += amount;
 
-        emit EventsLib.HeldInTransit(fromKey, ticketId, fromWallet, amount);
+        emit EventsLib.PutOnHold(fromKey, ticketId, fromWallet, amount);
     }
 
     /// @dev Holds `amount` against `ticketId` for a home wallet that moves out: the token burns it from the wallet's
@@ -185,25 +185,25 @@ library TokenLedgerLib {
         external
         returns (address holder)
     {
-        (, holder) = WalletKeyLib.isReferenceChain(fromWallet);
+        (, holder) = WalletKeyLib.isOnThisChain(fromWallet);
         require(holder != address(0), ErrorsLib.ZeroAddress());
 
         TokenStorage storage tokenStorage = layout();
-        require(tokenStorage.inTransit[ticketId] == 0, ErrorsLib.TransitAlreadyHeld(ticketId));
-        tokenStorage.inTransit[ticketId] = amount;
+        require(tokenStorage.onHold[ticketId] == 0, ErrorsLib.AlreadyOnHold(ticketId));
+        tokenStorage.onHold[ticketId] = amount;
         tokenStorage.totalOnHold += amount;
 
-        emit EventsLib.HeldInTransit(keccak256(fromWallet), ticketId, fromWallet, amount);
+        emit EventsLib.PutOnHold(keccak256(fromWallet), ticketId, fromWallet, amount);
     }
 
     /// @dev Ends a move: `amount` leaves the ticket's hold when it has one, `from`'s away balance otherwise, and
-    ///  lands on `to`. A receiver on this chain is the token's to credit, so only the bridged side is applied here
+    ///  lands on `to`. A receiver on this chain is the token's to credit, so only the away side is applied here
     ///  and `toNative` tells the token to mint `amount` to `recipient`; any other receiver is credited here. A hold
     ///  may be released in parts: the compliance never takes more from it than it put on it.
     /// @return toNative Whether the receiver is a wallet on this chain.
     /// @return recipient That wallet, when `toNative`.
     /// @return fromKey The sender's key.
-    function settle(bytes calldata from, bytes calldata to, uint256 amount, bytes32 ticketId)
+    function applyMove(bytes calldata from, bytes calldata to, uint256 amount, bytes32 ticketId)
         external
         returns (bool toNative, address recipient, bytes32 fromKey)
     {
@@ -211,14 +211,14 @@ library TokenLedgerLib {
         TokenStorage storage tokenStorage = layout();
         _takeFromHoldOrWallet(tokenStorage, from, fromKey, amount, ticketId);
 
-        (toNative, recipient) = WalletKeyLib.isReferenceChain(to);
+        (toNative, recipient) = WalletKeyLib.isOnThisChain(to);
         if (toNative) return (toNative, recipient, fromKey);
 
-        bytes32 toKey = WalletKeyLib.satelliteKey(to);
+        bytes32 toKey = WalletKeyLib.awayWalletKey(to);
         tokenStorage.awayBalance[toKey] += amount;
         tokenStorage.totalAwayBalance += amount;
 
-        emit EventsLib.BridgedTransfer(fromKey, toKey, ticketId, from, to, amount);
+        emit EventsLib.MovedToAwayWallet(fromKey, toKey, ticketId, from, to, amount);
     }
 
     /* ----- Storage ----- */
@@ -241,31 +241,31 @@ library TokenLedgerLib {
         uint256 amount,
         bytes32 ticketId
     ) private {
-        uint256 held = tokenStorage.inTransit[ticketId];
+        uint256 held = tokenStorage.onHold[ticketId];
         if (held == 0) {
             _debit(tokenStorage, from, fromKey, amount);
             return;
         }
-        tokenStorage.inTransit[ticketId] = held - amount;
+        tokenStorage.onHold[ticketId] = held - amount;
         tokenStorage.totalOnHold -= amount;
     }
 
-    /// @dev Gives back what a validation reserved against a wallet. Floors at zero rather than reverting: the
+    /// @dev Gives back what a ticket reserved against a wallet. Floors at zero rather than reverting: the
     ///  compliance is the only caller and releases each reservation once, so a shortfall would mean its own
-    ///  bookkeeping is wrong, and blocking a settlement over it would strand the movement.
+    ///  bookkeeping is wrong, and blocking a receipt over it would strand the movement.
     function _release(bytes32 key, bytes calldata wallet, uint256 amount) private {
         mapping(bytes32 => uint256) storage reserved = layout().reservedForTickets;
         uint256 held = reserved[key];
         uint256 released = held < amount ? held : amount;
         reserved[key] = held - released;
 
-        emit EventsLib.ReleasedFromValidation(key, wallet, released);
+        emit EventsLib.ReleasedFromTicket(key, wallet, released);
     }
 
     /// @dev Takes `amount` off a wallet's away balance, which must cover it.
     function _debit(TokenStorage storage tokenStorage, bytes calldata wallet, bytes32 key, uint256 amount) private {
         uint256 balance = tokenStorage.awayBalance[key];
-        require(amount <= balance, ErrorsLib.InsufficientBridgedBalance(wallet, balance, amount));
+        require(amount <= balance, ErrorsLib.InsufficientAwayBalance(wallet, balance, amount));
         tokenStorage.awayBalance[key] = balance - amount;
         tokenStorage.totalAwayBalance -= amount;
     }

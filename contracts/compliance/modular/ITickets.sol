@@ -129,18 +129,18 @@ interface ITickets {
     error SecondHalfNotOwed(bytes32 ticketId);
     error NoNewHalfLeft(bytes32 ticketId);
     error NotEnoughGasForTheSecondHalf(uint256 left, uint256 needed);
-    error ValidationBodyMismatch(bytes32 ticketId);
+    error TicketMismatch(bytes32 ticketId);
     error UnverifiedWallet(bytes wallet);
     error NotAuthorizedForWallet(address caller, bytes wallet);
-    error EmptyValidationRange(uint256 min, uint256 max);
+    error EmptyAmountRange(uint256 min, uint256 max);
     error ZeroValue();
-    error ValidationSpenderRefused(bytes spender);
+    error SpenderRefused(bytes spender);
     error TicketAlreadyWritten(bytes32 ticketId);
     error NoWaitingReceipt(bytes32 halfKey);
     error AwayChainNotBlocked(bytes32 chainKey);
     error AwayChainBlocked(bytes32 chainKey);
     error HostileChangeNotOver(bytes32 chainKey, uint64 endsAt);
-    error InsufficientBridgedBalance(bytes wallet, uint256 balance, uint256 needed);
+    error InsufficientAwayBalance(bytes wallet, uint256 balance, uint256 needed);
     error ApplyWaitingReceiptFirst(bytes32 ticketId, bytes32 chainKey);
     error TokenPaused();
     error TicketNotCancellable(bytes32 ticketId, uint8 status);
@@ -163,7 +163,7 @@ interface ITickets {
     error WalletsNotLinked(address nativeWallet, bytes wallet);
     error BringHomeAlreadyOpen(bytes32 walletKey, bytes32 ticketId);
     error WaitingTimeNotSet(bytes32 chainKey);
-    error NotASatelliteWallet(bytes wallet);
+    error NotAnAwayWallet(bytes wallet);
     error LaterHoldStillCarries(bytes32 ticketId, bytes32 laterTicketId);
     error HeldReceiptBreaksItsTerms(bytes32 ticketId);
     error AwayClockBeforeValidUntil(bytes32 ticketId, uint64 awayClockTime, uint64 validUntil);
@@ -263,7 +263,7 @@ interface ITickets {
         /// while the ticket is `OnHold`.
         uint256 moved;
         /// The spender the ticket names, empty when `from` executes itself. Kept so the `AFTER` modules
-        /// are told who executed it when it settles.
+        /// are told who executed it when it ends.
         bytes spender;
 
         /* ----- Written once, at issuance; last for the layout's sake ----- */
@@ -469,7 +469,7 @@ interface ITickets {
     /// Requirements:
     /// - Asks not paused for every chain, nor for `from`'s chain or `to`'s chain; otherwise reverts with
     ///   `AsksPaused`.
-    /// - `requestedMin <= requestedMax`; otherwise reverts with `EmptyValidationRange(requestedMin, requestedMax)`.
+    /// - `requestedMin <= requestedMax`; otherwise reverts with `EmptyAmountRange(requestedMin, requestedMax)`.
     /// - The id of the request not yet recorded, or money on hold the ask may take; otherwise reverts with
     ///   `TicketAlreadyWritten`.
     /// - Both envelopes, and `spender` when given, canonical; otherwise `NonCanonicalInteroperableAddress`.
@@ -493,7 +493,7 @@ interface ITickets {
     ///   `WalletsNotLinked`. Moving a holder's home tokens to somebody else is a forced transfer.
     /// - `requestedMax` at least the smallest amount, and at most `from`'s free balance: its away balance less what
     ///   is reserved, or a home wallet's unfrozen balance; otherwise `BelowMinimumAmount` or `RequestAboveBalance`.
-    /// - A non-empty final range with a positive maximum; otherwise `EmptyValidationRange` or `ZeroValue`.
+    /// - A non-empty final range with a positive maximum; otherwise `EmptyAmountRange` or `ZeroValue`.
     /// - A home `from` not frozen where it is burned: in the ask with no `APPROVAL` module bound, otherwise at the
     ///   first send, see {sendTicket}; otherwise `FrozenWallet`.
     /// - The chain the first message goes to open on the token, a receipt route with a peer, checked at the ask even
@@ -503,7 +503,7 @@ interface ITickets {
     ///   `WaitingTimeNotSet` or `ChainNotOpen`.
     ///
     /// Emits `TicketWritten`, then the token's `HalfPinned` and `ProtocolMessageSent`. For a home `from`: the token's
-    /// `HeldInTransit` and `Transfer`, `SecondHalfSent`, then the token's `HalfPinned` and `ProtocolMessageSent`.
+    /// `PutOnHold` and `Transfer`, `SecondHalfSent`, then the token's `HalfPinned` and `ProtocolMessageSent`.
     ///
     /// The route is chosen here and written on the ticket, see {Ticket-onReceiptRoute}: the receipt route, at full
     /// finality, while an `APPROVAL` module is bound, for a home `from`, when the chain has no trusted ticket bridge,
@@ -533,7 +533,7 @@ interface ITickets {
     ) external returns (bytes32 ticketId);
 
     /// @dev Answers a ticket `WaitingForApproval`: issues it, at most at `approvedMax`, or refuses it. Only the
-    /// bound `APPROVAL` module answers, before the deadline. A request nobody answered is discarded with
+    /// bound `APPROVAL` module answers, before the deadline. A request nobody answered is cancelled with
     /// `cancelTickets` once the deadline passed.
     ///
     /// A zero is a refusal: the reservation is released and the ticket ends `Cancelled`. An answer inside
@@ -547,11 +547,11 @@ interface ITickets {
     /// - `ticketId` must have been issued; otherwise reverts with `UnknownTicket`.
     /// - It must be stored `WaitingForApproval`; otherwise reverts with `NotWaitingForApproval`.
     /// - The caller must be the bound `APPROVAL` module; otherwise reverts with `NotTheApprovalModule`.
-    /// - `block.timestamp` must be before `validUntil`; otherwise reverts with `ValidationExpired`.
+    /// - `block.timestamp` must be before `validUntil`; otherwise reverts with `TicketExpired`.
     /// - `approvedMax` zero or inside `[amountMin, amountMax]`; otherwise reverts with
-    ///   `EmptyValidationRange(amountMin, amountMax)`, the range an answer must fall in.
+    ///   `EmptyAmountRange(amountMin, amountMax)`, the range an answer must fall in.
     ///
-    /// Emits `TicketApproved` (`TicketWritten` comes with the first send), or `ValidationApprovalRefused`.
+    /// Emits `TicketApproved` (`TicketWritten` comes with the first send), or `TicketRefused`.
     /// @param ticketId The ticket awaiting approval.
     /// @param approvedMax The largest amount approved; zero, a refusal.
     function answerApproval(bytes32 ticketId, uint256 approvedMax) external;
@@ -730,16 +730,16 @@ interface ITickets {
     ///   the uncounted credit it may carry.
     ///
     /// Emits `TicketCancelled` per id.
-    /// @param validationIds The tickets to cancel.
-    function cancelTickets(bytes32[] calldata validationIds) external;
+    /// @param ticketIds The tickets to cancel.
+    function cancelTickets(bytes32[] calldata ticketIds) external;
 
     /// @dev Sends a ticket, for anyone, on the route chosen at its ask. `to` is the one envelope the record does not
     /// keep; it is read off `TicketWaitingForApproval` or `TicketWritten`, like `spender`, and both must be the ones
-    /// the ticket was asked with; otherwise reverts with `ValidationBodyMismatch`.
+    /// the ticket was asked with; otherwise reverts with `TicketMismatch`.
     ///
     /// The first send of a ticket the approver opened, toward the chain its first message goes to, read from the
     /// record: the sender's, or the receiver's for a home `from`. At any time for an away `from`; for a home `from`,
-    /// which home itself executes, before `validUntil`, otherwise `ValidationExpired`. The token not paused and that chain
+    /// which home itself executes, before `validUntil`, otherwise `TicketExpired`. The token not paused and that chain
     /// open as at a request (`TokenPaused`, `AwayChainBlocked`, `HostileChangeNotOver`, `WaitingTimeNotSet`), and a
     /// receiver's other away chain not blocked (`AwayChainBlocked`): its route and peer were checked at the ask, and the
     /// ticket goes to the sender's chain; no receipt waiting for the ticket, otherwise `ApplyWaitingReceiptFirst`. Emits `TicketWritten`, as `askToMove`
@@ -757,7 +757,7 @@ interface ITickets {
     ///
     /// Requirements of a copy sent again:
     /// - `ticketId` must have been issued; otherwise reverts with `UnknownTicket`.
-    /// - It must be a move stored `Open`; otherwise reverts with `ValidationNotResendable`. A bring home is sent
+    /// - It must be a move stored `Open`; otherwise reverts with `TicketNotResendable`. A bring home is sent
     ///   again with `sendSecondHalf`.
     /// - `block.timestamp` before `validUntil` or at or after `waitingEndsAt`, and at least one waiting time after the
     ///   last send; otherwise reverts with `SendNotDue`.
@@ -769,7 +769,7 @@ interface ITickets {
     ///   route may have closed, or its peer been replaced as hostile, since the ask: the copy still goes to the
     ///   sender's chain, so an unanswered ask can still cancel the ticket.
     /// - `to` must have the recorded key and `spender` must be the recorded spender; otherwise reverts with
-    ///   `ValidationBodyMismatch`.
+    ///   `TicketMismatch`.
     ///
     /// The ask goes to the pinned pair while it is the chain's current pair or its former pair inside the window of a
     /// planned change, and to the current pair otherwise.
@@ -804,7 +804,7 @@ interface ITickets {
     /// - `ticketId` must have been issued; otherwise reverts with `UnknownTicket`.
     /// - It must hold money on hold with a second half, or be an open bring home, and that half must be owed or have
     ///   sends left; otherwise reverts with `SecondHalfNotOwed`.
-    /// - `wallet` must have the key of the half's wallet; otherwise reverts with `ValidationBodyMismatch`.
+    /// - `wallet` must have the key of the half's wallet; otherwise reverts with `TicketMismatch`.
     /// - The token must not be paused, and `wallet`'s chain and the sender's chain not blocked; otherwise reverts
     ///   with `TokenPaused` or `AwayChainBlocked`. A hostile change does not stop a half: it goes to its pinned peer.
     /// - A send again only at or after its fixed time; otherwise reverts with `SendNotDue`.
@@ -833,7 +833,7 @@ interface ITickets {
     /// - The caller must hold the role bound to this selector by the AccessManager.
     /// - `amount` not zero; otherwise reverts with `ZeroValue`.
     /// - `awayWallet` canonical and on another chain; otherwise `NonCanonicalInteroperableAddress` or
-    ///   `NotASatelliteWallet`.
+    ///   `NotAnAwayWallet`.
     /// - The token not paused, otherwise `TokenPaused`; the wallet's chain not blocked, otherwise `AwayChainBlocked`;
     ///   and a waiting time set for it, otherwise `WaitingTimeNotSet`. A hostile change running on it does not hold
     ///   a bring home.
@@ -844,7 +844,7 @@ interface ITickets {
     /// - The id not yet recorded; otherwise reverts with `TicketAlreadyWritten`.
     /// - The wallet's chain open on the token; otherwise the token reverts with `ChainNotOpen`.
     ///
-    /// Emits `TicketWritten`, the token's `ReservedForValidation`, `SecondHalfSent`, then the token's `HalfPinned`
+    /// Emits `TicketWritten`, the token's `ReservedForTicket`, `SecondHalfSent`, then the token's `HalfPinned`
     /// and `ProtocolMessageSent`.
     /// @param awayWallet ERC-7930 interoperable address of the away wallet to burn from.
     /// @param amount The most the away token burns.
@@ -915,11 +915,11 @@ interface ITickets {
     ///   home wallet's move, waiting for approval or opened and never sent, ends through `cancelTickets`.
     /// - The token not paused; otherwise reverts with `TokenPaused`.
     /// - A stored receipt for `ticketId`, which home applies, with that chain not blocked; otherwise reverts with
-    ///   `ValidationBodyMismatch` (a receipt home would refuse as bad, or keep waiting, is never taken from a read) or
+    ///   `TicketMismatch` (a receipt home would refuse as bad, or keep waiting, is never taken from a read) or
     ///   `AwayChainBlocked`.
     /// With no stored receipt, the away chain's own clock decides; a receipt waiting at home on the closed route can
     /// never be applied, so it does not hold the close:
-    /// - `receiver` with the key of the ticket's receiver; otherwise reverts with `ValidationBodyMismatch`.
+    /// - `receiver` with the key of the ticket's receiver; otherwise reverts with `TicketMismatch`.
     /// - One of the cases above; otherwise reverts with `TicketNotCancellable`.
     /// - For an open move or one waiting for approval, no hostile change running on its chain; otherwise reverts with
     ///   `HostileChangeNotOver`. For any other case, neither the half's chain nor the sender's chain blocked;
@@ -979,11 +979,11 @@ interface ITickets {
     /// - `receipt` must be the one waiting under `halfKey`; otherwise reverts with `NoWaitingReceipt`.
     /// - For a ticket home never sent, its own half is booked on hold with no destination, as at delivery; the
     ///   sender's away balance and the uncounted credit it may carry must cover it, otherwise
-    ///   `InsufficientBridgedBalance`.
+    ///   `InsufficientAwayBalance`.
     /// - The token must not be paused; otherwise reverts with `TokenPaused`.
     /// - Its away chain must not be blocked; otherwise reverts with `AwayChainBlocked`.
     /// - For the own half of a ticket home sent, or a bring home's burn receipt, the sender's away balance must cover
-    ///   the amount; otherwise reverts with `InsufficientBridgedBalance`. Any other half's money is already on hold at
+    ///   the amount; otherwise reverts with `InsufficientAwayBalance`. Any other half's money is already on hold at
     ///   home.
     /// - The route check of {ITREXMessaging-checkReceiptOrigin} must pass; otherwise the token reverts with its
     ///   error.

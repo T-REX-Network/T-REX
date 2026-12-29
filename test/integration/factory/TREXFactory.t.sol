@@ -143,7 +143,7 @@ contract TREXFactoryTest is TREXSuiteTest {
         trexFactory.deployTREXSuite("salt2", tokenDetails, claimDetails);
     }
 
-    // Validation Tests
+    // Ticket Tests
     function test_deployTREXSuite_RevertWhen_SaltAlreadyUsed() public {
         ITREXFactory.TokenDetails memory tokenDetails = _createEmptyTokenDetails();
         ITREXFactory.ClaimDetails memory claimDetails = _createEmptyClaimDetails();

@@ -180,7 +180,7 @@ contract ModuleChangesUnderTicketsTest is InteropSuiteTest {
     /* ----- Helpers ----- */
 
     function _askOneTicket() private returns (bytes32) {
-        return _requestValidation(address(aliceIdentity), aliceSat, bobSat, 10, 100);
+        return _requestTicket(address(aliceIdentity), aliceSat, bobSat, 10, 100);
     }
 
     function _bindTheApprovalModule() private {

@@ -51,17 +51,17 @@ import { IToken } from "contracts/token/IToken.sol";
 contract TokenLibrariesAbiUnitTest is Test {
 
     function test_events_MatchTheLibraryDefinitions() public pure {
-        assertEq(IToken.ReservedForValidation.selector, EventsLib.ReservedForValidation.selector);
-        assertEq(IToken.ReleasedFromValidation.selector, EventsLib.ReleasedFromValidation.selector);
-        assertEq(IToken.HeldInTransit.selector, EventsLib.HeldInTransit.selector);
-        assertEq(IToken.BridgedTransfer.selector, EventsLib.BridgedTransfer.selector);
+        assertEq(IToken.ReservedForTicket.selector, EventsLib.ReservedForTicket.selector);
+        assertEq(IToken.ReleasedFromTicket.selector, EventsLib.ReleasedFromTicket.selector);
+        assertEq(IToken.PutOnHold.selector, EventsLib.PutOnHold.selector);
+        assertEq(IToken.MovedToAwayWallet.selector, EventsLib.MovedToAwayWallet.selector);
     }
 
     function test_errors_MatchTheLibraryDefinitions() public pure {
-        assertEq(IToken.InsufficientBridgedBalance.selector, ErrorsLib.InsufficientBridgedBalance.selector);
+        assertEq(IToken.InsufficientAwayBalance.selector, ErrorsLib.InsufficientAwayBalance.selector);
         assertEq(IToken.NonCanonicalInteroperableAddress.selector, ErrorsLib.NonCanonicalInteroperableAddress.selector);
-        assertEq(IToken.NotASatelliteWallet.selector, ErrorsLib.NotASatelliteWallet.selector);
-        assertEq(IToken.TransitAlreadyHeld.selector, ErrorsLib.TransitAlreadyHeld.selector);
+        assertEq(IToken.NotAnAwayWallet.selector, ErrorsLib.NotAnAwayWallet.selector);
+        assertEq(IToken.AlreadyOnHold.selector, ErrorsLib.AlreadyOnHold.selector);
         assertEq(IToken.PeerChanged.selector, ErrorsLib.PeerChanged.selector);
         assertEq(IToken.UnverifiedWallet.selector, ErrorsLib.UnverifiedWallet.selector);
         assertEq(IToken.NoTokenToRecover.selector, ErrorsLib.NoTokenToRecover.selector);

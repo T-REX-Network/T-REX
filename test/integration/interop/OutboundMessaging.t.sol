@@ -63,7 +63,7 @@ contract OutboundMessagingTest is InteropSuiteTest {
     bytes32 solana = MessageTypesLib.chainKey(bytes2(0x0002), hex"01");
 
     bytes32 ticketId = bytes32(uint256(1));
-    bytes validationBody = abi.encode(uint256(1), "validation");
+    bytes ticketBody = abi.encode(uint256(1), "ticket");
 
     bytes aliceSat;
 
@@ -108,18 +108,18 @@ contract OutboundMessagingTest is InteropSuiteTest {
             half: 1,
             answer: MessageTypesLib.ReceiptAnswer.Executed
         });
-        gateway.relay(_liteSettles(gateway, token, receipt));
+        gateway.relay(_liteSendsReceipt(gateway, token, receipt));
     }
 
     function _dispatch(bytes32 id, bytes32 chainKey) private returns (bytes32) {
         vm.prank(compliance);
-        return token.sendOnTicketRoute(chainKey, id, validationBody);
+        return token.sendOnTicketRoute(chainKey, id, ticketBody);
     }
 
     /* ----- Happy path ----- */
 
-    /// @dev The peer is the token's own address on the satellite, not on the reference chain.
-    function testComplianceDispatchesAValidationToItsLiteOnTheSatellite() public {
+    /// @dev The peer is the token's own address on the away chain, not on the home chain.
+    function testComplianceDispatchesATicketToItsLiteOnTheSatellite() public {
         _dispatch(ticketId, satellite);
 
         assertEq(gateway.queueLength(), 1);
@@ -135,7 +135,7 @@ contract OutboundMessagingTest is InteropSuiteTest {
 
         assertEq(messageType, uint8(MessageTypesLib.Message.TICKET));
         assertEq(version, MessageTypesLib.VERSION);
-        assertEq(body, validationBody);
+        assertEq(body, ticketBody);
     }
 
     function testEverySendAnnouncesItsTypeChainAndSendId() public {
@@ -154,7 +154,7 @@ contract OutboundMessagingTest is InteropSuiteTest {
 
     /* ----- Route snapshot ----- */
 
-    function testDispatchPinsTheRouteForTheValidation() public {
+    function testDispatchPinsTheRouteForTheTicket() public {
         vm.expectEmit(true, true, false, true, address(token));
         emit EventsLib.HalfPinned(ticketId, satellite, address(gateway));
 
@@ -163,7 +163,7 @@ contract OutboundMessagingTest is InteropSuiteTest {
         assertEq(_pinnedBridgeOf(ticketId), address(gateway));
     }
 
-    /// @dev A lost message may be re-sent: same validation, same chain, same gateway.
+    /// @dev A lost message may be re-sent: same ticket, same chain, same gateway.
     function testRedispatchThroughThePinnedGatewayIsAllowed() public {
         _dispatch(ticketId, satellite);
         _dispatch(ticketId, satellite);
@@ -198,7 +198,7 @@ contract OutboundMessagingTest is InteropSuiteTest {
         assertEq(gateway.queueLength(), 1);
         (uint8 messageType,, bytes memory body) = abi.decode(gateway.queuedMessage(0).payload, (uint8, uint8, bytes));
         assertEq(messageType, uint8(MessageTypesLib.Message.MOVE_OUT));
-        MessageTypesLib.MoveOutMessage memory moveOut = MessageTypesLib.decodeMintInstruction(body);
+        MessageTypesLib.MoveOutMessage memory moveOut = MessageTypesLib.decodeMoveOut(body);
         assertEq(moveOut.ticketId, moveOutId);
         assertEq(moveOut.half, 1);
         assertEq(moveOut.toWallet, aliceSat);
@@ -287,11 +287,11 @@ contract OutboundMessagingTest is InteropSuiteTest {
     function testDispatchRevertsForAnUnauthorizedCaller() public {
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.SenderNotCompliance.selector, alice));
         vm.prank(alice);
-        token.sendOnTicketRoute(satellite, ticketId, validationBody);
+        token.sendOnTicketRoute(satellite, ticketId, ticketBody);
 
         vm.expectRevert(ErrorsLib.OnlyBoundCompliance.selector);
         vm.prank(alice);
-        token.sendOnReceiptRoute(satellite, ticketId, MessageTypesLib.Message.MOVE_OUT, validationBody);
+        token.sendOnReceiptRoute(satellite, ticketId, MessageTypesLib.Message.MOVE_OUT, ticketBody);
 
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, alice));
         vm.prank(alice);
@@ -300,15 +300,15 @@ contract OutboundMessagingTest is InteropSuiteTest {
         assertEq(gateway.queueLength(), 0);
     }
 
-    /// @dev The agent brings home, never sends a validation: the body and the id it travels under are the
+    /// @dev The agent brings home, never sends a ticket: the body and the id it travels under are the
     ///      compliance's to author, and no role reaches past that.
-    function testAgentCannotDispatchAValidationEvenThoughItBringsHome() public {
+    function testAgentCannotDispatchATicketEvenThoughItBringsHome() public {
         _landMoveOut(_delegate(100), 100);
         _instruct(40);
 
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.SenderNotCompliance.selector, agent));
         vm.prank(agent);
-        token.sendOnTicketRoute(satellite, ticketId, validationBody);
+        token.sendOnTicketRoute(satellite, ticketId, ticketBody);
 
         assertEq(gateway.queueLength(), 3, "the move out, its receipt, the bring home");
         assertEq(_pinnedBridgeOf(ticketId), address(0));

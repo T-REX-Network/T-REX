@@ -223,7 +223,7 @@ abstract contract AccessManagerHelper is Test {
         platformManager.grantRole(_interopManagerRole(), account, NO_EXECUTION_DELAY);
     }
 
-    /// @notice Grants COMPLIANCE_MANAGER, which gates the validation policy setters on ModularCompliance.
+    /// @notice Grants COMPLIANCE_MANAGER, which gates the ticket policy setters on ModularCompliance.
     function _grantComplianceManagerRole(address account) internal {
         suiteManager.grantRole(_role(RolesLib.Role.COMPLIANCE_MANAGER), account, NO_EXECUTION_DELAY);
     }

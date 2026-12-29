@@ -60,7 +60,7 @@ import {
 } from "test/integration/mocks/CapabilityModules.sol";
 import { TokenReservationStub } from "test/unit/compliance/helpers/TokenReservationStub.sol";
 
-contract TicketsSettlementUnitTest is ModularComplianceBaseUnitTest {
+contract TicketsReceiptUnitTest is ModularComplianceBaseUnitTest {
 
     uint256 internal constant POLYGON = 137;
     uint256 internal constant OPTIMISM = 10;
@@ -111,13 +111,13 @@ contract TicketsSettlementUnitTest is ModularComplianceBaseUnitTest {
         // The wallet's room lives on the token now, so the mocked token address gets a stub with real
         // arithmetic for those few selectors; `vm.mockCall` still wins for everything mocked explicitly.
         vm.etch(token, address(new TokenReservationStub()).code);
-        TokenReservationStub(token).setBridgedBalance(fromSat, BRIDGED_BALANCE);
+        TokenReservationStub(token).setAwayBalance(fromSat, BRIDGED_BALANCE);
         // Both away chains have their receipt route open on the token, so a ticket toward them may be cancelled.
         TokenReservationStub(token).openReceiptRoute(polygon, makeAddr("polygonReceiptBridge"));
         TokenReservationStub(token).openReceiptRoute(optimism, makeAddr("optimismReceiptBridge"));
         _bind(fromSat, aliceIdentity);
         _bind(nativeBob, bobIdentity);
-        // A settlement to a native wallet resolves its owner again through the registry's native lookup.
+        // A receipt to a native wallet resolves its owner again through the registry's native lookup.
         vm.mockCall(registry, abi.encodeWithSignature("identity(address)", bob), abi.encode(bobIdentity));
         _bind(toSat, bobIdentity);
 
@@ -126,7 +126,7 @@ contract TicketsSettlementUnitTest is ModularComplianceBaseUnitTest {
 
     /* ----- Access ----- */
 
-    function test_handleSettlement_RevertWhen_CallerIsNotTheBoundToken() public {
+    function test_receiveReceipt_RevertWhen_CallerIsNotTheBoundToken() public {
         bytes32 id = _issue();
 
         vm.prank(stranger);
@@ -137,8 +137,8 @@ contract TicketsSettlementUnitTest is ModularComplianceBaseUnitTest {
     /* ----- Leg matching: a leg outside the issued terms is consumed with a verdict, never left deliverable ----- */
 
     /// @notice Wrong or missing wallets under the issued ask block hash: the Lite broke rule 6 on the body it was sent.
-    ///         Rejected, the chain paused, the validation untouched.
-    function test_handleSettlement_Success_WhenAWalletIsMissingOrForeign() public {
+    ///         Rejected, the chain paused, the ticket untouched.
+    function test_receiveReceipt_Success_WhenAWalletIsMissingOrForeign() public {
         bytes32 id = _issue();
 
         vm.startPrank(token);
@@ -151,7 +151,7 @@ contract TicketsSettlementUnitTest is ModularComplianceBaseUnitTest {
         _assertUntouched(id);
     }
 
-    function test_handleSettlement_Success_WhenTheOriginIsNotARecordedChain() public {
+    function test_receiveReceipt_Success_WhenTheOriginIsNotARecordedChain() public {
         bytes32 id = _issue();
 
         vm.prank(token);
@@ -162,7 +162,7 @@ contract TicketsSettlementUnitTest is ModularComplianceBaseUnitTest {
 
     /// @notice An amount outside the range of home's own copy breaks its terms: applied as it happened, and the
     ///         chain that sent it is to be blocked.
-    function test_handleSettlement_Success_WhenAmountIsOutsideTheBounds() public {
+    function test_receiveReceipt_Success_WhenAmountIsOutsideTheBounds() public {
         _track();
         bytes32 id = _issue();
 
@@ -178,7 +178,7 @@ contract TicketsSettlementUnitTest is ModularComplianceBaseUnitTest {
 
     /// @notice A receipt under another ask block hash answers a copy from a dropped home block. Above what that copy
     ///         allowed it breaks its terms: applied as it happened, the reservation released, the chain to be blocked.
-    function test_handleSettlement_Success_WhenAnOlderCopyBreaksItsTerms() public {
+    function test_receiveReceipt_Success_WhenAnOlderCopyBreaksItsTerms() public {
         _track();
         bytes32 id = _issue();
         bytes32 olderCopy = keccak256("a copy a reorg dropped");
@@ -198,9 +198,9 @@ contract TicketsSettlementUnitTest is ModularComplianceBaseUnitTest {
         assertEq(TokenReservationStub(token).reservedOf(fromSat), 0);
     }
 
-    /// @notice A chain the validation does not involve could not have executed anything under it: whatever ask
-    ///         block hash it names, its leg is rejected, never orphaned, so no peer can end another chain's validation.
-    function test_handleSettlement_Success_WhenAnUninvolvedChainNamesAnotherHash() public {
+    /// @notice A chain the ticket does not involve could not have executed anything under it: whatever ask
+    ///         block hash it names, its leg is rejected, never orphaned, so no peer can end another chain's ticket.
+    function test_receiveReceipt_Success_WhenAnUninvolvedChainNamesAnotherHash() public {
         bytes32 id = _issue();
 
         vm.prank(token);
@@ -224,7 +224,7 @@ contract TicketsSettlementUnitTest is ModularComplianceBaseUnitTest {
 
     /// @notice A receipt inside the terms of an older copy, under the away chain's per-ticket cap, is applied and
     ///         blocks nothing.
-    function test_handleSettlement_Success_WhenTheBodyDivergedButTheLegFitsTheTerms() public {
+    function test_receiveReceipt_Success_WhenTheBodyDivergedButTheLegFitsTheTerms() public {
         _track();
         mc.setTicketLimits(polygon, 90, 90);
         bytes32 id = _issue();
@@ -243,7 +243,7 @@ contract TicketsSettlementUnitTest is ModularComplianceBaseUnitTest {
     /* ----- Late receipts ----- */
 
     /// @notice A receipt after the cancel, above what a rule allows now, is applied and announced: nothing stops.
-    function test_handleSettlement_Success_WhenALateReconciliationBreachesARule() public {
+    function test_receiveReceipt_Success_WhenALateReconciliationBreachesARule() public {
         _track();
         bytes32 id = _issue();
         _discard(id);
@@ -267,7 +267,7 @@ contract TicketsSettlementUnitTest is ModularComplianceBaseUnitTest {
         assertEq(mc.pendingInOf(bobId), 0, "nothing released twice");
     }
 
-    function test_handleSettlement_Success_WhenADiscardedValidationReconcilesLate() public {
+    function test_receiveReceipt_Success_WhenADiscardedTicketReconcilesLate() public {
         _track();
         _bindCappedModule(1000);
         bytes32 id = _issue();
@@ -285,7 +285,7 @@ contract TicketsSettlementUnitTest is ModularComplianceBaseUnitTest {
         assertEq(mc.pendingOutOf(aliceId), 0);
     }
 
-    function test_handleSettlement_Success_WhenALateReconciliationBetweenOneIdentityNeverBreaches() public {
+    function test_receiveReceipt_Success_WhenALateReconciliationBetweenOneIdentityNeverBreaches() public {
         _track();
         _bindCappedModule(1);
         _bind(toSat, aliceIdentity);
@@ -299,7 +299,7 @@ contract TicketsSettlementUnitTest is ModularComplianceBaseUnitTest {
         assertEq(mc.positionOf(aliceId), BRIDGED_BALANCE, "a relocation moves no position");
     }
 
-    function test_handleSettlement_Success_WhenALateLegIsReplayed() public {
+    function test_receiveReceipt_Success_WhenALateLegIsReplayed() public {
         _track();
         bytes32 id = _issue();
         _discard(id);
@@ -313,9 +313,9 @@ contract TicketsSettlementUnitTest is ModularComplianceBaseUnitTest {
         assertEq(uint8(mc.statusOf(id)), uint8(ITickets.TicketStatus.Done));
     }
 
-    /* ----- Timely settlement ----- */
+    /* ----- Timely receipt ----- */
 
-    function test_handleSettlement_Success_WhenAPendingValidationSettles() public {
+    function test_receiveReceipt_Success_WhenAPendingTicketSettles() public {
         _track();
         address recorder = _bindAfterTransferModule();
         _bindAllowedAmountModule();
@@ -345,7 +345,7 @@ contract TicketsSettlementUnitTest is ModularComplianceBaseUnitTest {
         assertEq(RecordingModule(recorder).lastAmount(), 50);
     }
 
-    function test_handleSettlement_Success_WhenTheContextNamesTheRecordedParties() public {
+    function test_receiveReceipt_Success_WhenTheContextNamesTheRecordedParties() public {
         _track();
         address recorder = _bindAfterTransferModule();
         bytes32 id = _issue();
@@ -371,12 +371,12 @@ contract TicketsSettlementUnitTest is ModularComplianceBaseUnitTest {
         assertEq(toWallet, WalletKeyLib.canonicalKey(toSat));
         assertEq(amountMin, 50);
         assertEq(amountMax, 50);
-        assertEq(kind, MovementKindLib.CROSS_CHAIN, "a settlement is the cross-chain kind a tracker sees");
+        assertEq(kind, MovementKindLib.CROSS_CHAIN, "a receipt is the cross-chain kind a tracker sees");
         assertFalse(issuance);
     }
 
-    /// @notice The trackers are told who executed the validation: the spender it names.
-    function test_handleSettlement_Success_WhenTheContextNamesTheValidationSpender() public {
+    /// @notice The trackers are told who executed the ticket: the spender it names.
+    function test_receiveReceipt_Success_WhenTheContextNamesTheTicketSpender() public {
         _track();
         address recorder = _bindAfterTransferModule();
         bytes memory spender = InteroperableAddress.formatEvmV1(POLYGON, makeAddr("spender"));
@@ -391,9 +391,9 @@ contract TicketsSettlementUnitTest is ModularComplianceBaseUnitTest {
         assertEq(mc.ticketOf(id).spender, spender);
     }
 
-    /// @notice A settlement always moves the positions, and always tells the trackers. There is no mode in
+    /// @notice A receipt always moves the positions, and always tells the trackers. There is no mode in
     ///         which the compliance applies a movement without recording who now owns the tokens.
-    function test_handleSettlement_Success_WhenPositionsMoveAndModulesAreTold() public {
+    function test_receiveReceipt_Success_WhenPositionsMoveAndModulesAreTold() public {
         address recorder = _bindAfterTransferModule();
         _track();
         bytes32 id = _issue();
@@ -407,11 +407,11 @@ contract TicketsSettlementUnitTest is ModularComplianceBaseUnitTest {
         assertEq(RecordingModule(recorder).transferActionCalls(), 1, "the trackers are told");
     }
 
-    /// @notice A settlement on either end of the issued range is accepted: the bounds are inclusive.
-    function test_handleSettlement_Success_WhenTheAmountIsOnABound() public {
+    /// @notice A receipt on either end of the issued range is accepted: the bounds are inclusive.
+    function test_receiveReceipt_Success_WhenTheAmountIsOnABound() public {
         _track();
         bytes32 first = _issue();
-        // The first validation reserved its maximum against the sending wallet, so the second can only ask for
+        // The first ticket reserved its maximum against the sending wallet, so the second can only ask for
         // what is left of it.
         vm.prank(aliceIdentity);
         bytes32 second = mc.askToMove(fromSat, toSat, 5, BRIDGED_BALANCE - 90, "", _salt());
@@ -426,7 +426,7 @@ contract TicketsSettlementUnitTest is ModularComplianceBaseUnitTest {
         assertEq(mc.ticketOf(second).moved, secondMax, "settled at its maximum");
     }
 
-    function test_handleSettlement_Success_WhenTheNativeSideIsTheRecipient() public {
+    function test_receiveReceipt_Success_WhenTheNativeSideIsTheRecipient() public {
         _track();
         address recorder = _bindAfterTransferModule();
         vm.prank(aliceIdentity);
@@ -443,7 +443,7 @@ contract TicketsSettlementUnitTest is ModularComplianceBaseUnitTest {
         assertEq(toWallet, bytes32(uint256(uint160(bob))), "a native wallet is its padded address");
     }
 
-    function test_handleSettlement_Success_WhenTheLegClaimsTheReferenceChain() public {
+    function test_receiveReceipt_Success_WhenTheLegClaimsTheHomeChain() public {
         vm.prank(aliceIdentity);
         bytes32 id = mc.askToMove(fromSat, nativeBob, 10, 40, "", _salt());
 
@@ -455,7 +455,7 @@ contract TicketsSettlementUnitTest is ModularComplianceBaseUnitTest {
         _assertUntouched(id);
     }
 
-    function test_handleSettlement_Success_WhenPastTheReleaseDeadlineBeforeAnyDiscard() public {
+    function test_receiveReceipt_Success_WhenPastTheReleaseDeadlineBeforeAnyDiscard() public {
         _track();
         bytes32 id = _issue();
         vm.warp(ISSUED_AT + VALIDITY_WINDOW + POLYGON_WINDOW + 1);
@@ -581,7 +581,7 @@ contract TicketsSettlementUnitTest is ModularComplianceBaseUnitTest {
         );
     }
 
-    /// @dev Gives alice's identity the position her satellite wallet holds, the way a real deployment does:
+    /// @dev Gives alice's identity the position her away wallet holds, the way a real deployment does:
     ///  through the token's mint hook. The compliance keeps positions from the token's first mint, so there
     ///  is nothing to turn on.
     function _track() private {

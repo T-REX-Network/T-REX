@@ -9,34 +9,34 @@ import { ERC7786GatewayMock } from "test/integration/mocks/ERC7786GatewayMock.so
 import { DelegationRecallInvariants } from "test/invariant/DelegationRecall.invariants.t.sol";
 
 /// @title CrossChainFaultsInvariants
-/// @notice The harness of tickets, move outs and bring homes with the transport and the reference chain misbehaving.
+/// @notice The harness of tickets, move outs and bring homes with the transport and the home chain misbehaving.
 ///  On top of its transitions the fuzzer reorders deliveries, drops messages, delays them, delivers identical copies
-///  under new transport ids, and reorgs the reference chain, so lost, late, repeated and reordered messages and reorgs
+///  under new transport ids, and reorgs the home chain, so lost, late, repeated and reordered messages and reorgs
 ///  reach tickets, their receipts, asks for receipts, cancels, second halves and bring homes. Every invariant of the
 ///  base suite is checked under these faults as well, and at the end of each run everything left is delivered and
 ///  every request must end (L1, L3). Each fault a step injects must take effect: a reorder delivers both messages, a
 ///  copy is delivered, a drop drops.
 ///
-///  The reorg. `finalize` marks the reference chain's current state final. `reorg` throws away everything the
-///  reference chain did since and keeps everything the satellite did. A state snapshot taken by one call of an
+///  The reorg. `finalize` marks the home chain's current state final. `reorg` throws away everything the
+///  home chain did since and keeps everything the away chain did. A state snapshot taken by one call of an
 ///  invariant run does not outlive that call, so the only snapshot is the one `setUp` takes, and the final state is
 ///  rebuilt from it: every transition is journaled, the reorg reverts to the `setUp` state, runs the journal again up
-///  to the last `finalize`, and checks it arrived at the state that was final (MF-0). The satellite's transactions
+///  to the last `finalize`, and checks it arrived at the state that was final (MF-0). The away chain's transactions
 ///  since then, logged with the messages they consumed, are replayed on top. A message sent by a final state is
 ///  replayed from its own queue entry, so it stays delivered once; one sent in the reorged window no longer exists
-///  and is replayed from a copy. Time does not go back. What the reference chain did in the reorged window is lost,
+///  and is replayed from a copy. Time does not go back. What the home chain did in the reorged window is lost,
 ///  as when a reorg drops its transactions for good: messages it sent then are gone, messages it received then can be
 ///  delivered again.
 ///
-///  The relayer waits for finality: a message from the reference chain reaches the satellite only once the state that
+///  The relayer waits for finality: a message from the home chain reaches the away chain only once the state that
 ///  sent it is final. That is the rule that keeps the invariants true under a reorg; the test
 ///  `test_aDeliveryBeforeFinalityBreaksTheSatelliteBound` shows what happens without it.
 ///
 ///   MF-0  every reorg went back to the state that was final
-///   MF-1  positionOf(identity) + tickets executed into its away wallet not applied == native balance + satellite
+///   MF-1  positionOf(identity) + tickets executed into its away wallet not applied == native balance + away chain
 ///         balance + amounts held in flight: move outs on hold not minted yet, what left its away wallet on the
-///         satellite whose receipt home has not applied, and its tickets on hold
-///   MF-2  no satellite wallet holds more than the reference chain counts for it: its away balance, its move outs on
+///         away chain whose receipt home has not applied, and its tickets on hold
+///   MF-2  no away wallet holds more than the home chain counts for it: its away balance, its move outs on
 ///         hold and the tickets executed into it whose receipt home has not applied
 ///   MF-3  delivering an identical copy of a message already delivered changes no balance, position, total or pause
 contract CrossChainFaultsInvariants is DelegationRecallInvariants {
@@ -45,7 +45,7 @@ contract CrossChainFaultsInvariants is DelegationRecallInvariants {
     /// @dev Half the delays stay this short, so a ticket can still be executed and a half minted inside its window.
     uint256 internal constant MAX_SHORT_DELAY = 10 minutes;
 
-    /// @dev What a satellite transaction was: a message it consumed, a receipt it sent again, or a ticket its holder
+    /// @dev What an away chain transaction was: a message it consumed, a receipt it sent again, or a ticket its holder
     ///  executed.
     enum SatelliteActionKind {
         Delivery,
@@ -53,10 +53,10 @@ contract CrossChainFaultsInvariants is DelegationRecallInvariants {
         Execution
     }
 
-    /// @dev A satellite transaction since the last final state, replayed after a reorg. `payload` and `sender` are
-    ///  those of the message the satellite consumed and `queueIndex` the queue entry it was delivered from;
-    ///  `ticketId` and `half` name the receipt the satellite sent again; `ticketId`, `amount` and `sender` name the
-    ///  ticket executed, for how much and by whom; `at` is the satellite's clock when it acted, since what an away
+    /// @dev An away chain transaction since the last final state, replayed after a reorg. `payload` and `sender` are
+    ///  those of the message the away chain consumed and `queueIndex` the queue entry it was delivered from;
+    ///  `ticketId` and `half` name the receipt the away chain sent again; `ticketId`, `amount` and `sender` name the
+    ///  ticket executed, for how much and by whom; `at` is the away chain's clock when it acted, since what an away
     ///  token does with a ticket or a half depends on it.
     struct SatelliteAction {
         SatelliteActionKind kind;
@@ -244,21 +244,21 @@ contract CrossChainFaultsInvariants is DelegationRecallInvariants {
         if (_fingerprint() != before) duplicateChangedState = true;
     }
 
-    /// @notice The reference chain's current state becomes final.
+    /// @notice The home chain's current state becomes final.
     function finalize() external journaled {
         _finalize();
     }
 
-    /// @notice Reorgs the reference chain back to its last final state, keeping what the satellite did since.
+    /// @notice Reorgs the home chain back to its last final state, keeping what the away chain did since.
     function reorg() external {
         _reorg();
     }
 
-    /* ----- The satellite's transactions, replayed by a reorg. Not fuzzed. ----- */
+    /* ----- The away chain's transactions, replayed by a reorg. Not fuzzed. ----- */
 
-    /// @notice The satellite consumed this message before the reorg and consumes it again after it: from the queue
+    /// @notice The away chain consumed this message before the reorg and consumes it again after it: from the queue
     ///  entry it came from when a final state sent it, from a copy when the entry went with the reorged window.
-    ///  The satellite's transaction is final at the time it ran, so it runs again on the satellite's clock of then.
+    ///  The away chain's transaction is final at the time it ran, so it runs again on the away chain's clock of then.
     function replayedDelivery(address sender, bytes calldata payload, uint256 queueIndex, uint256 at)
         external
         journaled
@@ -276,13 +276,13 @@ contract CrossChainFaultsInvariants is DelegationRecallInvariants {
         vm.warp(currentTime);
     }
 
-    /// @notice The satellite resent this receipt before the reorg and resends it again after it.
+    /// @notice The away chain resent this receipt before the reorg and resends it again after it.
     function replayedReceiptResend(bytes32 ticketId, uint8 half) external journaled {
         _resendStoredReceipt(ticketId, half);
     }
 
-    /// @notice The holder executed this ticket on the satellite before the reorg and executes it again after it, on
-    ///  the satellite's clock of then.
+    /// @notice The holder executed this ticket on the away chain before the reorg and executes it again after it, on
+    ///  the away chain's clock of then.
     function replayedExecution(bytes32 ticketId, uint256 amount, address executor, uint256 at) external journaled {
         uint256 currentTime = block.timestamp;
         vm.warp(at);
@@ -312,10 +312,10 @@ contract CrossChainFaultsInvariants is DelegationRecallInvariants {
         }
     }
 
-    /// @dev The reference chain counts a move out on hold until its receipt lands, and a ticket's move until its
-    ///  receipt lands, so what a satellite wallet holds is covered by its away balance, its move outs on hold and the
+    /// @dev The home chain counts a move out on hold until its receipt lands, and a ticket's move until its
+    ///  receipt lands, so what an away wallet holds is covered by its away balance, its move outs on hold and the
     ///  tickets executed into it.
-    function invariant_MF2_noSatelliteHoldsWhatTheReferenceChainDoesNotCount() public view {
+    function invariant_MF2_noSatelliteHoldsWhatTheHomeChainDoesNotCount() public view {
         for (uint256 i = 0; i < ACTORS; i++) {
             uint256 counted = token.awayBalanceOf(satellites[i]) + _onHoldFor(i) + _ticketsIntoNotApplied(i);
             assertLe(lite.balanceOf(satellites[i]), counted, "MF-2");
@@ -328,8 +328,8 @@ contract CrossChainFaultsInvariants is DelegationRecallInvariants {
 
     /* ----- Demonstration ----- */
 
-    /// @notice The same reorg, with a relayer that does not wait for finality: the satellite mints a move out the
-    ///  reorg then removes from the reference chain, and holds tokens the reference chain no longer counts. MF-2 itself
+    /// @notice The same reorg, with a relayer that does not wait for finality: the away chain mints a move out the
+    ///  reorg then removes from the home chain, and holds tokens the home chain no longer counts. MF-2 itself
     ///  catches it, which is the negative control of the invariant run.
     function test_aDeliveryBeforeFinalityBreaksTheSatelliteBound() public {
         deliverBeforeFinality = true;
@@ -347,10 +347,10 @@ contract CrossChainFaultsInvariants is DelegationRecallInvariants {
         );
         assertEq(lite.balanceOf(satellites[0]), STARTING_AWAY_BALANCE + 100, "the satellite still holds it");
         vm.expectRevert();
-        this.invariant_MF2_noSatelliteHoldsWhatTheReferenceChainDoesNotCount();
+        this.invariant_MF2_noSatelliteHoldsWhatTheHomeChainDoesNotCount();
     }
 
-    /// @notice With the relayer waiting for finality, the move out lost in the reorg never reached the satellite.
+    /// @notice With the relayer waiting for finality, the move out lost in the reorg never reached the away chain.
     function test_aDeliveryAfterFinalitySurvivesTheReorg() public {
         this.moveOut(0, 100);
         uint256 moveOutEntry = gateway.queueLength() - 1;
@@ -375,7 +375,7 @@ contract CrossChainFaultsInvariants is DelegationRecallInvariants {
             token.awayBalanceOf(satellites[0]), STARTING_AWAY_BALANCE + 100, "the replayed receipt lands the move out"
         );
         invariant_MF1_eachHolderIsTheReferenceSatelliteAndHeldAmounts();
-        invariant_MF2_noSatelliteHoldsWhatTheReferenceChainDoesNotCount();
+        invariant_MF2_noSatelliteHoldsWhatTheHomeChainDoesNotCount();
     }
 
     /// @notice A reference-chain receipt in the reorged window is undone, and the message can be delivered again.
@@ -395,7 +395,7 @@ contract CrossChainFaultsInvariants is DelegationRecallInvariants {
 
         assertFalse(reorgMissedTheFinalState);
         assertEq(
-            token.awayBalanceOf(satellites[0]), STARTING_AWAY_BALANCE + 100, "the settlement was in the reorged window"
+            token.awayBalanceOf(satellites[0]), STARTING_AWAY_BALANCE + 100, "the receipt was in the reorged window"
         );
         assertEq(lite.balanceOf(satellites[0]), STARTING_AWAY_BALANCE + 60, "the satellite burn stands");
         this.relay(gateway.queueLength() - 1);
@@ -406,7 +406,7 @@ contract CrossChainFaultsInvariants is DelegationRecallInvariants {
     }
 
     /// @notice A second reorg goes back to the same final state as the first, and a reorg after it to the state made
-    ///  final in between: what the satellite did is carried through each of them.
+    ///  final in between: what the away chain did is carried through each of them.
     function test_aReorgAfterAReorgGoesBackToTheLastFinalState() public {
         uint256 bobHomeBalance = token.balanceOf(bob);
         this.moveOut(0, 100);
@@ -430,7 +430,7 @@ contract CrossChainFaultsInvariants is DelegationRecallInvariants {
         assertEq(token.awayBalanceOf(satellites[0]), STARTING_AWAY_BALANCE + 100);
         assertEq(lite.balanceOf(satellites[0]), STARTING_AWAY_BALANCE + 100);
         invariant_MF1_eachHolderIsTheReferenceSatelliteAndHeldAmounts();
-        invariant_MF2_noSatelliteHoldsWhatTheReferenceChainDoesNotCount();
+        invariant_MF2_noSatelliteHoldsWhatTheHomeChainDoesNotCount();
     }
 
     /* ----- Private ----- */
@@ -512,7 +512,7 @@ contract CrossChainFaultsInvariants is DelegationRecallInvariants {
         this.replayedDelivery(action.sender, action.payload, action.queueIndex, action.at);
     }
 
-    /// @dev Delivers a queue entry not yet delivered. A message for the satellite is held back until the state that
+    /// @dev Delivers a queue entry not yet delivered. A message for the away chain is held back until the state that
     ///  sent it is final, and is logged for replay once delivered.
     /// @return delivered whether the entry was delivered by this call
     function _relayOnce(uint256 index) internal returns (bool delivered) {
@@ -522,7 +522,7 @@ contract CrossChainFaultsInvariants is DelegationRecallInvariants {
         if (delivered && _toSatellite(message.recipient)) _logDelivery(message.sender, message.payload, index);
     }
 
-    /// @dev Whether a queue entry can be delivered now: not delivered, not dropped, and, for the satellite, sent by a
+    /// @dev Whether a queue entry can be delivered now: not delivered, not dropped, and, for the away chain, sent by a
     ///  final state.
     function _canBeDeliveredNow(uint256 index) internal view returns (bool) {
         ERC7786GatewayMock.QueuedMessage memory message = gateway.queuedMessage(index);
@@ -619,8 +619,8 @@ contract CrossChainFaultsInvariants is DelegationRecallInvariants {
         return InteroperableAddress.formatEvmV1(POLYGON, address(lite));
     }
 
-    /// @dev What actor `actor` holds in flight: move outs on hold not minted on the satellite yet, what left its away
-    ///  wallet on the satellite whose receipt home has not applied, and its tickets on hold.
+    /// @dev What actor `actor` holds in flight: move outs on hold not minted on the away chain yet, what left its away
+    ///  wallet on the away chain whose receipt home has not applied, and its tickets on hold.
     function _heldFor(uint256 actor) internal view returns (uint256 held) {
         held = _leftNotApplied(actor);
         for (uint256 i = 1; i < moveOutIds.length; i++) {

@@ -73,16 +73,15 @@ contract PinnedOriginTest is InteropSuiteTest {
         _openEvmChain(token, POLYGON, address(gateway));
 
         vm.prank(compliance);
-        token.sendOnTicketRoute(satellite, inFlight, abi.encode("validation"));
+        token.sendOnTicketRoute(satellite, inFlight, abi.encode("ticket"));
 
         vm.prank(agent);
         token.unpause();
     }
 
-    function _settlementFrom(address author, bytes32 ticketId) private returns (uint256) {
-        return _queue(
-            gateway, author, token, MessageTypesLib.encodeSettlement(_sameChainSettlement(ticketId, POLYGON, amount))
-        );
+    function _receiptFrom(address author, bytes32 ticketId) private returns (uint256) {
+        return
+            _queue(gateway, author, token, MessageTypesLib.encodeReceipt(_sameChainReceipt(ticketId, POLYGON, amount)));
     }
 
     function _changePeer() private {
@@ -92,7 +91,7 @@ contract PinnedOriginTest is InteropSuiteTest {
 
     /// @dev The receipt got through the transport and reached the compliance, which announces it.
     function _expectHandled(bytes32 ticketId) private {
-        MessageTypesLib.ReceiptMessage memory receipt = _sameChainSettlement(ticketId, POLYGON, amount);
+        MessageTypesLib.ReceiptMessage memory receipt = _sameChainReceipt(ticketId, POLYGON, amount);
         vm.expectEmit(true, true, false, true, compliance);
         emit EventsLib.ReceiptReceived(satellite, ticketId, receipt.from, receipt.to, receipt.amount);
     }
@@ -108,7 +107,7 @@ contract PinnedOriginTest is InteropSuiteTest {
     /* ----- A peer change ----- */
 
     function testThePreviousPeerStillSettlesWhatItWasSent() public {
-        uint256 index = _settlementFrom(address(token), inFlight);
+        uint256 index = _receiptFrom(address(token), inFlight);
         _changePeer();
 
         _expectHandled(inFlight);
@@ -117,7 +116,7 @@ contract PinnedOriginTest is InteropSuiteTest {
 
     function test_receiveMessage_acceptsAReceiptFromTheCurrentPeer_whenTheHalfIsPinnedToThePreviousOne() public {
         _changePeer();
-        uint256 index = _settlementFrom(newLite, inFlight);
+        uint256 index = _receiptFrom(newLite, inFlight);
 
         _expectHandled(inFlight);
         gateway.relay(index);
@@ -127,7 +126,7 @@ contract PinnedOriginTest is InteropSuiteTest {
     function testAPeerThatIsNeitherPinnedNorCurrentIsRefused() public {
         _changePeer();
         address strangerLite = makeAddr("strangerLite");
-        uint256 index = _settlementFrom(strangerLite, inFlight);
+        uint256 index = _receiptFrom(strangerLite, inFlight);
 
         _expectNotPeer(strangerLite);
         gateway.relay(index);
@@ -139,18 +138,18 @@ contract PinnedOriginTest is InteropSuiteTest {
         _changePeer();
 
         vm.prank(compliance);
-        token.sendOnTicketRoute(satellite, inFlight, abi.encode("validation"));
+        token.sendOnTicketRoute(satellite, inFlight, abi.encode("ticket"));
 
         uint256 last = gateway.queueLength() - 1;
         assertEq(gateway.queuedMessage(last).recipient, InteroperableAddress.formatEvmV1(POLYGON, address(token)));
     }
 
     /// @dev Once the change window is over, a half never sent follows the current peer only.
-    function testAnUnpinnedSettlementFollowsTheCurrentPeer() public {
+    function testAnUnpinnedReceiptFollowsTheCurrentPeer() public {
         _changePeer();
         vm.warp(block.timestamp + 4 * POLYGON_WINDOW);
-        uint256 fromPrevious = _settlementFrom(address(token), neverDispatched);
-        uint256 fromCurrent = _settlementFrom(newLite, neverDispatched);
+        uint256 fromPrevious = _receiptFrom(address(token), neverDispatched);
+        uint256 fromCurrent = _receiptFrom(newLite, neverDispatched);
 
         _expectNotPeer(address(token));
         gateway.relay(fromPrevious);
@@ -161,16 +160,16 @@ contract PinnedOriginTest is InteropSuiteTest {
 
     /* ----- Closing the chain ----- */
 
-    function testAClosedChainRefusesAPinnedSettlement() public {
-        uint256 index = _settlementFrom(address(token), inFlight);
+    function testAClosedChainRefusesAPinnedReceipt() public {
+        uint256 index = _receiptFrom(address(token), inFlight);
         _closeEvmChain(token, POLYGON);
 
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ChainNotOpen.selector, satellite));
         gateway.relay(index);
     }
 
-    function testReopeningTheChainLetsThePinnedSettlementLand() public {
-        uint256 index = _settlementFrom(address(token), inFlight);
+    function testReopeningTheChainLetsThePinnedReceiptLand() public {
+        uint256 index = _receiptFrom(address(token), inFlight);
         _closeEvmChain(token, POLYGON);
 
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ChainNotOpen.selector, satellite));

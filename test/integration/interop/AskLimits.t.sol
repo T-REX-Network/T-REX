@@ -42,8 +42,8 @@ contract AskLimitsTest is InteropSuiteTest {
         uint32 asksPerWindow = 2;
         _setLimits(100, asksPerWindow, 1);
         uint256 windowStartedAt = block.timestamp;
-        _requestValidation(address(aliceIdentity), aliceSat, charlieSat, 1, 10);
-        _requestValidation(address(aliceIdentity), aliceSat, charlieSat, 1, 10);
+        _requestTicket(address(aliceIdentity), aliceSat, charlieSat, 1, 10);
+        _requestTicket(address(aliceIdentity), aliceSat, charlieSat, 1, 10);
 
         vm.warp(windowStartedAt + ASK_WINDOW - 1);
         vm.prank(address(aliceIdentity));
@@ -51,7 +51,7 @@ contract AskLimitsTest is InteropSuiteTest {
         boundCompliance.askToMove(aliceSat, charlieSat, 1, 10, "", _salt());
 
         vm.warp(windowStartedAt + ASK_WINDOW);
-        bytes32 nextWindowAsk = _requestValidation(address(aliceIdentity), aliceSat, charlieSat, 1, 10);
+        bytes32 nextWindowAsk = _requestTicket(address(aliceIdentity), aliceSat, charlieSat, 1, 10);
         assertEq(uint8(boundCompliance.statusOf(nextWindowAsk)), uint8(ITickets.TicketStatus.Open));
     }
 
@@ -60,14 +60,14 @@ contract AskLimitsTest is InteropSuiteTest {
     function test_askToMove_stillWorksForOthers_whenOneIdentityAsksRepeatedly() public {
         uint32 asksPerWindow = 3;
         _setLimits(100, asksPerWindow, 1);
-        _requestValidation(address(aliceIdentity), aliceSat, aliceOtherSat, 1, 10);
-        _requestValidation(address(aliceIdentity), aliceSat, aliceOtherSat, 1, 10);
-        _requestValidation(address(aliceIdentity), aliceSat, aliceOtherSat, 1, 10);
+        _requestTicket(address(aliceIdentity), aliceSat, aliceOtherSat, 1, 10);
+        _requestTicket(address(aliceIdentity), aliceSat, aliceOtherSat, 1, 10);
+        _requestTicket(address(aliceIdentity), aliceSat, aliceOtherSat, 1, 10);
         vm.prank(address(aliceIdentity));
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.AskLimitReached.selector, address(aliceIdentity)));
         boundCompliance.askToMove(aliceSat, aliceOtherSat, 1, 10, "", _salt());
 
-        bytes32 bobsTicket = _requestValidation(address(bobIdentity), bobSat, charlieSat, 1, 10);
+        bytes32 bobsTicket = _requestTicket(address(bobIdentity), bobSat, charlieSat, 1, 10);
         _cancelUnanswered(bobsTicket, charlieSat, "");
 
         assertEq(uint8(boundCompliance.statusOf(bobsTicket)), uint8(ITickets.TicketStatus.Cancelled));
@@ -86,8 +86,8 @@ contract AskLimitsTest is InteropSuiteTest {
         assertEq(boundCompliance.askLimitOf(address(aliceIdentity)), alicesOwnLimit);
         assertEq(boundCompliance.askLimitOf(address(bobIdentity)), tokenLimit, "others keep the token's limit");
 
-        _requestValidation(address(aliceIdentity), aliceSat, charlieSat, 1, 10);
-        _requestValidation(address(aliceIdentity), aliceSat, charlieSat, 1, 10);
+        _requestTicket(address(aliceIdentity), aliceSat, charlieSat, 1, 10);
+        _requestTicket(address(aliceIdentity), aliceSat, charlieSat, 1, 10);
         vm.prank(address(aliceIdentity));
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.AskLimitReached.selector, address(aliceIdentity)));
         boundCompliance.askToMove(aliceSat, charlieSat, 1, 10, "", _salt());
@@ -104,18 +104,18 @@ contract AskLimitsTest is InteropSuiteTest {
     function test_askToMove_reverts_when_theIdentityHasTooManyOpenTickets() public {
         uint32 openTicketsPerIdentity = 1;
         _setLimits(openTicketsPerIdentity, 1000, 1);
-        bytes32 first = _requestValidation(address(aliceIdentity), aliceSat, charlieSat, 1, 10);
+        bytes32 first = _requestTicket(address(aliceIdentity), aliceSat, charlieSat, 1, 10);
 
         vm.prank(address(aliceIdentity));
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.TooManyOpenTickets.selector, address(aliceIdentity)));
         boundCompliance.askToMove(aliceSat, charlieSat, 1, 10, "", _salt());
 
         _cancelUnanswered(first, charlieSat, "");
-        bytes32 second = _requestValidation(address(aliceIdentity), aliceSat, charlieSat, 1, 10);
+        bytes32 second = _requestTicket(address(aliceIdentity), aliceSat, charlieSat, 1, 10);
 
-        polygonBridge.relay(_liteSettles(polygonBridge, token, _settlement(second, aliceSat, charlieSat, 10)));
+        polygonBridge.relay(_liteSendsReceipt(polygonBridge, token, _receipt(second, aliceSat, charlieSat, 10)));
         assertEq(uint8(boundCompliance.statusOf(second)), uint8(ITickets.TicketStatus.Done));
-        bytes32 third = _requestValidation(address(aliceIdentity), aliceSat, charlieSat, 1, 10);
+        bytes32 third = _requestTicket(address(aliceIdentity), aliceSat, charlieSat, 1, 10);
         assertEq(uint8(boundCompliance.statusOf(third)), uint8(ITickets.TicketStatus.Open));
     }
 
@@ -158,7 +158,7 @@ contract AskLimitsTest is InteropSuiteTest {
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.BelowMinimumAmount.selector, askedMax, smallestAmount));
         boundCompliance.askToMove(aliceSat, charlieSat, 1, askedMax, "", _salt());
 
-        bytes32 atTheSmallest = _requestValidation(address(aliceIdentity), aliceSat, charlieSat, 1, smallestAmount);
+        bytes32 atTheSmallest = _requestTicket(address(aliceIdentity), aliceSat, charlieSat, 1, smallestAmount);
         assertEq(boundCompliance.ticketOf(atTheSmallest).amountMax, smallestAmount);
     }
 
@@ -177,7 +177,7 @@ contract AskLimitsTest is InteropSuiteTest {
     /// @notice Every receipt waits under the stop, and the one that answers the ticket may be among them: a cancel
     ///         otherwise due is refused.
     function test_cancelTickets_reverts_when_theTokenIsStopped() public {
-        bytes32 ticketId = _requestValidation(address(aliceIdentity), aliceSat, charlieSat, 1, 10);
+        bytes32 ticketId = _requestTicket(address(aliceIdentity), aliceSat, charlieSat, 1, 10);
         _askAndLetTheAskGoUnanswered(ticketId, charlieSat, "");
         vm.prank(agent);
         token.pause();
@@ -194,8 +194,8 @@ contract AskLimitsTest is InteropSuiteTest {
     /// @notice With asks paused no new ask is taken, while the tickets already out still end: a receipt lands, an ask
     ///         for a receipt goes out, and a cancel passes.
     function test_askToMove_reverts_when_asksArePaused() public {
-        bytes32 answered = _requestValidation(address(aliceIdentity), aliceSat, charlieSat, 1, 10);
-        bytes32 unanswered = _requestValidation(address(aliceIdentity), aliceSat, charlieSat, 1, 10);
+        bytes32 answered = _requestTicket(address(aliceIdentity), aliceSat, charlieSat, 1, 10);
+        bytes32 unanswered = _requestTicket(address(aliceIdentity), aliceSat, charlieSat, 1, 10);
 
         vm.expectEmit(false, false, false, true, address(boundCompliance));
         emit EventsLib.AsksPausedSet(bytes32(0), true);
@@ -207,7 +207,7 @@ contract AskLimitsTest is InteropSuiteTest {
         vm.expectRevert(ErrorsLib.AsksPaused.selector);
         boundCompliance.askToMove(aliceSat, charlieSat, 1, 10, "", _salt());
 
-        polygonBridge.relay(_liteSettles(polygonBridge, token, _settlement(answered, aliceSat, charlieSat, 10)));
+        polygonBridge.relay(_liteSendsReceipt(polygonBridge, token, _receipt(answered, aliceSat, charlieSat, 10)));
         _cancelUnanswered(unanswered, charlieSat, "");
 
         assertEq(uint8(boundCompliance.statusOf(answered)), uint8(ITickets.TicketStatus.Done));

@@ -93,7 +93,7 @@ library TransferContextLib {
         ctx.spender = spender;
     }
 
-    /// @dev A cross-chain validation being issued: a range the satellite will execute some amount inside.
+    /// @dev A ticket being issued: a range the away chain will execute some amount inside.
     ///  `fromChainKey` is the chain the money leaves, see {IModule-TransferContext}'s `data`.
     function issuance(
         bytes32 fromChainKey,
@@ -122,7 +122,7 @@ library TransferContextLib {
     ///  wallet and a home wallet, executed by the spender the ticket names. `kind` is `DELEGATION` for a home wallet's
     ///  move out to its own identity, `RECALL` for a bring home and `CROSS_CHAIN` for any other. `fromChainKey` is the
     ///  chain the money left, see {IModule-TransferContext}'s `data`.
-    function settlement(
+    function finishedMove(
         bytes32 fromChainKey,
         uint8 kind,
         address fromIdentity,

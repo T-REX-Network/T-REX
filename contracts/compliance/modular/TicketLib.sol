@@ -96,7 +96,7 @@ library TicketLib {
     using EnumerableSet for EnumerableSet.AddressSet;
 
     /// @custom:storage-location erc7201:erc3643.storage.TransferValidation
-    struct ValidationStorage {
+    struct TicketStorage {
         /// No longer used, as the six fields after it: kept so the fields after them keep the slots an upgraded
         /// compliance already has. The develop version's validity window.
         uint64 defaultValidityWindow;
@@ -117,7 +117,7 @@ library TicketLib {
         /// The waiting time of each away chain. Zero blocks asks from that chain.
         mapping(bytes32 chainKey => uint64 window) waitingTimes;
         /// Every ticket, kept forever, under its id, see {ticketIdOf}.
-        mapping(bytes32 ticketId => ITickets.Ticket validation) validations;
+        mapping(bytes32 ticketId => ITickets.Ticket ticket) tickets;
         /// Good receipts that could not be applied yet, per half, see {ITickets-WaitingReceipt}. Written by the
         /// receipt path, deleted when applied or refused by hand.
         mapping(bytes32 halfKey => ITickets.WaitingReceipt receipt) waitingReceipts;
@@ -238,7 +238,7 @@ library TicketLib {
         address authority
     ) external returns (bytes32 ticketId) {
         require(!layout().asksPaused, ErrorsLib.AsksPaused());
-        require(requestedMin <= requestedMax, ErrorsLib.EmptyValidationRange(requestedMin, requestedMax));
+        require(requestedMin <= requestedMax, ErrorsLib.EmptyAmountRange(requestedMin, requestedMax));
 
         Draft memory draft;
         draft.amountMin = requestedMin;
@@ -262,7 +262,7 @@ library TicketLib {
             // Only the holder gives that money a destination: anyone else knows of it from the away token alone.
             require(msg.sender == draft.fromIdentity, ErrorsLib.NotAuthorizedForWallet(msg.sender, from));
             // A take skips the ticket rules, but it is still an ask: counted against the identity's asks per window.
-            ValidationStorage storage store = layout();
+            TicketStorage storage store = layout();
             _requireWithinTheAskRate(store, draft.fromIdentity);
             _countTheAskInTheWindow(store, draft.fromIdentity);
             _takeTheHold(ticketId, from, to, spender, salt, draft, token);
@@ -298,7 +298,7 @@ library TicketLib {
     /// @dev Whether the ask may take the money on hold under its id: a record a receipt created, still on hold with no
     ///  destination and no cancel started, while no approval module is bound, since an approver never saw that move.
     function _mayTakeTheHold(bytes32 ticketId) private view returns (bool) {
-        ITickets.Ticket storage ticket = layout().validations[ticketId];
+        ITickets.Ticket storage ticket = layout().tickets[ticketId];
         bool noApprovalModule = _approvalModule() == address(0);
         return HoldLib.isATakeableHold(ticket) && noApprovalModule;
     }
@@ -326,7 +326,7 @@ library TicketLib {
         if (draft.waitedForApproval || aHomeWalletMovesOut) return true;
         if (!_hasATrustedTicketBridge(token, draft.fromChainKey)) return true;
 
-        ValidationStorage storage store = layout();
+        TicketStorage storage store = layout();
         ITickets.TicketLimits memory limits = store.ticketLimits[draft.fromChainKey];
         bool aboveThePerTicketCap = draft.amountMax > limits.perTicketCap;
         uint256 carriedInTheWindow = _carriedInTheCurrentWindow(store, draft.fromChainKey, draft.waitingTime);
@@ -344,7 +344,7 @@ library TicketLib {
 
     /// @dev What the ticket route toward `chainKey` carried in its current window of one waiting time; zero once
     ///  that window is over.
-    function _carriedInTheCurrentWindow(ValidationStorage storage store, bytes32 chainKey, uint64 waitingTime)
+    function _carriedInTheCurrentWindow(TicketStorage storage store, bytes32 chainKey, uint64 waitingTime)
         private
         view
         returns (uint256)
@@ -357,7 +357,7 @@ library TicketLib {
 
     /// @dev Counts a ticket on the ticket route toward its chain: in the current window, or in a new one from now
     ///  once the last one is over.
-    function _countOnTheTicketRoute(ValidationStorage storage store, Draft memory draft) private {
+    function _countOnTheTicketRoute(TicketStorage storage store, Draft memory draft) private {
         uint256 carriedSoFar = _carriedInTheCurrentWindow(store, draft.fromChainKey, draft.waitingTime);
         TicketRouteVolume storage volume = store.ticketRouteVolumes[draft.fromChainKey];
         if (carriedSoFar == 0) volume.windowStart = uint64(block.timestamp);
@@ -372,8 +372,8 @@ library TicketLib {
         private
         view
     {
-        (bool fromHome, address homeWallet) = WalletKeyLib.isReferenceChain(from);
-        (bool toHome,) = WalletKeyLib.isReferenceChain(to);
+        (bool fromHome, address homeWallet) = WalletKeyLib.isOnThisChain(from);
+        (bool toHome,) = WalletKeyLib.isOnThisChain(to);
         bool bothAtHome = fromHome && toHome;
         require(!bothAtHome, ErrorsLib.NotACrossChainMove());
         draft.homeWallet = homeWallet;
@@ -382,7 +382,7 @@ library TicketLib {
         draft.fromKey = WalletKeyLib.canonicalKey(from);
         draft.toKey = WalletKeyLib.canonicalKey(to);
         if (spender.length == 0) return;
-        (, address homeSpender) = WalletKeyLib.isReferenceChain(spender);
+        (, address homeSpender) = WalletKeyLib.isOnThisChain(spender);
         require(!fromHome, ErrorsLib.SpenderNotAllowed(homeSpender, homeWallet, address(0), draft.requestedMax));
         WalletKeyLib.parse(spender);
     }
@@ -390,7 +390,7 @@ library TicketLib {
     /// @dev Asks paused on a chain refuse every ask that chain is involved in: the sender's and the receiver's. A home
     ///  wallet's key is never paused, so a move to or from home is ruled by its away chain alone.
     function _requireAsksOpenOnBothChains(Draft memory draft) private view {
-        ValidationStorage storage store = layout();
+        TicketStorage storage store = layout();
         require(!store.asksPausedOn[draft.fromChainKey], ErrorsLib.AsksPaused());
         require(!store.asksPausedOn[draft.toChainKey], ErrorsLib.AsksPaused());
     }
@@ -407,7 +407,7 @@ library TicketLib {
     ///  in the current window, and the asked maximum not below the smallest amount. Counted per identity, never
     ///  under a quota other holders share, so one identity can use up only its own asks.
     function _requireWithinAskLimits(Draft memory draft) private view {
-        ValidationStorage storage store = layout();
+        TicketStorage storage store = layout();
         ITickets.AskLimits memory limits = store.askLimits;
         IdentityAsks memory asks = store.identityAsks[draft.fromIdentity];
         require(asks.openTickets < limits.openTicketsPerIdentity, ErrorsLib.TooManyOpenTickets(draft.fromIdentity));
@@ -419,7 +419,7 @@ library TicketLib {
     }
 
     /// @dev The identity's asks in the current window below its limit: every ask, a take of money on hold included.
-    function _requireWithinTheAskRate(ValidationStorage storage store, address identity) private view {
+    function _requireWithinTheAskRate(TicketStorage storage store, address identity) private view {
         uint32 asksSoFar = _asksInTheCurrentWindow(store.identityAsks[identity], store.askLimits.askWindow);
         require(asksSoFar < askLimitOf(store, identity), ErrorsLib.AskLimitReached(identity));
     }
@@ -432,7 +432,7 @@ library TicketLib {
     }
 
     /// @dev Counts an ask against its identity: one more ask in the window, a new window once the last one is over.
-    function _countTheAskInTheWindow(ValidationStorage storage store, address identity) private {
+    function _countTheAskInTheWindow(TicketStorage storage store, address identity) private {
         IdentityAsks storage asks = store.identityAsks[identity];
         uint32 asksSoFar = _asksInTheCurrentWindow(asks, store.askLimits.askWindow);
         if (asksSoFar == 0) asks.windowStartedAt = uint64(block.timestamp);
@@ -440,7 +440,7 @@ library TicketLib {
     }
 
     /// @dev The asks per window `identity` may make: its own limit when it has one, the token's otherwise.
-    function askLimitOf(ValidationStorage storage store, address identity) internal view returns (uint32) {
+    function askLimitOf(TicketStorage storage store, address identity) internal view returns (uint32) {
         uint32 ownLimit = store.askLimitOverrides[identity];
         if (ownLimit != 0) return ownLimit;
         return store.askLimits.asksPerIdentityPerWindow;
@@ -532,7 +532,7 @@ library TicketLib {
         );
         uint256 allowed = ModuleSetLib.callCheckTransfer(transferContext);
         if (allowed < draft.amountMax) draft.amountMax = allowed;
-        require(draft.amountMin <= draft.amountMax, ErrorsLib.EmptyValidationRange(draft.amountMin, draft.amountMax));
+        require(draft.amountMin <= draft.amountMax, ErrorsLib.EmptyAmountRange(draft.amountMin, draft.amountMax));
     }
 
     /// @dev Who may execute: every `SPENDER` module must accept the named spender, since no module runs on the
@@ -550,7 +550,7 @@ library TicketLib {
             draft.amountMax,
             spender
         );
-        require(ModuleSetLib.spenderAllowed(transferContext), ErrorsLib.ValidationSpenderRefused(spender));
+        require(ModuleSetLib.spenderAllowed(transferContext), ErrorsLib.SpenderRefused(spender));
     }
 
     /// @dev Turns a finished draft into a ticket under its id: keep its terms and reserve the amount. With no
@@ -570,7 +570,7 @@ library TicketLib {
         address token
     ) private {
         _record(ticketId, from, spender, draft, token);
-        layout().validations[ticketId].salt = salt;
+        layout().tickets[ticketId].salt = salt;
 
         address approvalModule = _approvalModule();
         if (approvalModule != address(0)) {
@@ -608,22 +608,22 @@ library TicketLib {
     ///  on a stopped token or a blocked chain.
     /// @param token the token the compliance is bound to
     function answerApproval(bytes32 ticketId, uint256 approvedMax, address token) external {
-        ValidationStorage storage store = layout();
+        TicketStorage storage store = layout();
         require(isRecorded(store, ticketId), ErrorsLib.UnknownTicket(ticketId));
-        ITickets.Ticket storage ticket = store.validations[ticketId];
+        ITickets.Ticket storage ticket = store.tickets[ticketId];
         require(
             ticket.status == ITickets.TicketStatus.WaitingForApproval,
             ErrorsLib.NotWaitingForApproval(ticketId, uint8(ticket.status))
         );
         require(msg.sender == _approvalModule(), ErrorsLib.NotTheApprovalModule(msg.sender));
-        require(block.timestamp < ticket.validUntil, ErrorsLib.ValidationExpired(ticketId, ticket.validUntil));
+        require(block.timestamp < ticket.validUntil, ErrorsLib.TicketExpired(ticketId, ticket.validUntil));
         bool refused = approvedMax == 0;
         bool insideTheRange = approvedMax >= ticket.amountMin && approvedMax <= ticket.amountMax;
-        require(refused || insideTheRange, ErrorsLib.EmptyValidationRange(ticket.amountMin, ticket.amountMax));
+        require(refused || insideTheRange, ErrorsLib.EmptyAmountRange(ticket.amountMin, ticket.amountMax));
 
         if (refused) {
             moveTo(ticket, ITickets.TicketStatus.Cancelled, token);
-            emit EventsLib.ValidationApprovalRefused(ticketId);
+            emit EventsLib.TicketRefused(ticketId);
             return;
         }
 
@@ -643,9 +643,9 @@ library TicketLib {
     ///  ones it was asked with, and the ticket travels the route chosen at its ask.
     /// @param token the token the compliance is bound to
     function sendTicket(bytes32 ticketId, bytes calldata to, bytes calldata spender, address token) external {
-        ValidationStorage storage store = layout();
+        TicketStorage storage store = layout();
         require(isRecorded(store, ticketId), ErrorsLib.UnknownTicket(ticketId));
-        ITickets.Ticket storage ticket = store.validations[ticketId];
+        ITickets.Ticket storage ticket = store.tickets[ticketId];
         _requireTheAskedEnvelopes(ticket, ticketId, to, spender);
         bool approvedAndNotSent = ticket.status == ITickets.TicketStatus.Open && neverSent(ticket);
         if (approvedAndNotSent) {
@@ -664,13 +664,13 @@ library TicketLib {
     ///  before its valid until: an away token refuses a late ticket, but here home itself is the one that executes.
     ///  From then on it can only be cancelled, see {ITickets-cancelTickets}.
     function _sendTheApprovedTicket(
-        ValidationStorage storage store,
+        TicketStorage storage store,
         ITickets.Ticket storage ticket,
         bytes32 ticketId,
         bytes calldata to,
         address token
     ) private {
-        (bool fromHome,) = WalletKeyLib.isReferenceChain(ticket.fromWallet);
+        (bool fromHome,) = WalletKeyLib.isOnThisChain(ticket.fromWallet);
         bytes32 chainKey = ticket.fromChainKey;
         if (fromHome) chainKey = ticket.toChainKey;
         requireTokenRunning(token);
@@ -679,7 +679,7 @@ library TicketLib {
         _requireNoReceiptWaitsForTheTicket(store, ticketId);
 
         if (fromHome) {
-            require(block.timestamp < ticket.validUntil, ErrorsLib.ValidationExpired(ticketId, ticket.validUntil));
+            require(block.timestamp < ticket.validUntil, ErrorsLib.TicketExpired(ticketId, ticket.validUntil));
             SecondHalfLib.moveOutFromHome(ticketId, to, token);
             return;
         }
@@ -761,13 +761,13 @@ library TicketLib {
         bytes calldata to,
         bytes calldata spender
     ) private view {
-        require(WalletKeyLib.canonicalKey(to) == ticket.toKey, ErrorsLib.ValidationBodyMismatch(ticketId));
-        require(keccak256(spender) == keccak256(ticket.spender), ErrorsLib.ValidationBodyMismatch(ticketId));
+        require(WalletKeyLib.canonicalKey(to) == ticket.toKey, ErrorsLib.TicketMismatch(ticketId));
+        require(keccak256(spender) == keccak256(ticket.spender), ErrorsLib.TicketMismatch(ticketId));
     }
 
     /// @dev No ticket is opened or sent over a receipt waiting for it: it answers no copy home sent, and is booked on
     ///  hold once it can be, never applied as this ticket's move.
-    function _requireNoReceiptWaitsForTheTicket(ValidationStorage storage store, bytes32 ticketId) private view {
+    function _requireNoReceiptWaitsForTheTicket(TicketStorage storage store, bytes32 ticketId) private view {
         ITickets.WaitingReceipt storage waiting = store.waitingReceipts[MessageTypesLib.halfKeyOf(ticketId, 0)];
         require(waiting.bodyHash == bytes32(0), ErrorsLib.ApplyWaitingReceiptFirst(ticketId, waiting.chainKey));
     }
@@ -783,9 +783,9 @@ library TicketLib {
         returns (bool anAsk)
     {
         ITickets.TicketStatus status = ticket.status;
-        require(status == ITickets.TicketStatus.Open, ErrorsLib.ValidationNotResendable(ticketId, uint8(status)));
+        require(status == ITickets.TicketStatus.Open, ErrorsLib.TicketNotResendable(ticketId, uint8(status)));
         bool aMove = ticket.kind == ITickets.TicketKind.MOVE;
-        require(aMove, ErrorsLib.ValidationNotResendable(ticketId, uint8(status)));
+        require(aMove, ErrorsLib.TicketNotResendable(ticketId, uint8(status)));
         uint64 waitingEndsAt = waitingEndsAtOf(ticket);
         anAsk = block.timestamp >= waitingEndsAt;
         bool aResend = block.timestamp < ticket.validUntil;
@@ -843,14 +843,14 @@ library TicketLib {
         view
         returns (bool toAnotherAwayChain, bytes32 toChainKey)
     {
-        (bool toHome,) = WalletKeyLib.isReferenceChain(to);
+        (bool toHome,) = WalletKeyLib.isOnThisChain(to);
         toChainKey = _chainKeyOf(to);
         toAnotherAwayChain = !toHome && toChainKey != firstChainKey;
     }
 
     /// @dev The waiting time of a chain a ticket may go to: not blocked, no hostile change running, and a window
     ///  configured.
-    function _openChainWindow(ValidationStorage storage store, address token, bytes32 chainKey)
+    function _openChainWindow(TicketStorage storage store, address token, bytes32 chainKey)
         private
         view
         returns (uint64 window)
@@ -874,7 +874,7 @@ library TicketLib {
 
     /// @dev See {ITickets-setWaitingTime}.
     function setWaitingTime(bytes32 chainKey, uint64 duration) external {
-        ValidationStorage storage store = layout();
+        TicketStorage storage store = layout();
         _requireWaitingTimeAboveTheFloors(chainKey, duration, store.measuredTimes[chainKey]);
         store.waitingTimes[chainKey] = duration;
         emit EventsLib.WaitingTimeSet(chainKey, duration);
@@ -882,7 +882,7 @@ library TicketLib {
 
     /// @dev See {ITickets-setMeasuredTimes}. A waiting time already set must stay above the floor the new times give.
     function setMeasuredTimes(bytes32 chainKey, ITickets.MeasuredTimes calldata times) external {
-        ValidationStorage storage store = layout();
+        TicketStorage storage store = layout();
         uint64 waitingTime = store.waitingTimes[chainKey];
         if (waitingTime != 0) _requireWaitingTimeAboveTheFloors(chainKey, waitingTime, times);
 
@@ -946,7 +946,7 @@ library TicketLib {
 
     /// @dev Blocks an away chain. The same state again changes nothing and emits nothing.
     function blockAwayChain(bytes32 chainKey) internal {
-        ValidationStorage storage store = layout();
+        TicketStorage storage store = layout();
         if (store.blockedAwayChains[chainKey]) return;
         store.blockedAwayChains[chainKey] = true;
         emit EventsLib.AwayChainBlockSet(chainKey, true);
@@ -954,7 +954,7 @@ library TicketLib {
 
     /// @dev Lifts the block of an away chain. The same state again changes nothing and emits nothing.
     function unblockAwayChain(bytes32 chainKey) internal {
-        ValidationStorage storage store = layout();
+        TicketStorage storage store = layout();
         if (!store.blockedAwayChains[chainKey]) return;
         store.blockedAwayChains[chainKey] = false;
         emit EventsLib.AwayChainBlockSet(chainKey, false);
@@ -963,8 +963,8 @@ library TicketLib {
     /// @dev Whether the id was taken: a ticket, a bring home, or a record a receipt with no ticket wrote. Every record
     ///  names its sender's wallet key, a hash that is never zero, so that field says whether the slot was written. The
     ///  sender's identity would not: a receipt can name a wallet linked to none.
-    function isRecorded(ValidationStorage storage store, bytes32 ticketId) internal view returns (bool) {
-        return store.validations[ticketId].fromKey != bytes32(0);
+    function isRecorded(TicketStorage storage store, bytes32 ticketId) internal view returns (bool) {
+        return store.tickets[ticketId].fromKey != bytes32(0);
     }
 
     /// @dev The id of a ticket: a hash of the whole request, never of the block it is mined in. The same request
@@ -1001,19 +1001,19 @@ library TicketLib {
     }
 
     /// @dev The tickets' storage namespace. Assembly, since Solidity cannot point a storage reference at a slot.
-    function layout() internal pure returns (ValidationStorage storage $) {
+    function layout() internal pure returns (TicketStorage storage $) {
         assembly ("memory-safe") {
             $.slot := VALIDATION_STORAGE_LOCATION
         }
     }
 
-    /// @dev Discards a move still `WaitingForApproval`, or a home wallet's move the approver opened and nobody sent,
+    /// @dev Cancels a move still `WaitingForApproval`, or a home wallet's move the approver opened and nobody sent,
     ///  once its deadline passed, for anyone, see {ITickets-cancelTickets}. Nothing was sent for it, so no honest
     ///  receipt can be in flight. The reservation comes back. A ticket from an away wallet the approver opened is
     ///  cancelled only once an ask for its receipt went unanswered.
     /// @param token the token the compliance is bound to
-    function discardUnanswered(bytes32 ticketId, address token) internal {
-        ITickets.Ticket storage ticket = layout().validations[ticketId];
+    function cancelUnanswered(bytes32 ticketId, address token) internal {
+        ITickets.Ticket storage ticket = layout().tickets[ticketId];
         require(block.timestamp >= ticket.validUntil, ErrorsLib.CancelNotDue(ticketId, ticket.validUntil));
         moveTo(ticket, ITickets.TicketStatus.Cancelled, token);
         emit EventsLib.TicketCancelled(ticketId);
@@ -1032,7 +1032,7 @@ library TicketLib {
     function _record(bytes32 ticketId, bytes calldata from, bytes calldata spender, Draft memory draft, address token)
         private
     {
-        ITickets.Ticket storage stored = layout().validations[ticketId];
+        ITickets.Ticket storage stored = layout().tickets[ticketId];
         stored.amountMin = draft.amountMin;
         stored.amountMax = draft.amountMax;
         stored.validUntil = draft.validUntil;
@@ -1058,7 +1058,7 @@ library TicketLib {
             draft.fromIdentity, draft.toIdentity, draft.fromChainKey, draft.amountMax
         );
 
-        ValidationStorage storage store = layout();
+        TicketStorage storage store = layout();
         if (stored.stopWaitingAt > store.latestStopWaitingAt) store.latestStopWaitingAt = stored.stopWaitingAt;
         _countTheAskInTheWindow(store, draft.fromIdentity);
         store.identityAsks[draft.fromIdentity].openTickets += 1;
@@ -1075,7 +1075,7 @@ library TicketLib {
         private
         returns (bytes memory body)
     {
-        layout().validations[ticketId].sent = true;
+        layout().tickets[ticketId].sent = true;
 
         emit EventsLib.TicketWritten(
             ticketId,
@@ -1098,7 +1098,7 @@ library TicketLib {
     ///  token is the wire's only author: it pins the half and refuses a closed chain. As the compliance's DELEGATECALL
     ///  target, this library reaches the token with the compliance as the caller.
     function _dispatch(address token, bytes32 ticketId, bytes32 fromChainKey, bytes memory body) private {
-        ITickets.Ticket storage ticket = layout().validations[ticketId];
+        ITickets.Ticket storage ticket = layout().tickets[ticketId];
         ticket.lastSentAt = uint64(block.timestamp);
         _sendOnItsRoute(token, ticket.onReceiptRoute, ticketId, fromChainKey, body);
     }
@@ -1128,7 +1128,7 @@ library TicketLib {
         Draft memory draft,
         address approvalModule
     ) private {
-        ITickets.Ticket storage stored = layout().validations[ticketId];
+        ITickets.Ticket storage stored = layout().tickets[ticketId];
         stored.status = ITickets.TicketStatus.WaitingForApproval;
 
         emit EventsLib.TicketWaitingForApproval(
@@ -1151,7 +1151,7 @@ library TicketLib {
     /// @dev Lowers or raises the per-ticket cap toward `chainKey`. On a lowering, the highest cap still in use is kept
     ///  as the former one, so a second lowering never forgets a copy sent under the first.
     function setPerTicketCap(bytes32 chainKey, uint256 perTicketCap) internal {
-        ValidationStorage storage store = layout();
+        TicketStorage storage store = layout();
         ITickets.TicketLimits storage limits = store.ticketLimits[chainKey];
         bool lowersTheCap = perTicketCap < limits.perTicketCap;
         if (lowersTheCap) {
@@ -1165,7 +1165,7 @@ library TicketLib {
     ///  the former one while a copy sent under it may still be answered. That is until the longest validity window and
     ///  four waiting times after the lowering, on home's own clock: no reorg can erase it.
     function highestPerTicketCapInUse(bytes32 chainKey) internal view returns (uint256) {
-        ValidationStorage storage store = layout();
+        TicketStorage storage store = layout();
         uint256 perTicketCap = store.ticketLimits[chainKey].perTicketCap;
         FormerCap storage formerCap = store.formerPerTicketCaps[chainKey];
         uint256 lateMessages = MessageTypesLib.WAITING_TIMES_FOR_LATE_MESSAGES * uint256(store.waitingTimes[chainKey]);
@@ -1286,7 +1286,7 @@ library TicketLib {
             ledger.pendingOut[ticket.fromIdentity] -= amount;
             ledger.pendingIn[ticket.toIdentity] -= amount;
         }
-        (bool fromHome,) = WalletKeyLib.isReferenceChain(ticket.fromWallet);
+        (bool fromHome,) = WalletKeyLib.isOnThisChain(ticket.fromWallet);
         if (!fromHome) IToken(token).releaseFromTicket(ticket.fromWallet, amount);
     }
 

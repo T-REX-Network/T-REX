@@ -89,14 +89,14 @@ interface IAsyncApprover {
 ///  The compliance owner lists the approvers with {setApprovers}. They answer in that order, each on the request
 ///  id, never on terms of their own: approve, possibly with a lower maximum, or refuse. Nobody can change the
 ///  recipient or the spender, or widen the range. Once the last approver approved, anyone calls {finalize}, which
-///  answers the compliance: it opens the validation at the lowest maximum approved, and anyone sends it there. The first refusal refuses
-///  it at once. A request nobody finished answering is discarded by anyone past its deadline, on the compliance.
+///  answers the compliance: it opens the ticket at the lowest maximum approved, and anyone sends it there. The first refusal refuses
+///  it at once. A request nobody finished answering is cancelled by anyone past its deadline, on the compliance.
 ///
 ///  A relocation between one identity's own wallets changes no position, so it is approved at once, in the
 ///  request's own transaction, and nobody is asked.
 ///
 ///  Changing the approvers stops the requests already waiting: their answers so far were given under the old
-///  list, so they can no longer progress and are discarded at their deadline.
+///  list, so they can no longer progress and are cancelled at their deadline.
 ///
 ///  A native transfer cannot wait: the investor executes it in one call. An approver stores an approval of that
 ///  exact transfer instead, with an expiry, under an id of its own so a decision delivered twice approves one
@@ -133,7 +133,7 @@ contract AsyncApprovalModule is AbstractModuleUpgradeable, AccessManagedOwnableU
     struct AsyncApprovalStorage {
         /// The approvers per compliance, in the order they answer, scoped by the bind nonce.
         mapping(address compliance => mapping(uint256 nonce => address[])) approvers;
-        /// The requests awaiting approval per compliance, by validation id. Deleted once answered.
+        /// The requests awaiting approval per compliance, by ticket id. Deleted once answered.
         mapping(address compliance => mapping(bytes32 ticketId => Request)) requests;
         /// Native-transfer approvals per compliance, scoped by the bind nonce, keyed by
         /// `keccak256(abi.encode(fromWallet, toWallet, amount))` with the wallet keys the compliance builds.
@@ -152,11 +152,11 @@ contract AsyncApprovalModule is AbstractModuleUpgradeable, AccessManagedOwnableU
 
     event ApproversSet(address indexed compliance, address[] approvers);
     event ApprovalRequested(address indexed compliance, bytes32 indexed ticketId, address indexed approver);
-    event ValidationApproved(
+    event ApprovalGiven(
         address indexed compliance, bytes32 indexed ticketId, address indexed approver, uint256 amountMax
     );
-    event ValidationRefused(address indexed compliance, bytes32 indexed ticketId, address indexed approver);
-    event ValidationFullyApproved(address indexed compliance, bytes32 indexed ticketId, uint256 amountMax);
+    event ApprovalRefused(address indexed compliance, bytes32 indexed ticketId, address indexed approver);
+    event AllApprovalsGiven(address indexed compliance, bytes32 indexed ticketId, uint256 amountMax);
     event TransferApproved(
         address indexed compliance,
         address indexed from,
@@ -189,7 +189,7 @@ contract AsyncApprovalModule is AbstractModuleUpgradeable, AccessManagedOwnableU
     /* ----- The compliance owner ----- */
 
     /// @dev Sets who answers the calling compliance's requests, in the order they answer. Requests already
-    ///  waiting stop: they were answered so far under the old list, and are discarded at their deadline.
+    ///  waiting stop: they were answered so far under the old list, and are cancelled at their deadline.
     ///  Emits `ApproversSet`.
     /// @param approvers backend keys, approver contracts, any address; at least one, none zero
     function setApprovers(address[] calldata approvers) external onlyComplianceCall {
@@ -241,8 +241,8 @@ contract AsyncApprovalModule is AbstractModuleUpgradeable, AccessManagedOwnableU
     /// @dev Approves a request awaiting approval, at most at `amountMax`. Only the approver whose turn it is
     ///  may answer. A maximum below the requested minimum refuses. The last approval only records the request
     ///  as fully approved, so an approver answering from a callback never pays for, nor reverts on, the
-    ///  answer; {finalize} gives it. Emits `ValidationApproved`, and `ValidationFullyApproved` on the last.
-    function approveValidation(address compliance, bytes32 ticketId, uint256 amountMax)
+    ///  answer; {finalize} gives it. Emits `ApprovalGiven`, and `AllApprovalsGiven` on the last.
+    function approveTicket(address compliance, bytes32 ticketId, uint256 amountMax)
         external
         onlyBoundCompliance(compliance)
     {
@@ -253,14 +253,14 @@ contract AsyncApprovalModule is AbstractModuleUpgradeable, AccessManagedOwnableU
             return;
         }
         request.approved++;
-        emit ValidationApproved(compliance, ticketId, _msgSender(), request.amountMax);
+        emit ApprovalGiven(compliance, ticketId, _msgSender(), request.amountMax);
 
         if (request.approved < approvers.length) {
             _ask(compliance, ticketId, approvers[request.approved]);
             return;
         }
         request.fullyApproved = true;
-        emit ValidationFullyApproved(compliance, ticketId, request.amountMax);
+        emit AllApprovalsGiven(compliance, ticketId, request.amountMax);
     }
 
     /// @dev Opens a request every approver approved, at the lowest maximum approved, by answering the
@@ -275,8 +275,8 @@ contract AsyncApprovalModule is AbstractModuleUpgradeable, AccessManagedOwnableU
     }
 
     /// @dev Refuses a request awaiting approval. Only the approver whose turn it is may answer. Emits
-    ///  `ValidationRefused`.
-    function refuseValidation(address compliance, bytes32 ticketId) external onlyBoundCompliance(compliance) {
+    ///  `ApprovalRefused`.
+    function refuseTicket(address compliance, bytes32 ticketId) external onlyBoundCompliance(compliance) {
         _requestForCaller(compliance, ticketId);
         _refuse(compliance, ticketId);
     }
@@ -438,7 +438,7 @@ contract AsyncApprovalModule is AbstractModuleUpgradeable, AccessManagedOwnableU
     /// @dev Forgets the request and refuses it on the compliance, which releases its reservation.
     function _refuse(address compliance, bytes32 ticketId) private {
         delete _getAsyncApprovalStorage().requests[compliance][ticketId];
-        emit ValidationRefused(compliance, ticketId, _msgSender());
+        emit ApprovalRefused(compliance, ticketId, _msgSender());
         ITickets(compliance).answerApproval(ticketId, 0);
     }
 

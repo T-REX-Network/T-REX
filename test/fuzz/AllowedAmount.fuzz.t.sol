@@ -116,7 +116,7 @@ contract AllowedAmountFuzzTest is ModularComplianceBaseUnitTest {
         vm.mockCall(registry, abi.encodeWithSignature("isWalletVerified(bytes)", to), abi.encode(true));
     }
 
-    function testFuzz_requestTransferValidation_NeverWidensNeverExceedsTheBalanceAndIgnoresTheOrder(
+    function testFuzz_askToMove_NeverWidensNeverExceedsTheBalanceAndIgnoresTheOrder(
         uint96 requestedMin,
         uint96 requestedMax,
         uint96 balance,
@@ -127,7 +127,7 @@ contract AllowedAmountFuzzTest is ModularComplianceBaseUnitTest {
             (requestedMin, requestedMax) = (requestedMax, requestedMin);
         }
         // Each compliance reserves against the same stub, so the wallet holds enough for both requests.
-        TokenReservationStub(token).setBridgedBalance(from, 2 * uint256(balance));
+        TokenReservationStub(token).setAwayBalance(from, 2 * uint256(balance));
         a.setAllowedAmount(allowedByA);
         b.setAllowedAmount(allowedByB);
 
@@ -139,7 +139,7 @@ contract AllowedAmountFuzzTest is ModularComplianceBaseUnitTest {
         }
         // The asked maximum is part of the id, so a request above the free balance is refused, never narrowed.
         if (requestedMax > uint256(balance)) {
-            TokenReservationStub(token).setBridgedBalance(from, balance);
+            TokenReservationStub(token).setAwayBalance(from, balance);
             vm.prank(aliceIdentity);
             vm.expectRevert(
                 abi.encodeWithSelector(ErrorsLib.RequestAboveBalance.selector, from, uint256(balance), requestedMax)
@@ -153,7 +153,7 @@ contract AllowedAmountFuzzTest is ModularComplianceBaseUnitTest {
 
         if (expectedMin > expectedMax || expectedMax == 0) {
             bytes4 expected =
-                expectedMin > expectedMax ? ErrorsLib.EmptyValidationRange.selector : ErrorsLib.ZeroValue.selector;
+                expectedMin > expectedMax ? ErrorsLib.EmptyAmountRange.selector : ErrorsLib.ZeroValue.selector;
             vm.prank(aliceIdentity);
             vm.expectPartialRevert(expected);
             mc.askToMove(from, to, requestedMin, requestedMax, "", _salt());
@@ -167,16 +167,16 @@ contract AllowedAmountFuzzTest is ModularComplianceBaseUnitTest {
         bytes32 id = mc.askToMove(from, to, requestedMin, requestedMax, "", _salt());
         vm.prank(aliceIdentity);
         bytes32 reversedId = reversed.askToMove(from, to, requestedMin, requestedMax, "", _salt());
-        ITickets.Ticket memory validation = mc.ticketOf(id);
-        ITickets.Ticket memory reversedValidation = reversed.ticketOf(reversedId);
+        ITickets.Ticket memory ticket = mc.ticketOf(id);
+        ITickets.Ticket memory reversedTicket = reversed.ticketOf(reversedId);
 
-        assertEq(validation.amountMin, requestedMin, "the caller's minimum is never raised");
-        assertLe(validation.amountMax, requestedMax, "never wider than the request");
-        assertLe(validation.amountMax, balance, "never above what the wallet holds");
-        assertLe(validation.amountMin, validation.amountMax);
-        assertEq(validation.amountMax, expectedMax, "the smallest rule answer wins");
-        assertEq(reversedValidation.amountMin, validation.amountMin, "the bind order does not matter");
-        assertEq(reversedValidation.amountMax, validation.amountMax);
+        assertEq(ticket.amountMin, requestedMin, "the caller's minimum is never raised");
+        assertLe(ticket.amountMax, requestedMax, "never wider than the request");
+        assertLe(ticket.amountMax, balance, "never above what the wallet holds");
+        assertLe(ticket.amountMin, ticket.amountMax);
+        assertEq(ticket.amountMax, expectedMax, "the smallest rule answer wins");
+        assertEq(reversedTicket.amountMin, ticket.amountMin, "the bind order does not matter");
+        assertEq(reversedTicket.amountMax, ticket.amountMax);
     }
 
     function _min(uint256 x, uint256 y) private pure returns (uint256) {

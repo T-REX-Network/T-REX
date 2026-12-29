@@ -64,7 +64,7 @@ import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-Intero
 import { ErrorsLib } from "./ErrorsLib.sol";
 
 /// @title WalletKeyLib
-/// @notice Canonical ERC-7930 handling for the wallet keys of the bridged ledger.
+/// @notice Canonical ERC-7930 handling for the wallet keys of the away ledger.
 library WalletKeyLib {
 
     /// @dev version (2) + chainType (2) + chainReference length (1) + address length (1)
@@ -135,12 +135,12 @@ library WalletKeyLib {
         }
     }
 
-    /// @notice Returns the ledger key of a satellite wallet: a canonical envelope on any chain but this one.
+    /// @notice Returns the ledger key of an away wallet: a canonical envelope on any chain but this one.
     /// @param envelope the interoperable address
-    function satelliteKey(bytes memory envelope) internal view returns (bytes32 key) {
+    function awayWalletKey(bytes memory envelope) internal view returns (bytes32 key) {
         parse(envelope);
         (bool isEvm, uint256 chainId,) = InteroperableAddress.tryParseEvmV1(envelope);
-        require(!isEvm || chainId != block.chainid, ErrorsLib.NotASatelliteWallet(envelope));
+        require(!isEvm || chainId != block.chainid, ErrorsLib.NotAnAwayWallet(envelope));
         assembly ("memory-safe") {
             key := keccak256(add(envelope, 0x20), mload(envelope))
         }
@@ -150,7 +150,7 @@ library WalletKeyLib {
     ///  on the left, the canonical key of the envelope otherwise.
     /// @param envelope the interoperable address
     function walletId(bytes memory envelope) internal view returns (bytes32) {
-        (bool native, address wallet) = isReferenceChain(envelope);
+        (bool native, address wallet) = isOnThisChain(envelope);
         if (native) return walletId(wallet);
         return canonicalKey(envelope);
     }
@@ -163,13 +163,13 @@ library WalletKeyLib {
 
     /// @notice Tells whether an envelope designates an EVM wallet on this chain.
     /// @param envelope the interoperable address
-    /// @return onReferenceChain true when the envelope is a non-zero EVM address on `block.chainid`
+    /// @return onThisChain true when the envelope is a non-zero EVM address on `block.chainid`
     /// @return wallet the unwrapped address, or zero when the envelope is not on this chain
-    function isReferenceChain(bytes memory envelope) internal view returns (bool onReferenceChain, address wallet) {
+    function isOnThisChain(bytes memory envelope) internal view returns (bool onThisChain, address wallet) {
         parse(envelope);
         (bool isEvm, uint256 chainId, address addr) = InteroperableAddress.tryParseEvmV1(envelope);
-        onReferenceChain = isEvm && chainId == block.chainid && addr != address(0);
-        if (onReferenceChain) wallet = addr;
+        onThisChain = isEvm && chainId == block.chainid && addr != address(0);
+        if (onThisChain) wallet = addr;
     }
 
 }

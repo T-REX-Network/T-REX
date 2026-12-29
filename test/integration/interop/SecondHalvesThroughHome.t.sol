@@ -25,7 +25,7 @@ contract SecondHalvesThroughHomeTest is SecondHalvesSuiteTest {
     function test_receiveReceipt_sendsAMoveOutToTheReceiver_whenTheRulesAllowIt() public {
         bytes32 id = _askAToB(MOVED);
         uint64 halfValidUntil = uint64(block.timestamp) + OPTIMISM_WINDOW;
-        uint256 index = _liteSettles(polygonGateway, token, _settlement(id, aliceOnA, bobOnB, MOVED));
+        uint256 index = _liteSendsReceipt(polygonGateway, token, _receipt(id, aliceOnA, bobOnB, MOVED));
 
         vm.expectEmit(true, true, true, true, address(boundCompliance));
         emit EventsLib.SecondHalfSent(id, 1, optimism, bobOnB, MOVED, halfValidUntil);
@@ -59,7 +59,7 @@ contract SecondHalvesThroughHomeTest is SecondHalvesSuiteTest {
         assertEq(ledger.pendingOutOf(address(aliceIdentity)), MOVED, "still promised out of Alice");
 
         vm.prank(address(aliceIdentity));
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.EmptyValidationRange.selector, MOVED, 0));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.EmptyAmountRange.selector, MOVED, 0));
         boundCompliance.askToMove(aliceOnA, bobOnB, MOVED, MOVED, "", _salt());
     }
 
@@ -77,7 +77,7 @@ contract SecondHalvesThroughHomeTest is SecondHalvesSuiteTest {
         uint256 trackerCallsBefore = tracker.transferActionCalls();
         uint256 alicePosition = ledger.positionOf(address(aliceIdentity));
         uint256 bobPosition = ledger.positionOf(address(bobIdentity));
-        uint256 index = _liteSettles(polygonGateway, token, _settlement(id, aliceOnA, bobOnB, MOVED));
+        uint256 index = _liteSendsReceipt(polygonGateway, token, _receipt(id, aliceOnA, bobOnB, MOVED));
 
         vm.expectEmit(true, true, true, true, address(boundCompliance));
         emit EventsLib.SecondHalfSent(id, 1, polygon, aliceOnA, MOVED, uint64(block.timestamp) + POLYGON_WINDOW);
@@ -129,7 +129,7 @@ contract SecondHalvesThroughHomeTest is SecondHalvesSuiteTest {
         _bindMaxBalance(cap);
         vm.prank(agent);
         token.forcedTransfer(alice, bob, bobBefore);
-        bytes32 id = _requestValidation(address(aliceIdentity), aliceOnA, bobOnB, MOVED, MOVED);
+        bytes32 id = _requestTicket(address(aliceIdentity), aliceOnA, bobOnB, MOVED, MOVED);
 
         _aSendsTheTicketsReceipt(id, bobOnB, MOVED);
         assertEq(boundCompliance.ticketOf(id).secondHalfToKey, keccak256(bobOnB), "the move that fits goes forward");
@@ -165,7 +165,7 @@ contract SecondHalvesThroughHomeTest is SecondHalvesSuiteTest {
         assertEq(boundCompliance.ticketOf(id).amountMax, cap - bobAfterTheReorg, "narrowed to Bob's room");
 
         MessageTypesLib.ReceiptMessage memory receipt =
-            _settlementUnder(id, aliceOnA, bobOnB, executedOnTheFirstCopy, firstCopy);
+            _receiptUnder(id, aliceOnA, bobOnB, executedOnTheFirstCopy, firstCopy);
         receipt.seenMax = requestedMax;
         _deliver(polygonGateway, receipt);
 
@@ -202,7 +202,7 @@ contract SecondHalvesThroughHomeTest is SecondHalvesSuiteTest {
         (ERC7786GatewayMock baseGateway, bytes32 base) = _openBase();
         bytes32 id = _firstHalfLanded(MOVED);
         MessageTypesLib.ReceiptMessage memory forged = _minted(id, 1, bobOnB, MOVED);
-        uint256 index = _liteSettles(baseGateway, token, forged);
+        uint256 index = _liteSendsReceipt(baseGateway, token, forged);
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptRefused(id, base, MOVED, bytes32(0), ITickets.ReceiptRefusal.WrongChain);
@@ -314,7 +314,7 @@ contract SecondHalvesThroughHomeTest is SecondHalvesSuiteTest {
         boundCompliance.sendSecondHalf(id, bobOnB);
         ITickets.Ticket memory before = boundCompliance.ticketOf(id);
         assertEq(before.half, 2);
-        uint256 index = _liteSettles(optimismGateway, token, _expired(id, 1, bobOnB));
+        uint256 index = _liteSendsReceipt(optimismGateway, token, _expired(id, 1, bobOnB));
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptDuplicate(id, optimism);
@@ -334,7 +334,7 @@ contract SecondHalvesThroughHomeTest is SecondHalvesSuiteTest {
     ///         receipt stays deliverable, so no relayer can make the send fail on purpose.
     function test_receiveReceipt_revertsTheWholeDelivery_whenTooLittleGasIsLeftForTheMoveOut() public {
         bytes32 id = _askAToB(MOVED);
-        uint256 index = _liteSettles(polygonGateway, token, _settlement(id, aliceOnA, bobOnB, MOVED));
+        uint256 index = _liteSendsReceipt(polygonGateway, token, _receipt(id, aliceOnA, bobOnB, MOVED));
         uint256 gasForTheReceiptButNotTheSend = 800_000;
 
         vm.expectPartialRevert(ErrorsLib.NotEnoughGasForTheSecondHalf.selector);
@@ -353,7 +353,7 @@ contract SecondHalvesThroughHomeTest is SecondHalvesSuiteTest {
     ///         send fail on purpose.
     function test_receiveReceipt_neverCatchesASendThatRanOutOfGas_onceTheGasCheckPassed() public {
         bytes32 id = _askAToB(MOVED);
-        uint256 index = _liteSettles(polygonGateway, token, _settlement(id, aliceOnA, bobOnB, MOVED));
+        uint256 index = _liteSendsReceipt(polygonGateway, token, _receipt(id, aliceOnA, bobOnB, MOVED));
         uint256 gasAboveTheCheckButShortOfTheSend = 1_000_000;
 
         try polygonGateway.relay{ gas: gasAboveTheCheckButShortOfTheSend }(index) {
@@ -371,7 +371,7 @@ contract SecondHalvesThroughHomeTest is SecondHalvesSuiteTest {
         uint256 mostGasTried = 3_000_000;
         relayGas = bound(relayGas, leastGasTried, mostGasTried);
         bytes32 id = _askAToB(MOVED);
-        uint256 index = _liteSettles(polygonGateway, token, _settlement(id, aliceOnA, bobOnB, MOVED));
+        uint256 index = _liteSendsReceipt(polygonGateway, token, _receipt(id, aliceOnA, bobOnB, MOVED));
 
         try polygonGateway.relay{ gas: relayGas }(index) {
             assertEq(boundCompliance.ticketOf(id).secondHalfSends, 1, "the delivery landed, so the half must have left");
@@ -387,7 +387,7 @@ contract SecondHalvesThroughHomeTest is SecondHalvesSuiteTest {
     ///         owed under its own number, never sent; anyone sends it later as half 1.
     function test_receiveReceipt_leavesTheSecondHalfOwed_whenTheSendFails() public {
         bytes32 id = _askAToB(MOVED);
-        uint256 index = _liteSettles(polygonGateway, token, _settlement(id, aliceOnA, bobOnB, MOVED));
+        uint256 index = _liteSendsReceipt(polygonGateway, token, _receipt(id, aliceOnA, bobOnB, MOVED));
         _bSendsFail();
 
         vm.expectEmit(true, false, false, true, address(boundCompliance));
@@ -583,7 +583,7 @@ contract SecondHalvesThroughHomeTest is SecondHalvesSuiteTest {
         bytes32 id = _firstHalfLanded(MOVED);
         vm.warp(_secondSendDueAt(id));
 
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ValidationBodyMismatch.selector, id));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.TicketMismatch.selector, id));
         boundCompliance.sendSecondHalf(id, aliceOnB);
     }
 
@@ -626,7 +626,7 @@ contract SecondHalvesThroughHomeTest is SecondHalvesSuiteTest {
     ///         the replacement peer.
     function test_sendSecondHalf_sendsAnOwedHalf_whileAHostilePeerChangeRuns() public {
         bytes32 id = _askAToB(MOVED);
-        uint256 index = _liteSettles(polygonGateway, token, _settlement(id, aliceOnA, bobOnB, MOVED));
+        uint256 index = _liteSendsReceipt(polygonGateway, token, _receipt(id, aliceOnA, bobOnB, MOVED));
         _bSendsFail();
         polygonGateway.relay(index);
         vm.clearMockedCalls();
@@ -677,12 +677,12 @@ contract SecondHalvesThroughHomeTest is SecondHalvesSuiteTest {
     /* ----- A receiver at home ----- */
 
     function test_receiveReceipt_mintsAHomeReceiverAtOnce_withNoSecondHalf() public {
-        bytes32 id = _requestValidation(address(aliceIdentity), aliceOnA, bobHome, MOVED, MOVED);
+        bytes32 id = _requestTicket(address(aliceIdentity), aliceOnA, bobHome, MOVED, MOVED);
         uint256 queuedOnA = polygonGateway.queueLength();
-        uint256 index = _liteSettles(polygonGateway, token, _settlement(id, aliceOnA, bobHome, MOVED));
+        uint256 index = _liteSendsReceipt(polygonGateway, token, _receipt(id, aliceOnA, bobHome, MOVED));
 
         vm.expectEmit(true, true, true, true, address(token));
-        emit EventsLib.SettledToNative(keccak256(aliceOnA), bob, id, aliceOnA, MOVED);
+        emit EventsLib.MovedToHomeWallet(keccak256(aliceOnA), bob, id, aliceOnA, MOVED);
         polygonGateway.relay(index);
 
         _assertStatus(id, ITickets.TicketStatus.Done);
@@ -697,7 +697,7 @@ contract SecondHalvesThroughHomeTest is SecondHalvesSuiteTest {
     function test_receiveReceipt_sendsTheMoneyBackToA_whenTheRulesRefuseTheHomeReceiver() public {
         uint256 cap = 500;
         _bindMaxBalance(cap);
-        bytes32 id = _requestValidation(address(aliceIdentity), aliceOnA, bobHome, MOVED, MOVED);
+        bytes32 id = _requestTicket(address(aliceIdentity), aliceOnA, bobHome, MOVED, MOVED);
         vm.prank(agent);
         token.forcedTransfer(alice, bob, cap - MOVED + 1);
 
@@ -717,7 +717,7 @@ contract SecondHalvesThroughHomeTest is SecondHalvesSuiteTest {
         uint256 bobsOwnTokens = 1;
         vm.prank(agent);
         token.mint(bob, bobsOwnTokens);
-        bytes32 id = _requestValidation(address(aliceIdentity), aliceOnA, bobHome, MOVED, MOVED);
+        bytes32 id = _requestTicket(address(aliceIdentity), aliceOnA, bobHome, MOVED, MOVED);
         vm.mockCall(
             address(token.identityRegistry()),
             abi.encodeWithSignature("identity(address)", bob),
@@ -748,7 +748,7 @@ contract SecondHalvesThroughHomeTest is SecondHalvesSuiteTest {
         );
         boundCompliance.cancelTickets(_ids(id));
         vm.expectRevert(
-            abi.encodeWithSelector(ErrorsLib.ValidationNotResendable.selector, id, uint8(ITickets.TicketStatus.OnHold))
+            abi.encodeWithSelector(ErrorsLib.TicketNotResendable.selector, id, uint8(ITickets.TicketStatus.OnHold))
         );
         boundCompliance.sendTicket(id, bobOnB, "");
         assertEq(token.onHoldOf(id), held, "the hold stands");
@@ -773,7 +773,7 @@ contract SecondHalvesThroughHomeTest is SecondHalvesSuiteTest {
         token.pause();
         MessageTypesLib.ReceiptMessage memory receipt = _minted(id, 1, bobOnB, MOVED);
         bytes32 halfKey = MessageTypesLib.halfKeyOf(id, 1);
-        uint256 index = _liteSettles(optimismGateway, token, receipt);
+        uint256 index = _liteSendsReceipt(optimismGateway, token, receipt);
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptWaiting(halfKey, optimism, address(optimismGateway), receipt);
@@ -870,7 +870,7 @@ contract SecondHalvesThroughHomeTest is SecondHalvesSuiteTest {
         MessageTypesLib.ReceiptMessage memory receipt,
         ITickets.ReceiptRefusal reason
     ) private {
-        uint256 index = _liteSettles(optimismGateway, token, receipt);
+        uint256 index = _liteSendsReceipt(optimismGateway, token, receipt);
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptRefused(id, optimism, receipt.amount, bytes32(0), reason);

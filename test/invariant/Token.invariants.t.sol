@@ -50,10 +50,10 @@ import { TokenLedgerHarness } from "../integration/helpers/TokenLedgerHarness.so
 import { TokenHandler } from "./handlers/TokenHandler.sol";
 
 /// @title Token invariants
-/// @notice Stateful fuzzing of the Token transfer/mint/burn/freeze surface and of the bridged ledger, reusing
+/// @notice Stateful fuzzing of the Token transfer/mint/burn/freeze surface and of the away ledger, reusing
 ///         the full wired suite from TREXSuiteTest with the ledger harness as token implementation. The handler
 ///         restricts all balance holders to {alice, bob, charlie} (all registered & verified), each with two
-///         satellite wallets on two chain ids, so the invariant checker can enumerate every position.
+///         away wallets on two chain ids, so the invariant checker can enumerate every position.
 ///
 /// Invariants:
 ///   INV-1  totalSupply() == ghostMinted - ghostBurned                 (supply only moves via mint/burn)
@@ -66,7 +66,7 @@ import { TokenHandler } from "./handlers/TokenHandler.sol";
 ///   INV-7  totalSupply() == Σ free + Σ frozen + Σ bridged             (conservation across buckets)
 ///   INV-8  totalAwayBalance() + totalOnHold() == ghostBridgedTotal, totalAwayBalance() == Σ awayBalanceOf
 ///          (bridged total tracks the positions plus the holds, across every transition that crosses the
-///          native boundary: delegation, recall, both settlements and an in-transit hold)
+///          native boundary: delegation, recall, both receipts and an money on hold)
 contract TokenInvariants is StdInvariant, TREXSuiteTest {
 
     uint256 internal constant SATELLITE_CHAIN_A = 8453;
@@ -115,8 +115,8 @@ contract TokenInvariants is StdInvariant, TREXSuiteTest {
         selectors[7] = TokenHandler.togglePause.selector;
         selectors[8] = TokenHandler.delegateOut.selector;
         selectors[9] = TokenHandler.recall.selector;
-        selectors[10] = TokenHandler.bridgedTransfer.selector;
-        selectors[11] = TokenHandler.settleToNative.selector;
+        selectors[10] = TokenHandler.moveToAwayWallet.selector;
+        selectors[11] = TokenHandler.moveToHomeWallet.selector;
         selectors[12] = TokenHandler.putOnHold.selector;
         selectors[13] = TokenHandler.settleHeld.selector;
         targetSelector(FuzzSelector({ addr: address(handler), selectors: selectors }));
@@ -202,14 +202,14 @@ contract TokenInvariants is StdInvariant, TREXSuiteTest {
         assertEq(token.balanceOf(address(token)), 0, "INV-7 the token holds no escrow");
     }
 
-    /// INV-8: the bridged total is the bridged positions, the in-transit holds apart, and the two together match the
-    /// external model, whichever transition moved them: a delegation-out, a recall, either native-side settlement, or
+    /// INV-8: the bridged total is the away balances, the money on hold apart, and the two together match the
+    /// external model, whichever transition moved them: a delegation-out, a recall, either native-side receipt, or
     /// a hold.
     function invariant_bridgedTotalMatchesPositions() public view {
         (,, uint256 bridgedSum) = _bucketSums();
         uint256 awayAndOnHold = token.totalAwayBalance() + token.totalOnHold();
         assertEq(awayAndOnHold, handler.ghostBridgedTotal(), "INV-8 bridged total drifted from the model");
-        assertEq(token.totalOnHold(), handler.ghostInTransit(), "INV-8 in-transit total drifted from the model");
+        assertEq(token.totalOnHold(), handler.ghostOnHold(), "INV-8 in-transit total drifted from the model");
         assertEq(token.totalAwayBalance(), bridgedSum, "INV-8 bridged total != positions");
     }
 
@@ -224,9 +224,9 @@ contract TokenInvariants is StdInvariant, TREXSuiteTest {
         console.log("pauseToggle    ", handler.callsPauseToggle());
         console.log("delegateOut    ", handler.callsDelegateOut());
         console.log("recall         ", handler.callsRecall());
-        console.log("bridgedTransfer", handler.callsBridgedTransfer());
-        console.log("settleToNative ", handler.callsSettleToNative());
-        console.log("putOnHold  ", handler.callsHoldInTransit());
+        console.log("moveToAwayWallet", handler.callsMoveToAwayWallet());
+        console.log("moveToHomeWallet ", handler.callsMoveToHomeWallet());
+        console.log("putOnHold  ", handler.callsHoldOnHold());
         console.log("settleHeld     ", handler.callsSettleHeld());
     }
 

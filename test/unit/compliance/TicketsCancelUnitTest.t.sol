@@ -53,7 +53,7 @@ import { Token } from "contracts/token/Token.sol";
 import { RecordingModule, TrackerOnlyModule } from "test/integration/mocks/CapabilityModules.sol";
 import { TokenReservationStub } from "test/unit/compliance/helpers/TokenReservationStub.sol";
 
-contract TicketsDiscardUnitTest is ModularComplianceBaseUnitTest {
+contract TicketsCancelUnitTest is ModularComplianceBaseUnitTest {
 
     uint256 internal constant POLYGON = 137;
     uint256 internal constant OPTIMISM = 10;
@@ -98,7 +98,7 @@ contract TicketsDiscardUnitTest is ModularComplianceBaseUnitTest {
         // The wallet's room lives on the token now, so the mocked token address gets a stub with real
         // arithmetic for those few selectors; `vm.mockCall` still wins for everything mocked explicitly.
         vm.etch(token, address(new TokenReservationStub()).code);
-        TokenReservationStub(token).setBridgedBalance(fromSat, BRIDGED_BALANCE);
+        TokenReservationStub(token).setAwayBalance(fromSat, BRIDGED_BALANCE);
         // Both away chains have their receipt route open on the token, so a ticket toward them may be cancelled.
         TokenReservationStub(token).openReceiptRoute(polygon, makeAddr("polygonReceiptBridge"));
         TokenReservationStub(token).openReceiptRoute(optimism, makeAddr("optimismReceiptBridge"));
@@ -394,7 +394,7 @@ contract TicketsDiscardUnitTest is ModularComplianceBaseUnitTest {
         );
     }
 
-    /// @dev Gives alice's identity the position her satellite wallet holds, the way a real deployment does:
+    /// @dev Gives alice's identity the position her away wallet holds, the way a real deployment does:
     ///  through the token's mint hook. The compliance keeps positions from the token's first mint, so there
     ///  is nothing to turn on.
     function _track() private {

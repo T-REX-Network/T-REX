@@ -90,7 +90,7 @@ import { IModule } from "./modules/IModule.sol";
 /// @title ModularCompliance
 /// @dev {ERC3643Compliance} plus the module system that supplies the rules: the bound modules sorted by what
 /// they are, the dispatch implementing the base hooks over the ledger, the `canSpenderCall` check, the
-/// cross-chain validation lifecycle of {Tickets} and AccessManager authorization.
+/// ticket lifecycle of {Tickets} and AccessManager authorization.
 ///
 /// Every module reads the same numbers. On a movement the compliance resolves both identities once, asks every
 /// `TRANSFER_CHECK` module the largest amount it allows and keeps the smallest answer, moves the positions, then tells
@@ -133,7 +133,7 @@ contract ModularCompliance is
 
         // An approval module is bound only while asks are paused. No ask can exist before this compliance is set
         // up, so asks are paused while the first modules are added and run again once they are.
-        TicketLib.ValidationStorage storage store = _validationStorage();
+        TicketLib.TicketStorage storage store = _ticketStorage();
         store.asksPaused = true;
         for (uint256 i = 0; i < modules.length; i++) {
             _addModule(modules[i]);
@@ -256,7 +256,7 @@ contract ModularCompliance is
         _callModuleFunction(callData, _module);
     }
 
-    /* ----- Validation settings ----- */
+    /* ----- Ticket settings ----- */
 
     /// @inheritdoc ITickets
     function setValidityWindows(uint64 onTicketRoute, uint64 onReceiptRoute) external restricted {
@@ -320,8 +320,8 @@ contract ModularCompliance is
 
     /// @inheritdoc ITickets
     /// @dev Not `restricted`: anyone may cancel, once the ticket's clock allows it.
-    function cancelTickets(bytes32[] calldata validationIds) external {
-        ReceiptLib.cancelTickets(validationIds, _getTokenBound());
+    function cancelTickets(bytes32[] calldata ticketIds) external {
+        ReceiptLib.cancelTickets(ticketIds, _getTokenBound());
     }
 
     /// @inheritdoc ITickets
@@ -391,15 +391,15 @@ contract ModularCompliance is
     }
 
     /// @dev The ledger's positions belong to the bound token's holders, and no path binds a circulating token
-    ///  back, so the token may leave only once it has no supply. An open validation keeps it too: closing one
+    ///  back, so the token may leave only once it has no supply. An open ticket keeps it too: closing one
     ///  releases its reservation on the bound token. So does every ticket home still waits for, until its
     ///  `stopWaitingAt`: a new compliance would meet its late receipt with no record. A compliance that must change
     ///  under it is upgraded instead.
     function _requireBoundTokenCanLeave() private view {
         require(!_hasSupply(_getTokenBound()), ErrorsLib.TokenCirculating());
-        require(_ledger().pendingTotal == 0, ErrorsLib.ValidationsPending());
-        bool homeStoppedWaiting = block.timestamp >= _validationStorage().latestStopWaitingAt;
-        require(homeStoppedWaiting, ErrorsLib.ValidationsPending());
+        require(_ledger().pendingTotal == 0, ErrorsLib.StillWaitingForTickets());
+        bool homeStoppedWaiting = block.timestamp >= _ticketStorage().latestStopWaitingAt;
+        require(homeStoppedWaiting, ErrorsLib.StillWaitingForTickets());
     }
 
     /* ----- The ERC-3643 hooks over the ledger ----- */
@@ -503,7 +503,7 @@ contract ModularCompliance is
         return InteroperableAddress.formatEvmV1(block.chainid, _transferFromSpender);
     }
 
-    /* ----- What the validation layer needs ----- */
+    /* ----- What the ticket layer needs ----- */
 
     /// @inheritdoc Tickets
     function _boundToken() internal view override returns (IToken) {

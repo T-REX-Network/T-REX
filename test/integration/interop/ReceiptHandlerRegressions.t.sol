@@ -101,7 +101,7 @@ contract ReceiptHandlerRegressionsTest is InteropSuiteTest {
     ///         route. A stranger past the cancel time cannot cancel: the receipt cannot land meanwhile. Once the
     ///         route opens again the receipt lands and home agrees with the away token.
     function test_cancelTickets_reverts_forAnExecutedTicket_whileItsReceiptRouteIsClosed() public {
-        bytes32 ticketId = _requestValidation(address(aliceIdentity), aliceSat, bobSat, 10, 50);
+        bytes32 ticketId = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 10, 50);
         _relayAll(polygonBridge);
         vm.prank(aliceOnPolygon.addr);
         polygonLite.execute(ticketId, 40);
@@ -131,7 +131,7 @@ contract ReceiptHandlerRegressionsTest is InteropSuiteTest {
     function test_askToMove_succeeds_forAnotherHolder_afterAReceiptForAnUnknownTicket() public {
         bytes32 droppedTicket = _unknownIdOf(polygon, "alice's ticket a home reorg dropped");
         MessageTypesLib.ReceiptMessage memory unknownReceipt =
-            _settlementUnder(droppedTicket, aliceSat, bobSat, 95, keccak256("the dropped copy"));
+            _receiptUnder(droppedTicket, aliceSat, bobSat, 95, keccak256("the dropped copy"));
         polygonBridge.relay(_liteSends(unknownReceipt));
         assertFalse(boundCompliance.isAwayChainBlocked(polygon), "the away chain is not blocked");
 
@@ -139,8 +139,8 @@ contract ReceiptHandlerRegressionsTest is InteropSuiteTest {
         token.mint(bob, BOB_AWAY_BALANCE);
         TokenLedgerHarness(address(token)).ledgerMoveOut(bob, bobSat, BOB_AWAY_BALANCE);
         vm.stopPrank();
-        bytes32 bobsTicket = _requestValidation(address(bobIdentity), bobSat, aliceSat, 10, 50);
-        polygonBridge.relay(_liteSends(_settlement(bobsTicket, bobSat, aliceSat, 30)));
+        bytes32 bobsTicket = _requestTicket(address(bobIdentity), bobSat, aliceSat, 10, 50);
+        polygonBridge.relay(_liteSends(_receipt(bobsTicket, bobSat, aliceSat, 30)));
 
         assertEq(uint8(boundCompliance.statusOf(bobsTicket)), uint8(ITickets.TicketStatus.Done));
         assertEq(token.awayBalanceOf(bobSat), BOB_AWAY_BALANCE - 30, "another holder's receipt landed");
@@ -150,7 +150,7 @@ contract ReceiptHandlerRegressionsTest is InteropSuiteTest {
 
     /// @dev Queues a receipt authored by the away token on Polygon's bridge, returning its index.
     function _liteSends(MessageTypesLib.ReceiptMessage memory receipt) private returns (uint256) {
-        return _queue(polygonBridge, address(polygonLite), token, MessageTypesLib.encodeSettlement(receipt));
+        return _queue(polygonBridge, address(polygonLite), token, MessageTypesLib.encodeReceipt(receipt));
     }
 
     /// @dev Delivers every queued entry of `gateway` not yet delivered or dropped, including the ones a delivery

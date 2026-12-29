@@ -132,79 +132,79 @@ abstract contract Tickets is ITickets, ComplianceLedger {
 
     /// @inheritdoc ITickets
     function validityWindows() public view returns (ValidityWindows memory) {
-        return _validationStorage().validityWindows;
+        return _ticketStorage().validityWindows;
     }
 
     /// @inheritdoc ITickets
     function measuredTimesOf(bytes32 chainKey) public view returns (MeasuredTimes memory) {
-        return _validationStorage().measuredTimes[chainKey];
+        return _ticketStorage().measuredTimes[chainKey];
     }
 
     /// @inheritdoc ITickets
     function areAsksPaused(bytes32 chainKey) public view returns (bool) {
-        if (chainKey == bytes32(0)) return _validationStorage().asksPaused;
-        return _validationStorage().asksPausedOn[chainKey];
+        if (chainKey == bytes32(0)) return _ticketStorage().asksPaused;
+        return _ticketStorage().asksPausedOn[chainKey];
     }
 
     /// @inheritdoc ITickets
     function askLimits() public view returns (AskLimits memory) {
-        return _validationStorage().askLimits;
+        return _ticketStorage().askLimits;
     }
 
     /// @inheritdoc ITickets
     function askLimitOf(address identity) public view returns (uint32) {
-        return TicketLib.askLimitOf(_validationStorage(), identity);
+        return TicketLib.askLimitOf(_ticketStorage(), identity);
     }
 
     /// @inheritdoc ITickets
     function waitingTimeOf(bytes32 chainKey) public view returns (uint64) {
-        return _validationStorage().waitingTimes[chainKey];
+        return _ticketStorage().waitingTimes[chainKey];
     }
 
     /// @inheritdoc ITickets
     function isAwayChainBlocked(bytes32 chainKey) public view returns (bool) {
-        return _validationStorage().blockedAwayChains[chainKey];
+        return _ticketStorage().blockedAwayChains[chainKey];
     }
 
     /// @inheritdoc ITickets
     function ticketLimitsOf(bytes32 chainKey) public view returns (TicketLimits memory) {
-        return _validationStorage().ticketLimits[chainKey];
+        return _ticketStorage().ticketLimits[chainKey];
     }
 
     /// @inheritdoc ITickets
     function waitingReceiptOf(bytes32 halfKey) public view returns (WaitingReceipt memory) {
-        return _validationStorage().waitingReceipts[halfKey];
+        return _ticketStorage().waitingReceipts[halfKey];
     }
 
     /// @inheritdoc ITickets
     function ticketOf(bytes32 ticketId) public view returns (Ticket memory) {
-        return _validationStorage().validations[ticketId];
+        return _ticketStorage().tickets[ticketId];
     }
 
     /// @inheritdoc ITickets
     function statusOf(bytes32 ticketId) public view returns (TicketStatus) {
-        TicketLib.ValidationStorage storage store = _validationStorage();
+        TicketLib.TicketStorage storage store = _ticketStorage();
         require(TicketLib.isRecorded(store, ticketId), ErrorsLib.UnknownTicket(ticketId));
-        return store.validations[ticketId].status;
+        return store.tickets[ticketId].status;
     }
 
     /* ----- Settings ----- */
 
     function _setAsksPaused(bytes32 chainKey, bool paused) internal {
-        if (chainKey == bytes32(0)) _validationStorage().asksPaused = paused;
-        if (chainKey != bytes32(0)) _validationStorage().asksPausedOn[chainKey] = paused;
+        if (chainKey == bytes32(0)) _ticketStorage().asksPaused = paused;
+        if (chainKey != bytes32(0)) _ticketStorage().asksPausedOn[chainKey] = paused;
         emit EventsLib.AsksPausedSet(chainKey, paused);
     }
 
     /// @dev See {ITickets-setAskLimits}. Callers gate it.
     function _setAskLimits(AskLimits calldata limits) internal {
-        _validationStorage().askLimits = limits;
+        _ticketStorage().askLimits = limits;
         emit EventsLib.AskLimitsSet(limits);
     }
 
     /// @dev See {ITickets-setAskLimitOf}. Callers gate it.
     function _setAskLimitOf(address identity, uint32 asksPerWindow) internal {
-        _validationStorage().askLimitOverrides[identity] = asksPerWindow;
+        _ticketStorage().askLimitOverrides[identity] = asksPerWindow;
         emit EventsLib.AskLimitOfSet(identity, asksPerWindow);
     }
 
@@ -212,7 +212,7 @@ abstract contract Tickets is ITickets, ComplianceLedger {
     ///  the tickets still out under it. Callers gate it.
     function _setTicketLimits(bytes32 chainKey, uint256 perTicketCap, uint256 perWindowCap) internal {
         TicketLib.setPerTicketCap(chainKey, perTicketCap);
-        _validationStorage().ticketLimits[chainKey].perWindowCap = perWindowCap;
+        _ticketStorage().ticketLimits[chainKey].perWindowCap = perWindowCap;
         emit EventsLib.TicketLimitsSet(chainKey, perTicketCap, perWindowCap);
     }
 
@@ -225,7 +225,7 @@ abstract contract Tickets is ITickets, ComplianceLedger {
     function _authority() internal view virtual returns (address);
 
     /// @dev The tickets' storage, shared with the libraries.
-    function _validationStorage() internal pure returns (TicketLib.ValidationStorage storage) {
+    function _ticketStorage() internal pure returns (TicketLib.TicketStorage storage) {
         return TicketLib.layout();
     }
 

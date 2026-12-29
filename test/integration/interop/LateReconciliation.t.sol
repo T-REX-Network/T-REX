@@ -91,7 +91,7 @@ contract LateReconciliationTest is InteropSuiteTest {
 
     /// @notice The full journey: cancel, ask again, then the old receipt lands and is applied regardless. Bob now
     ///         holds more than his cap allows: home says so, and asks toward the chain go on.
-    function test_handleSettlement_Success_WhenASameChainSettlementLandsAfterTheDiscard() public {
+    function test_receiveReceipt_Success_WhenASameChainReceiptLandsAfterTheDiscard() public {
         bytes32 late = _issue(aliceSat, bobSat, 10, CAP);
         _discard(late);
         bytes32 fresh = _issue(aliceSat, bobSat, 10, CAP);
@@ -100,12 +100,12 @@ contract LateReconciliationTest is InteropSuiteTest {
             CAP,
             "the fresh one holds the whole cap"
         );
-        uint256 index = _liteSettles(polygonGateway, token, _settlement(late, aliceSat, bobSat, CAP));
+        uint256 index = _liteSendsReceipt(polygonGateway, token, _receipt(late, aliceSat, bobSat, CAP));
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.MoveBreachedRule(late, polygon, CAP);
         vm.expectEmit(true, true, true, true, address(token));
-        emit EventsLib.BridgedTransfer(keccak256(aliceSat), keccak256(bobSat), late, aliceSat, bobSat, CAP);
+        emit EventsLib.MovedToAwayWallet(keccak256(aliceSat), keccak256(bobSat), late, aliceSat, bobSat, CAP);
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptApplied(late, polygon, CAP);
         polygonGateway.relay(index);
@@ -127,11 +127,11 @@ contract LateReconciliationTest is InteropSuiteTest {
     }
 
     /// @notice Another body for a half that already has a receipt is a bad receipt: its chain is blocked.
-    function test_handleSettlement_Success_WhenALateLegIsReplayed() public {
+    function test_receiveReceipt_Success_WhenALateLegIsReplayed() public {
         bytes32 late = _issue(aliceSat, bobSat, 10, CAP);
         _discard(late);
-        polygonGateway.relay(_liteSettles(polygonGateway, token, _settlement(late, aliceSat, bobSat, CAP)));
-        uint256 replay = _liteSettles(polygonGateway, token, _settlement(late, aliceSat, bobSat, CAP - 1));
+        polygonGateway.relay(_liteSendsReceipt(polygonGateway, token, _receipt(late, aliceSat, bobSat, CAP)));
+        uint256 replay = _liteSendsReceipt(polygonGateway, token, _receipt(late, aliceSat, bobSat, CAP - 1));
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptRefused(
@@ -152,8 +152,8 @@ contract LateReconciliationTest is InteropSuiteTest {
         _discard(late);
         vm.prank(agent);
         boundCompliance.blockAwayChain(polygon);
-        MessageTypesLib.ReceiptMessage memory receipt = _settlement(late, aliceSat, bobSat, CAP);
-        polygonGateway.relay(_liteSettles(polygonGateway, token, receipt));
+        MessageTypesLib.ReceiptMessage memory receipt = _receipt(late, aliceSat, bobSat, CAP);
+        polygonGateway.relay(_liteSendsReceipt(polygonGateway, token, receipt));
         assertEq(uint8(boundCompliance.statusOf(late)), uint8(ITickets.TicketStatus.Cancelled), "it waits");
 
         vm.prank(agent);
@@ -167,7 +167,7 @@ contract LateReconciliationTest is InteropSuiteTest {
     }
 
     function _issue(bytes memory from, bytes memory to, uint256 min, uint256 max) private returns (bytes32) {
-        return _requestValidation(address(aliceIdentity), from, to, min, max);
+        return _requestTicket(address(aliceIdentity), from, to, min, max);
     }
 
     /// @dev Cancels a ticket to bob once an ask for its receipt went unanswered.

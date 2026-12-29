@@ -121,7 +121,7 @@ library ReceiptLib {
         emit EventsLib.ReceiptReceived(originChainKey, receipt.ticketId, receipt.from, receipt.to, receipt.amount);
 
         // 1. The same receipt again, from the same chain, changes nothing, unless it waits and can now be applied.
-        TicketLib.ValidationStorage storage store = TicketLib.layout();
+        TicketLib.TicketStorage storage store = TicketLib.layout();
         bytes32 halfKey = MessageTypesLib.halfKeyOf(receipt.ticketId, receipt.half);
         bytes32 receiptHash = keccak256(abi.encode(originChainKey, receipt));
         if (store.receiptHashes[halfKey] == receiptHash) {
@@ -147,7 +147,7 @@ library ReceiptLib {
         }
 
         // 4. A bad receipt is refused and blocks the chain that sent it.
-        ITickets.Ticket storage ticket = store.validations[receipt.ticketId];
+        ITickets.Ticket storage ticket = store.tickets[receipt.ticketId];
         bool withoutTicket = _answersNoTicketHomeSent(ticket, recorded, receipt.half);
         if (_refusedAsBad(store, ticket, withoutTicket, halfKey, originChainKey, receipt)) return;
 
@@ -175,12 +175,12 @@ library ReceiptLib {
     function applyWaitingReceipt(bytes32 halfKey, MessageTypesLib.ReceiptMessage calldata receipt, address token)
         external
     {
-        TicketLib.ValidationStorage storage store = TicketLib.layout();
+        TicketLib.TicketStorage storage store = TicketLib.layout();
         ITickets.WaitingReceipt memory waiting = store.waitingReceipts[halfKey];
         bytes32 receiptHash = keccak256(abi.encode(waiting.chainKey, receipt));
         require(receiptHash == waiting.bodyHash, ErrorsLib.NoWaitingReceipt(halfKey));
 
-        ITickets.Ticket storage ticket = store.validations[receipt.ticketId];
+        ITickets.Ticket storage ticket = store.tickets[receipt.ticketId];
         bool recorded = TicketLib.isRecorded(store, receipt.ticketId);
         bool withoutTicket = _answersNoTicketHomeSent(ticket, recorded, receipt.half);
         TicketLib.requireTokenRunning(token);
@@ -205,7 +205,7 @@ library ReceiptLib {
     /// @dev See {ITickets-refuseWaitingReceipt}. Only the waiting slot is deleted: no hash was written for the half,
     ///  so the honest receipt for it can still land.
     function refuseWaitingReceipt(bytes32 halfKey) external {
-        TicketLib.ValidationStorage storage store = TicketLib.layout();
+        TicketLib.TicketStorage storage store = TicketLib.layout();
         ITickets.WaitingReceipt storage waiting = store.waitingReceipts[halfKey];
         require(waiting.bodyHash != bytes32(0), ErrorsLib.NoWaitingReceipt(halfKey));
         bytes32 chainKey = waiting.chainKey;
@@ -226,8 +226,8 @@ library ReceiptLib {
         MessageTypesLib.ReceiptMessage calldata receipt,
         address token
     ) private {
-        TicketLib.ValidationStorage storage store = TicketLib.layout();
-        ITickets.Ticket storage ticket = store.validations[receipt.ticketId];
+        TicketLib.TicketStorage storage store = TicketLib.layout();
+        ITickets.Ticket storage ticket = store.tickets[receipt.ticketId];
         bool recorded = TicketLib.isRecorded(store, receipt.ticketId);
         bool withoutTicket = _answersNoTicketHomeSent(ticket, recorded, receipt.half);
         bool canBeAppliedNow = _canBeAppliedNow(originChainKey, receipt, token);
@@ -278,7 +278,7 @@ library ReceiptLib {
             return;
         }
         TicketLib.layout().receiptHashes[halfKey] = receiptHash;
-        _bookWithoutTicket(TicketLib.layout().validations[receipt.ticketId], originChainKey, receipt, token);
+        _bookWithoutTicket(TicketLib.layout().tickets[receipt.ticketId], originChainKey, receipt, token);
     }
 
     /// @dev Books a receipt no ticket home sent answers on hold, see {HoldLib-bookWithoutTicket}. For a ticket home
@@ -304,7 +304,7 @@ library ReceiptLib {
     /// @param withoutTicket whether the receipt answers no ticket home sent, see {_answersNoTicketHomeSent}
     /// @return refused whether the receipt was bad
     function _refusedAsBad(
-        TicketLib.ValidationStorage storage store,
+        TicketLib.TicketStorage storage store,
         ITickets.Ticket storage ticket,
         bool withoutTicket,
         bytes32 halfKey,
@@ -330,7 +330,7 @@ library ReceiptLib {
     /// @return bad whether the receipt is bad
     /// @return reason why, when it is
     function _isBadReceiptWithoutTicket(
-        TicketLib.ValidationStorage storage store,
+        TicketLib.TicketStorage storage store,
         bytes32 halfKey,
         bytes32 originChainKey,
         MessageTypesLib.ReceiptMessage calldata receipt
@@ -348,7 +348,7 @@ library ReceiptLib {
         (bool toIsAWallet,,,) = WalletKeyLib.tryParse(receipt.to);
         if (!toIsAWallet) return (true, ITickets.ReceiptRefusal.WrongWallets);
 
-        ITickets.Ticket storage ticket = store.validations[receipt.ticketId];
+        ITickets.Ticket storage ticket = store.tickets[receipt.ticketId];
         if (!TicketLib.isRecorded(store, receipt.ticketId)) return (false, reason);
         bool fromTheTicketsSender = keccak256(receipt.from) == ticket.fromKey;
         bool toTheTicketsReceiver = keccak256(receipt.to) == ticket.toKey;
@@ -363,12 +363,12 @@ library ReceiptLib {
     ///  the latest an honest copy can be valid until; past the cap it counts as no answer. An answer that moves the
     ///  valid until gives an ask back, so the ticket keeps its asks after the new waiting time.
     function _noteStillOpen(
-        TicketLib.ValidationStorage storage store,
+        TicketLib.TicketStorage storage store,
         bytes32 originChainKey,
         MessageTypesLib.ReceiptMessage calldata receipt
     ) private {
         if (!TicketLib.isRecorded(store, receipt.ticketId)) return;
-        ITickets.Ticket storage ticket = store.validations[receipt.ticketId];
+        ITickets.Ticket storage ticket = store.tickets[receipt.ticketId];
         bool ticketOpen = ticket.status == ITickets.TicketStatus.Open;
         bool fromTheChainTheTicketWentTo = originChainKey == ticket.fromChainKey;
         bool answersTheTicket = receipt.half == 0;
@@ -410,7 +410,7 @@ library ReceiptLib {
     /// @return bad whether the receipt is bad
     /// @return reason why, when it is
     function _isBadReceipt(
-        TicketLib.ValidationStorage storage store,
+        TicketLib.TicketStorage storage store,
         ITickets.Ticket storage ticket,
         bytes32 halfKey,
         bytes32 originChainKey,
@@ -437,7 +437,7 @@ library ReceiptLib {
     ///  ticket's never counts: it can only be bad, and must not get the honest chain blocked. Only two chains whose
     ///  keys share their first four bytes can park one, see {TicketLib-ticketIdOf}.
     function _anotherBodyWaits(
-        TicketLib.ValidationStorage storage store,
+        TicketLib.TicketStorage storage store,
         bytes32 halfKey,
         MessageTypesLib.ReceiptMessage calldata receipt
     ) private view returns (bool) {
@@ -445,7 +445,7 @@ library ReceiptLib {
         if (waiting.bodyHash == bytes32(0)) return false;
         bool answersATicketOnRecord = receipt.half == 0 && TicketLib.isRecorded(store, receipt.ticketId);
         if (!answersATicketOnRecord) return true;
-        return waiting.chainKey == store.validations[receipt.ticketId].fromChainKey;
+        return waiting.chainKey == store.tickets[receipt.ticketId].fromChainKey;
     }
 
     /// @dev The key of the wallet a move's second half went to: the receiver's for a half sent before close by hand
@@ -682,7 +682,7 @@ library ReceiptLib {
         ticket.moved = receipt.amount;
         TicketLib.moveTo(ticket, ITickets.TicketStatus.Done, token);
 
-        IModule.TransferContext memory context = TransferContextLib.settlement(
+        IModule.TransferContext memory context = TransferContextLib.finishedMove(
             ticket.fromChainKey,
             MovementKindLib.CROSS_CHAIN,
             ticket.fromIdentity,
@@ -741,8 +741,7 @@ library ReceiptLib {
         if (!_spendsTheAwayBalance(receipt)) return;
         uint256 awayBalance = IToken(token).awayBalanceOf(receipt.from);
         require(
-            receipt.amount <= awayBalance,
-            ErrorsLib.InsufficientBridgedBalance(receipt.from, awayBalance, receipt.amount)
+            receipt.amount <= awayBalance, ErrorsLib.InsufficientAwayBalance(receipt.from, awayBalance, receipt.amount)
         );
     }
 
@@ -750,7 +749,7 @@ library ReceiptLib {
     ///  burn receipt of a bring home, which nothing put on hold. Any other half's money is already on hold at home.
     function _spendsTheAwayBalance(MessageTypesLib.ReceiptMessage calldata receipt) private view returns (bool) {
         if (receipt.half == 0) return true;
-        ITickets.Ticket storage ticket = TicketLib.layout().validations[receipt.ticketId];
+        ITickets.Ticket storage ticket = TicketLib.layout().tickets[receipt.ticketId];
         bool aBringHome = ticket.written && ticket.kind == ITickets.TicketKind.BRING_HOME;
         bool namesTheBurnedWallet = receipt.from.length != 0;
         return aBringHome && namesTheBurnedWallet;
@@ -790,12 +789,12 @@ library ReceiptLib {
     ///  first half waits and can be applied now, a ticket waiting for approval included, see
     ///  {_requireNoWaitingReceiptToApply}.
     /// @param token the token the compliance is bound to
-    function cancelTickets(bytes32[] calldata validationIds, address token) external {
-        TicketLib.ValidationStorage storage store = TicketLib.layout();
-        for (uint256 i = 0; i < validationIds.length; i++) {
-            bytes32 ticketId = validationIds[i];
+    function cancelTickets(bytes32[] calldata ticketIds, address token) external {
+        TicketLib.TicketStorage storage store = TicketLib.layout();
+        for (uint256 i = 0; i < ticketIds.length; i++) {
+            bytes32 ticketId = ticketIds[i];
             require(TicketLib.isRecorded(store, ticketId), ErrorsLib.UnknownTicket(ticketId));
-            ITickets.Ticket storage ticket = store.validations[ticketId];
+            ITickets.Ticket storage ticket = store.tickets[ticketId];
             TicketLib.requireTicketCanBeDecided(token, ticket);
             // Nothing was sent for a move waiting for approval: anyone may cancel it once its deadline passed, and the
             // reservation comes back. A copy from a home block a reorg dropped may still be held by the sender's away
@@ -804,13 +803,13 @@ library ReceiptLib {
             // A home wallet's opened move leaves no copy anywhere until its first send burns it and sends the move out,
             // and has no ask, so it is cancelled at its deadline too: its holder may have spent or frozen the tokens.
             bool waitingForApproval = ticket.status == ITickets.TicketStatus.WaitingForApproval;
-            (bool fromHome,) = WalletKeyLib.isReferenceChain(ticket.fromWallet);
+            (bool fromHome,) = WalletKeyLib.isOnThisChain(ticket.fromWallet);
             bool openedHomeMoveNeverSent =
                 fromHome && ticket.status == ITickets.TicketStatus.Open && TicketLib.neverSent(ticket);
             if (waitingForApproval || openedHomeMoveNeverSent) {
                 if (!fromHome) _requireReceiptRouteOpen(token, ticket.fromChainKey);
                 _requireNoWaitingReceiptToApply(store, ticketId, ticket, token);
-                TicketLib.discardUnanswered(ticketId, token);
+                TicketLib.cancelUnanswered(ticketId, token);
                 continue;
             }
             // A bring home is never cancelled: its half may still burn, and it is asked for again instead.
@@ -843,7 +842,7 @@ library ReceiptLib {
     ///  lock the ticket open. The sender covers it as {applyWaitingReceipt} judges it: by its away balance, plus the
     ///  uncounted credit it may carry when the receipt answers no ticket home sent, see {HoldLib-whatTheSenderMaySpend}.
     function _requireNoWaitingReceiptToApply(
-        TicketLib.ValidationStorage storage store,
+        TicketLib.TicketStorage storage store,
         bytes32 ticketId,
         ITickets.Ticket storage ticket,
         address token
@@ -934,13 +933,13 @@ library ReceiptLib {
         MessageTypesLib.ReceiptMessage calldata storedReceipt,
         address token
     ) private {
-        require(storedReceipt.ticketId == ticketId, ErrorsLib.ValidationBodyMismatch(ticketId));
+        require(storedReceipt.ticketId == ticketId, ErrorsLib.TicketMismatch(ticketId));
         _receive(chainKey, address(0), bytes32(0), storedReceipt, token);
 
         bytes32 halfKey = MessageTypesLib.halfKeyOf(ticketId, storedReceipt.half);
         bytes32 storedReceiptHash = keccak256(abi.encode(chainKey, storedReceipt));
         bool appliedAsRead = TicketLib.layout().receiptHashes[halfKey] == storedReceiptHash;
-        require(appliedAsRead, ErrorsLib.ValidationBodyMismatch(ticketId));
+        require(appliedAsRead, ErrorsLib.TicketMismatch(ticketId));
     }
 
     /// @dev The away chain a close by hand reads, once it is known: the chain of the ticket's latest half, or the
@@ -954,12 +953,12 @@ library ReceiptLib {
         view
         returns (bytes32 chainKey)
     {
-        TicketLib.ValidationStorage storage store = TicketLib.layout();
+        TicketLib.TicketStorage storage store = TicketLib.layout();
         bool recorded = TicketLib.isRecorded(store, ticketId);
         bool storedAReceipt = reading.storedReceipt.amount != 0;
         require(recorded || storedAReceipt, ErrorsLib.UnknownTicket(ticketId));
 
-        if (recorded) chainKey = _chainOfTheLatestHalf(store.validations[ticketId]);
+        if (recorded) chainKey = _chainOfTheLatestHalf(store.tickets[ticketId]);
         if (!recorded) chainKey = _chainKeyOf(reading.storedReceipt.from);
         bool readsAnAwayChain = chainKey != keccak256(InteroperableAddress.formatEvmV1(block.chainid));
         require(readsAnAwayChain, ErrorsLib.ReceiptRouteNotClosed(chainKey));
@@ -980,9 +979,9 @@ library ReceiptLib {
         bytes32 chainKey,
         address token
     ) private returns (uint256 returnedAmount) {
-        TicketLib.ValidationStorage storage store = TicketLib.layout();
-        ITickets.Ticket storage ticket = store.validations[ticketId];
-        require(WalletKeyLib.canonicalKey(receiver) == ticket.toKey, ErrorsLib.ValidationBodyMismatch(ticketId));
+        TicketLib.TicketStorage storage store = TicketLib.layout();
+        ITickets.Ticket storage ticket = store.tickets[ticketId];
+        require(WalletKeyLib.canonicalKey(receiver) == ticket.toKey, ErrorsLib.TicketMismatch(ticketId));
 
         bool openOrWaiting =
             ticket.status == ITickets.TicketStatus.Open || ticket.status == ITickets.TicketStatus.WaitingForApproval;
@@ -1002,7 +1001,7 @@ library ReceiptLib {
     ///  reorg slot shift for a copy from a home block a reorg dropped that may still be on its way, the one a still
     ///  open answer reported, and the stored copy's. A cancel, so not while a hostile change runs on that chain.
     function _cancelOnTheClosedRoute(
-        TicketLib.ValidationStorage storage store,
+        TicketLib.TicketStorage storage store,
         ITickets.Ticket storage ticket,
         bytes32 ticketId,
         ITickets.AwayChainReading calldata reading,

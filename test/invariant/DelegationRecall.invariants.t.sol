@@ -559,7 +559,7 @@ contract DelegationRecallInvariants is StdInvariant, InteropSuiteTest {
 
     /* ----- Internal: steps ----- */
 
-    /// @dev A satellite transaction happened; a suite that replays them after a reorg logs it.
+    /// @dev An away chain transaction happened; a suite that replays them after a reorg logs it.
     function _afterTheAwayTokenExecuted(bytes32 ticketId, uint256 amount, address executor) internal virtual { }
 
     /// @dev Delivers a queue entry and records it when it reverts.
@@ -597,12 +597,12 @@ contract DelegationRecallInvariants is StdInvariant, InteropSuiteTest {
     function _ticketIdOfQueued(uint256 index) internal view returns (bytes32) {
         bytes memory payload = gateway.queuedMessage(index).payload;
         (MessageTypesLib.Message messageType, bytes memory body) = MessageTypesLib.decode(payload);
-        if (messageType == MessageTypesLib.Message.TICKET) return MessageTypesLib.decodeValidation(body).ticketId;
+        if (messageType == MessageTypesLib.Message.TICKET) return MessageTypesLib.decodeTicket(body).ticketId;
         if (messageType == MessageTypesLib.Message.MOVE_OUT) {
-            return MessageTypesLib.decodeMintInstruction(body).ticketId;
+            return MessageTypesLib.decodeMoveOut(body).ticketId;
         }
         if (messageType == MessageTypesLib.Message.BRING_HOME) return MessageTypesLib.decodeBringHome(body).ticketId;
-        return MessageTypesLib.decodeSettlement(body).ticketId;
+        return MessageTypesLib.decodeReceipt(body).ticketId;
     }
 
     /// @dev Sends the stored receipt of one half of `ticketId` again; a half never answered sends nothing.

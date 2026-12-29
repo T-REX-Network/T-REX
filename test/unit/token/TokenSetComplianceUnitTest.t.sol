@@ -127,7 +127,7 @@ contract TokenSetComplianceUnitTest is TokenBaseUnitTest {
     }
 
     /// @notice A compliance with only the standard interface is refused: the token calls `canSpenderCall` on
-    ///  every `transferFrom` and `receiveReceipt` on every settlement delivery, and those would revert.
+    ///  every `transferFrom` and `receiveReceipt` on every receipt delivery, and those would revert.
     function testTokenSetComplianceRevertsWhenOnlyStandardInterface() public {
         address standardOnly = makeAddr("StandardOnlyCompliance");
         vm.mockCall(standardOnly, abi.encodeCall(IAccessManaged.authority, ()), abi.encode(address(suiteManager)));
@@ -143,19 +143,19 @@ contract TokenSetComplianceUnitTest is TokenBaseUnitTest {
         assertEq(address(token.compliance()), compliance, "rejected compliance must not be recorded");
     }
 
-    /// @notice A compliance that is modular but cannot receive settlements is refused as well.
+    /// @notice A compliance that is modular but cannot receive receipts is refused as well.
     function test_setCompliance_reverts_when_theComplianceDoesNotDeclareTheReceiptHandler() public {
-        address noSettlement = makeAddr("NoSettlementCompliance");
-        vm.mockCall(noSettlement, abi.encodeCall(IAccessManaged.authority, ()), abi.encode(address(suiteManager)));
+        address noReceipt = makeAddr("NoReceiptCompliance");
+        vm.mockCall(noReceipt, abi.encodeCall(IAccessManaged.authority, ()), abi.encode(address(suiteManager)));
         vm.mockCall(
-            noSettlement, abi.encodeWithSelector(IERC3643Compliance.getTokenBound.selector), abi.encode(address(0))
+            noReceipt, abi.encodeWithSelector(IERC3643Compliance.getTokenBound.selector), abi.encode(address(0))
         );
-        vm.mockCall(noSettlement, abi.encodeWithSelector(IERC3643Compliance.bindToken.selector, address(token)), "");
-        mockSupportsInterface(noSettlement, type(IERC3643Compliance).interfaceId);
-        mockSupportsInterface(noSettlement, type(IModularCompliance).interfaceId);
+        vm.mockCall(noReceipt, abi.encodeWithSelector(IERC3643Compliance.bindToken.selector, address(token)), "");
+        mockSupportsInterface(noReceipt, type(IERC3643Compliance).interfaceId);
+        mockSupportsInterface(noReceipt, type(IModularCompliance).interfaceId);
 
         vm.expectRevert(ErrorsLib.InvalidCompliance.selector);
-        token.setCompliance(noSettlement);
+        token.setCompliance(noReceipt);
 
         assertEq(address(token.compliance()), compliance, "rejected compliance must not be recorded");
     }

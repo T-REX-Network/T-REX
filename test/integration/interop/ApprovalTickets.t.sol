@@ -158,7 +158,7 @@ contract ApprovalTicketsTest is InteropSuiteTest {
 
         assertEq(boundCompliance.ticketOf(ticketId).askBlockHash, askBlockHash, "the ask's, not the send's");
         assertTrue(boundCompliance.ticketOf(ticketId).sent, "sent");
-        MessageTypesLib.TicketMessage memory sentTicket = _decodeQueuedValidation(receiptBridge, 0);
+        MessageTypesLib.TicketMessage memory sentTicket = _decodeQueuedTicket(receiptBridge, 0);
         assertEq(sentTicket.askBlockHash, askBlockHash, "the copy carries the ask's block hash");
     }
 
@@ -169,8 +169,8 @@ contract ApprovalTicketsTest is InteropSuiteTest {
         vm.prank(agent);
         boundCompliance.blockAwayChain(polygon);
         MessageTypesLib.ReceiptMessage memory receipt =
-            _settlementUnder(ticketId, aliceSat, bobSat, 40, keccak256("a copy home never sent"));
-        receiptBridge.relay(_liteSettles(receiptBridge, token, receipt));
+            _receiptUnder(ticketId, aliceSat, bobSat, 40, keccak256("a copy home never sent"));
+        receiptBridge.relay(_liteSendsReceipt(receiptBridge, token, receipt));
         assertTrue(boundCompliance.waitingReceiptOf(MessageTypesLib.halfKeyOf(ticketId, 0)).bodyHash != bytes32(0));
 
         _approve(ticketId, 50);
@@ -241,10 +241,10 @@ contract ApprovalTicketsTest is InteropSuiteTest {
         vm.prank(agent);
         token.pause();
 
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ValidationBodyMismatch.selector, ticketId));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.TicketMismatch.selector, ticketId));
         boundCompliance.sendTicket(ticketId, charlieSat, "");
 
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ValidationBodyMismatch.selector, ticketId));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.TicketMismatch.selector, ticketId));
         boundCompliance.sendTicket(ticketId, bobSat, charlieSat);
     }
 
@@ -255,8 +255,8 @@ contract ApprovalTicketsTest is InteropSuiteTest {
         vm.prank(agent);
         boundCompliance.blockAwayChain(polygon);
         MessageTypesLib.ReceiptMessage memory receipt =
-            _settlementUnder(ticketId, aliceSat, bobSat, 40, keccak256("a copy home never sent"));
-        receiptBridge.relay(_liteSettles(receiptBridge, token, receipt));
+            _receiptUnder(ticketId, aliceSat, bobSat, 40, keccak256("a copy home never sent"));
+        receiptBridge.relay(_liteSendsReceipt(receiptBridge, token, receipt));
         vm.prank(agent);
         boundCompliance.unblockAwayChain(polygon);
 
@@ -268,7 +268,7 @@ contract ApprovalTicketsTest is InteropSuiteTest {
         assertFalse(boundCompliance.ticketOf(ticketId).written, "booked as a receipt with no ticket");
         vm.expectRevert(
             abi.encodeWithSelector(
-                ErrorsLib.ValidationNotResendable.selector, ticketId, uint8(ITickets.TicketStatus.OnHold)
+                ErrorsLib.TicketNotResendable.selector, ticketId, uint8(ITickets.TicketStatus.OnHold)
             )
         );
         boundCompliance.sendTicket(ticketId, bobSat, "");
@@ -314,10 +314,10 @@ contract ApprovalTicketsTest is InteropSuiteTest {
         bytes32 ticketId = _askAndApprove(bobSat, 50);
         vm.warp(boundCompliance.ticketOf(ticketId).validUntil + POLYGON_WINDOW);
         boundCompliance.sendTicket(ticketId, bobSat, "");
-        MessageTypesLib.ReceiptMessage memory expired = _settlement(ticketId, aliceSat, bobSat, 0);
+        MessageTypesLib.ReceiptMessage memory expired = _receipt(ticketId, aliceSat, bobSat, 0);
         expired.answer = MessageTypesLib.ReceiptAnswer.Expired;
 
-        receiptBridge.relay(_liteSettles(receiptBridge, token, expired));
+        receiptBridge.relay(_liteSendsReceipt(receiptBridge, token, expired));
 
         assertEq(uint8(boundCompliance.statusOf(ticketId)), uint8(ITickets.TicketStatus.Done));
         assertEq(token.reservedOf(aliceSat), 0, "the reservation is back");
@@ -378,7 +378,7 @@ contract ApprovalTicketsTest is InteropSuiteTest {
         uint64 validUntil = boundCompliance.ticketOf(ticketId).validUntil;
         vm.warp(validUntil);
 
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ValidationExpired.selector, ticketId, validUntil));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.TicketExpired.selector, ticketId, validUntil));
         boundCompliance.sendTicket(ticketId, bobSat, "");
 
         assertEq(token.balanceOf(alice), homeAmount, "nothing was burned");
@@ -421,7 +421,7 @@ contract ApprovalTicketsTest is InteropSuiteTest {
         _approve(ticketId, 1);
         boundCompliance.sendTicket(ticketId, bobSat, "");
         uint256 index = receiptBridge.queueLength();
-        _liteSettles(receiptBridge, token, _receiptUnderACopyHomeNeverSent(ticketId, bobSat, 2));
+        _liteSendsReceipt(receiptBridge, token, _receiptUnderACopyHomeNeverSent(ticketId, bobSat, 2));
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptOnOlderTerms(ticketId, polygon, 2);
@@ -442,7 +442,7 @@ contract ApprovalTicketsTest is InteropSuiteTest {
         _approve(ticketId, 1);
         boundCompliance.sendTicket(ticketId, bobOnOptimism, "");
         uint256 index = receiptBridge.queueLength();
-        _liteSettles(receiptBridge, token, _receiptUnderACopyHomeNeverSent(ticketId, bobOnOptimism, 2));
+        _liteSendsReceipt(receiptBridge, token, _receiptUnderACopyHomeNeverSent(ticketId, bobOnOptimism, 2));
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptOnOlderTerms(ticketId, polygon, 2);
@@ -472,7 +472,7 @@ contract ApprovalTicketsTest is InteropSuiteTest {
         assertTrue(keptAskBlockHash != firstAskBlockHash, "the dropped copies had other ask block hashes");
         assertTrue(keptAskBlockHash != secondAskBlockHash);
 
-        receiptBridge.relay(_liteSettles(receiptBridge, token, _settlement(ticketId, aliceSat, bobSat, 40)));
+        receiptBridge.relay(_liteSendsReceipt(receiptBridge, token, _receipt(ticketId, aliceSat, bobSat, 40)));
 
         assertFalse(boundCompliance.isAwayChainBlocked(polygon), "the honest chain is not blocked");
         assertEq(uint8(boundCompliance.statusOf(ticketId)), uint8(ITickets.TicketStatus.Done));
@@ -506,7 +506,7 @@ contract ApprovalTicketsTest is InteropSuiteTest {
 
         vm.expectRevert(
             abi.encodeWithSelector(
-                ErrorsLib.ValidationNotResendable.selector, ticketId, uint8(ITickets.TicketStatus.OnHold)
+                ErrorsLib.TicketNotResendable.selector, ticketId, uint8(ITickets.TicketStatus.OnHold)
             )
         );
         boundCompliance.sendTicket(ticketId, bobSat, "");
@@ -519,10 +519,10 @@ contract ApprovalTicketsTest is InteropSuiteTest {
         bytes32 ticketId = _askAndApprove(bobSat, 50);
         uint64 validUntil = boundCompliance.ticketOf(ticketId).validUntil;
         MessageTypesLib.ReceiptMessage memory stillOpen =
-            _settlementUnder(ticketId, aliceSat, bobSat, 0, keccak256("a copy home never sent"));
+            _receiptUnder(ticketId, aliceSat, bobSat, 0, keccak256("a copy home never sent"));
         stillOpen.seenValidUntil = validUntil + 10;
         stillOpen.answer = MessageTypesLib.ReceiptAnswer.StillOpen;
-        uint256 index = _liteSettles(receiptBridge, token, stillOpen);
+        uint256 index = _liteSendsReceipt(receiptBridge, token, stillOpen);
 
         vm.recordLogs();
         receiptBridge.relay(index);
@@ -543,11 +543,11 @@ contract ApprovalTicketsTest is InteropSuiteTest {
         bytes32 ticketId = _ask(bobSat, amountMin, amountMax);
 
         vm.prank(address(module));
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.EmptyValidationRange.selector, amountMin, amountMax));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.EmptyAmountRange.selector, amountMin, amountMax));
         boundCompliance.answerApproval(ticketId, amountMin - 1);
 
         vm.prank(address(module));
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.EmptyValidationRange.selector, amountMin, amountMax));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.EmptyAmountRange.selector, amountMin, amountMax));
         boundCompliance.answerApproval(ticketId, amountMax + 1);
 
         assertEq(
@@ -558,7 +558,7 @@ contract ApprovalTicketsTest is InteropSuiteTest {
     /* ----- Helpers ----- */
 
     function _ask(bytes memory to, uint256 amountMin, uint256 amountMax) private returns (bytes32) {
-        return _requestValidation(address(aliceIdentity), aliceSat, to, amountMin, amountMax);
+        return _requestTicket(address(aliceIdentity), aliceSat, to, amountMin, amountMax);
     }
 
     function _askAndApprove(bytes memory to, uint256 amountMax) private returns (bytes32 ticketId) {
@@ -579,7 +579,7 @@ contract ApprovalTicketsTest is InteropSuiteTest {
     /// @dev The approver says yes at `amountMax`, and the module answers the compliance.
     function _approve(bytes32 ticketId, uint256 amountMax) private {
         vm.prank(backend);
-        module.approveValidation(address(boundCompliance), ticketId, amountMax);
+        module.approveTicket(address(boundCompliance), ticketId, amountMax);
         vm.expectEmit(true, false, false, true, address(boundCompliance));
         emit EventsLib.TicketApproved(ticketId, amountMax);
         module.finalize(address(boundCompliance), ticketId);
@@ -603,14 +603,14 @@ contract ApprovalTicketsTest is InteropSuiteTest {
         view
         returns (MessageTypesLib.ReceiptMessage memory receipt)
     {
-        receipt = _settlementUnder(ticketId, aliceSat, to, seenMax, keccak256("a copy home never sent"));
+        receipt = _receiptUnder(ticketId, aliceSat, to, seenMax, keccak256("a copy home never sent"));
         receipt.seenMax = seenMax;
     }
 
     function _relayAReceiptHomeNeverSentATicketFor(bytes32 ticketId, uint256 amount) private {
         MessageTypesLib.ReceiptMessage memory receipt =
-            _settlementUnder(ticketId, aliceSat, bobSat, amount, keccak256("a copy home never sent"));
-        uint256 index = _liteSettles(receiptBridge, token, receipt);
+            _receiptUnder(ticketId, aliceSat, bobSat, amount, keccak256("a copy home never sent"));
+        uint256 index = _liteSendsReceipt(receiptBridge, token, receipt);
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptWithoutTicket(ticketId, polygon, aliceSat, bobSat, amount);

@@ -123,7 +123,7 @@ contract HostilePeerReplacementTest is InteropSuiteTest {
         vm.expectRevert(frozen);
         boundCompliance.cancelTickets(_ids(ticketToCancel));
 
-        bytes32 onAnotherChain = _requestValidation(address(aliceIdentity), aliceOnOptimism, bobAtHome, 10, 50);
+        bytes32 onAnotherChain = _requestTicket(address(aliceIdentity), aliceOnOptimism, bobAtHome, 10, 50);
         assertEq(uint8(boundCompliance.statusOf(onAnotherChain)), uint8(ITickets.TicketStatus.Open), "not frozen");
 
         vm.warp(endsAt);
@@ -186,7 +186,7 @@ contract HostilePeerReplacementTest is InteropSuiteTest {
 
         _replaceThePeer();
 
-        bytes memory payload = MessageTypesLib.encodeSettlement(_secondHalfReceipt(keccak256("a half never sent")));
+        bytes memory payload = MessageTypesLib.encodeReceipt(_secondHalfReceipt(keccak256("a half never sent")));
         uint256 index = _queue(polygonBridge, replacedPeer, token, payload);
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.SenderNotPeer.selector, polygon, replacedPeerEnvelope));
         polygonBridge.relay(index);
@@ -338,7 +338,7 @@ contract HostilePeerReplacementTest is InteropSuiteTest {
     /* ----- Helpers ----- */
 
     function _ask(uint256 amountMin, uint256 requestedMax) private returns (bytes32) {
-        return _requestValidation(address(aliceIdentity), aliceOnPolygon, bobOnPolygon, amountMin, requestedMax);
+        return _requestTicket(address(aliceIdentity), aliceOnPolygon, bobOnPolygon, amountMin, requestedMax);
     }
 
     /// @dev Replaces Polygon's peer as hostile and returns when the freeze ends.
@@ -349,12 +349,12 @@ contract HostilePeerReplacementTest is InteropSuiteTest {
     }
 
     function _receipt(bytes32 ticketId, uint256 amount) private view returns (MessageTypesLib.ReceiptMessage memory) {
-        return _settlement(ticketId, aliceOnPolygon, bobOnPolygon, amount);
+        return _receipt(ticketId, aliceOnPolygon, bobOnPolygon, amount);
     }
 
     /// @dev Queues a receipt sent by `peer` through Polygon's first bridge, returning its index.
     function _peerSends(address peer, MessageTypesLib.ReceiptMessage memory receipt) private returns (uint256) {
-        return _queue(polygonBridge, peer, token, MessageTypesLib.encodeSettlement(receipt));
+        return _queue(polygonBridge, peer, token, MessageTypesLib.encodeReceipt(receipt));
     }
 
     /// @dev A second-half receipt for an id home never sent: it has no pin, so only the route check judges it.
@@ -397,7 +397,7 @@ contract HostilePeerReplacementTest is InteropSuiteTest {
     function _approve(AsyncApprovalModule approval, bytes32 ticketId) private {
         uint256 approvedMax = boundCompliance.ticketOf(ticketId).amountMax;
         vm.prank(backend);
-        approval.approveValidation(address(boundCompliance), ticketId, approvedMax);
+        approval.approveTicket(address(boundCompliance), ticketId, approvedMax);
         approval.finalize(address(boundCompliance), ticketId);
     }
 

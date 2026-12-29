@@ -128,14 +128,14 @@ contract AwayTokenClockTest is InteropSuiteTest {
 
         vm.warp(validUntil);
         vm.prank(aliceOnPolygon.addr);
-        vm.expectRevert(abi.encodeWithSelector(SatelliteLiteMock.ValidationExpired.selector, lateTicket));
+        vm.expectRevert(abi.encodeWithSelector(SatelliteLiteMock.TicketExpired.selector, lateTicket));
         polygonLite.execute(lateTicket, 40);
     }
 
     /// @notice A ticket that arrives at its valid until, as one would on a validity window sized below the full
     ///         finality delivery, is answered zero, and home ends it with nothing moved.
     function test_awayToken_answersZero_whenTheTicketArrivesAtItsValidUntil() public {
-        bytes32 ticketId = _requestValidation(address(aliceIdentity), aliceSat, bobSat, 10, 50);
+        bytes32 ticketId = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 10, 50);
         vm.warp(boundCompliance.ticketOf(ticketId).validUntil);
         _relayAll();
 
@@ -150,12 +150,12 @@ contract AwayTokenClockTest is InteropSuiteTest {
     /// @notice A ticket the away token refused at its valid until stays refused: the holder's late execution is
     ///         refused there, and the stored zero receipt sent again is a duplicate at home.
     function test_receiveReceipt_changesNothing_whenATicketRefusedAfterValidUntilIsExecutedLate() public {
-        bytes32 ticketId = _requestValidation(address(aliceIdentity), aliceSat, bobSat, 10, 50);
+        bytes32 ticketId = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 10, 50);
         vm.warp(boundCompliance.ticketOf(ticketId).validUntil);
         _relayAll();
 
         vm.prank(aliceOnPolygon.addr);
-        vm.expectRevert(abi.encodeWithSelector(SatelliteLiteMock.ValidationExpired.selector, ticketId));
+        vm.expectRevert(abi.encodeWithSelector(SatelliteLiteMock.TicketExpired.selector, ticketId));
         polygonLite.execute(ticketId, 40);
 
         vm.warp(block.timestamp + polygonLite.receiptResendWait());
@@ -185,10 +185,10 @@ contract AwayTokenClockTest is InteropSuiteTest {
         assertFalse(polygonLite.known(forgedId), "the away token never holds it");
 
         MessageTypesLib.ReceiptMessage memory stillOpen =
-            _settlementUnder(ticketId, aliceSat, bobSat, 0, keccak256("a copy home never sent"));
+            _receiptUnder(ticketId, aliceSat, bobSat, 0, keccak256("a copy home never sent"));
         stillOpen.seenValidUntil = farValidUntil;
         stillOpen.answer = MessageTypesLib.ReceiptAnswer.StillOpen;
-        bytes memory payload = MessageTypesLib.encodeSettlement(stillOpen);
+        bytes memory payload = MessageTypesLib.encodeReceipt(stillOpen);
         polygonGateway.relay(_queue(polygonGateway, address(polygonLite), token, payload));
 
         assertEq(boundCompliance.ticketOf(ticketId).seenValidUntil, 0, "home's cap ignored it");
@@ -216,7 +216,7 @@ contract AwayTokenClockTest is InteropSuiteTest {
     /// @notice The kind is one of the terms the id hashes: home's copy carries a move's kind and its id is the id the
     ///  away token computes, while the same copy under another kind is refused.
     function test_awayToken_hashesTheKind_andRefusesTheCopyUnderAnotherKind() public {
-        bytes32 ticketId = _requestValidation(address(aliceIdentity), aliceSat, bobSat, 10, 50);
+        bytes32 ticketId = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 10, 50);
         _relayAll();
         MessageTypesLib.TicketMessage memory heldCopy = polygonLite.ticketOf(ticketId);
         assertEq(heldCopy.kind, uint8(ITickets.TicketKind.MOVE), "home sends a move's kind");
@@ -239,7 +239,7 @@ contract AwayTokenClockTest is InteropSuiteTest {
         MessageTypesLib.TicketMessage memory forged = _forgedCopy(forgedId, uint64(block.timestamp) + VALIDITY_WINDOW);
         bytes memory recipient = InteroperableAddress.formatEvmV1(POLYGON, address(polygonLite));
         vm.prank(address(token));
-        polygonGateway.sendMessage(recipient, MessageTypesLib.encodeValidation(forged), new bytes[](0));
+        polygonGateway.sendMessage(recipient, MessageTypesLib.encodeTicket(forged), new bytes[](0));
 
         bytes32 idOfTheTerms = polygonLite.idOfTheTerms(forged);
         uint256 forgedCopyIndex = _last();
@@ -272,7 +272,7 @@ contract AwayTokenClockTest is InteropSuiteTest {
 
         vm.warp(windowStartedAt + window);
         _deliverToLite(heldCopy);
-        bytes memory storedReceipt = MessageTypesLib.encodeSettlement(polygonLite.storedReceipt(TICKET_TYPE, ticketId));
+        bytes memory storedReceipt = MessageTypesLib.encodeReceipt(polygonLite.storedReceipt(TICKET_TYPE, ticketId));
         assertEq(polygonGateway.queuedMessage(_last()).payload, storedReceipt, "answered in the next window");
     }
 
@@ -292,7 +292,7 @@ contract AwayTokenClockTest is InteropSuiteTest {
 
         _deliverToLite(heldCopy);
 
-        bytes memory storedReceipt = MessageTypesLib.encodeSettlement(polygonLite.storedReceipt(TICKET_TYPE, ticketId));
+        bytes memory storedReceipt = MessageTypesLib.encodeReceipt(polygonLite.storedReceipt(TICKET_TYPE, ticketId));
         assertEq(polygonGateway.queuedMessage(_last()).payload, storedReceipt, "the stored receipt is sent again");
     }
 
@@ -371,7 +371,7 @@ contract AwayTokenClockTest is InteropSuiteTest {
         vm.warp(block.timestamp + polygonLite.receiptResendWait());
         polygonLite.resendReceipt(BRING_HOME_TYPE, halfKey);
         bytes memory bringHomeReceipt =
-            MessageTypesLib.encodeSettlement(polygonLite.storedReceipt(BRING_HOME_TYPE, halfKey));
+            MessageTypesLib.encodeReceipt(polygonLite.storedReceipt(BRING_HOME_TYPE, halfKey));
         assertEq(polygonGateway.queuedMessage(_last()).payload, bringHomeReceipt, "the bring home's receipt again");
     }
 
@@ -379,7 +379,7 @@ contract AwayTokenClockTest is InteropSuiteTest {
 
     /// @dev Alice asks to move to Bob on Polygon, and the ticket reaches the away token.
     function _askAndDeliver(uint256 amountMin, uint256 amountMax) private returns (bytes32 ticketId) {
-        ticketId = _requestValidation(address(aliceIdentity), aliceSat, bobSat, amountMin, amountMax);
+        ticketId = _requestTicket(address(aliceIdentity), aliceSat, bobSat, amountMin, amountMax);
         _relayAll();
     }
 
@@ -414,7 +414,7 @@ contract AwayTokenClockTest is InteropSuiteTest {
     function _deliverToLite(MessageTypesLib.TicketMessage memory copy) private {
         bytes memory recipient = InteroperableAddress.formatEvmV1(POLYGON, address(polygonLite));
         vm.prank(address(token));
-        polygonGateway.sendMessage(recipient, MessageTypesLib.encodeValidation(copy), new bytes[](0));
+        polygonGateway.sendMessage(recipient, MessageTypesLib.encodeTicket(copy), new bytes[](0));
         polygonGateway.relay(_last());
     }
 
@@ -423,7 +423,7 @@ contract AwayTokenClockTest is InteropSuiteTest {
     function _queueCopyForLite(MessageTypesLib.TicketMessage memory copy) private returns (uint256 index) {
         bytes memory recipient = InteroperableAddress.formatEvmV1(POLYGON, address(polygonLite));
         vm.prank(address(token));
-        polygonGateway.sendMessage(recipient, MessageTypesLib.encodeValidation(copy), new bytes[](0));
+        polygonGateway.sendMessage(recipient, MessageTypesLib.encodeTicket(copy), new bytes[](0));
         index = _last();
     }
 

@@ -333,7 +333,7 @@ library TREXMessagingLib {
     /// chain's ticket route, and pins the half to the receipt route and the peer, see {_ticketPairOf}. A ticket bridge
     /// the registry distrusted since falls back to the receipt route rather than stranding an ask: that only ever
     /// adds finality. A ticket the compliance put on the receipt route goes through {sendOnReceiptRoute}.
-    function sendComplianceValidation(bytes32 chainKey, bytes32 ticketId, bytes memory body)
+    function sendComplianceTicket(bytes32 chainKey, bytes32 ticketId, bytes memory body)
         external
         returns (bytes32 sendId)
     {
@@ -428,7 +428,7 @@ library TREXMessagingLib {
 
     /// @dev The half a receipt body answers, see {MessageTypesLib-halfKeyOf}.
     function _halfKeyOf(bytes memory body) private pure returns (bytes32) {
-        MessageTypesLib.ReceiptMessage memory receipt = MessageTypesLib.decodeSettlement(body);
+        MessageTypesLib.ReceiptMessage memory receipt = MessageTypesLib.decodeReceipt(body);
         return MessageTypesLib.halfKeyOf(receipt.ticketId, receipt.half);
     }
 
@@ -462,14 +462,10 @@ library TREXMessagingLib {
     /// token as its caller, which is the only caller a compliance accepts.
     /// @param handler The token's bound compliance.
     /// @param body A receipt body, as {acceptMessage} returned it.
-    function forwardSettlement(
-        address handler,
-        bytes32 chainKey,
-        address bridge,
-        bytes32 senderPeerKey,
-        bytes memory body
-    ) external {
-        IReceiptHandler(handler).receiveReceipt(chainKey, bridge, senderPeerKey, MessageTypesLib.decodeSettlement(body));
+    function forwardReceipt(address handler, bytes32 chainKey, address bridge, bytes32 senderPeerKey, bytes memory body)
+        external
+    {
+        IReceiptHandler(handler).receiveReceipt(chainKey, bridge, senderPeerKey, MessageTypesLib.decodeReceipt(body));
     }
 
     /* ----- Storage ----- */

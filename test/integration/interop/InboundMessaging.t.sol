@@ -84,22 +84,22 @@ contract InboundMessagingTest is InteropSuiteTest {
         token.unpause();
         satelliteFrom = _fundSatelliteWallet(aliceIdentity, alice, POLYGON, makeAccount("aliceOnPolygon"), 1000);
         satelliteTo = _linkSatelliteWallet(bobIdentity, POLYGON, makeAccount("bobOnPolygon"));
-        ticketId = _requestValidation(address(aliceIdentity), satelliteFrom, satelliteTo, 1, amount);
+        ticketId = _requestTicket(address(aliceIdentity), satelliteFrom, satelliteTo, 1, amount);
     }
 
-    function _issuedSettlement() private view returns (MessageTypesLib.ReceiptMessage memory) {
-        return _settlement(ticketId, satelliteFrom, satelliteTo, amount);
+    function _issuedReceipt() private view returns (MessageTypesLib.ReceiptMessage memory) {
+        return _receipt(ticketId, satelliteFrom, satelliteTo, amount);
     }
 
-    function _settlementPayload() private view returns (bytes memory) {
-        return MessageTypesLib.encodeSettlement(_issuedSettlement());
+    function _receiptPayload() private view returns (bytes memory) {
+        return MessageTypesLib.encodeReceipt(_issuedReceipt());
     }
 
-    function _peerSendsSettlement() private returns (uint256) {
-        return _liteSends(routedGateway, token, _settlementPayload());
+    function _peerSendsReceipt() private returns (uint256) {
+        return _liteSends(routedGateway, token, _receiptPayload());
     }
 
-    function _expectSettlementNotified(MessageTypesLib.ReceiptMessage memory n) private {
+    function _expectReceiptNotified(MessageTypesLib.ReceiptMessage memory n) private {
         vm.expectEmit(true, true, false, true, compliance);
         emit EventsLib.ReceiptReceived(originChain, n.ticketId, n.from, n.to, n.amount);
     }
@@ -117,15 +117,15 @@ contract InboundMessagingTest is InteropSuiteTest {
     /* ----- Receipt delivery ----- */
 
     /// @dev Same-chain transfer: one notification with real `from` and `to`, forwarded as decoded and settled.
-    function testOneLegSettlementReachesTheBoundComplianceIntact() public {
-        MessageTypesLib.ReceiptMessage memory n = _issuedSettlement();
-        uint256 index = _liteSends(routedGateway, token, MessageTypesLib.encodeSettlement(n));
+    function testOneLegReceiptReachesTheBoundComplianceIntact() public {
+        MessageTypesLib.ReceiptMessage memory n = _issuedReceipt();
+        uint256 index = _liteSends(routedGateway, token, MessageTypesLib.encodeReceipt(n));
 
         vm.expectCall(
             compliance,
             abi.encodeCall(IReceiptHandler.receiveReceipt, (originChain, address(routedGateway), _peerKey(), n))
         );
-        _expectSettlementNotified(n);
+        _expectReceiptNotified(n);
 
         routedGateway.relay(index);
 
@@ -139,8 +139,8 @@ contract InboundMessagingTest is InteropSuiteTest {
     ///      know.
     function testAReceiptForAnUnknownIdIsPutOnHoldAndBlocksNobody() public {
         bytes32 neverIssued = bytes32(uint256(ticketId) + 1);
-        MessageTypesLib.ReceiptMessage memory receipt = _settlement(neverIssued, satelliteFrom, satelliteTo, amount);
-        uint256 index = _liteSends(routedGateway, token, MessageTypesLib.encodeSettlement(receipt));
+        MessageTypesLib.ReceiptMessage memory receipt = _receipt(neverIssued, satelliteFrom, satelliteTo, amount);
+        uint256 index = _liteSends(routedGateway, token, MessageTypesLib.encodeReceipt(receipt));
 
         vm.expectEmit(true, true, false, true, compliance);
         emit EventsLib.ReceiptWithoutTicket(neverIssued, originChain, satelliteFrom, satelliteTo, amount);
@@ -152,16 +152,16 @@ contract InboundMessagingTest is InteropSuiteTest {
         assertFalse(token.paused());
     }
 
-    /// @dev One side on the reference chain: a single leg, from the one satellite involved, reaches the
+    /// @dev One side on the home chain: a single leg, from the one away chain involved, reaches the
     ///      compliance intact.
-    function testSingleLegSettlementWhenOneSideIsTheReferenceChain() public {
-        MessageTypesLib.ReceiptMessage memory leg = _settlement(
+    function testSingleLegReceiptWhenOneSideIsTheHomeChain() public {
+        MessageTypesLib.ReceiptMessage memory leg = _receipt(
             ticketId,
             InteroperableAddress.formatEvmV1(POLYGON, makeAddr("From")),
             InteroperableAddress.formatEvmV1(block.chainid, makeAddr("NativeTo")),
             amount
         );
-        uint256 index = _liteSends(routedGateway, token, MessageTypesLib.encodeSettlement(leg));
+        uint256 index = _liteSends(routedGateway, token, MessageTypesLib.encodeReceipt(leg));
 
         vm.expectCall(
             compliance,
@@ -169,7 +169,7 @@ contract InboundMessagingTest is InteropSuiteTest {
             1
         );
         // Not the issued wallets, under the issued ask block hash: the compliance rejects the leg and pauses the chain
-        // that reported it. The delivery is consumed, nothing applied, the validation untouched.
+        // that reported it. The delivery is consumed, nothing applied, the ticket untouched.
         vm.expectEmit(true, true, false, true, compliance);
         emit EventsLib.ReceiptRefused(
             ticketId, originChain, amount, leg.askBlockHash, ITickets.ReceiptRefusal.WrongWallets
@@ -186,7 +186,7 @@ contract InboundMessagingTest is InteropSuiteTest {
     }
 
     function testReceiveIsAnnounced() public {
-        uint256 index = _peerSendsSettlement();
+        uint256 index = _peerSendsReceipt();
 
         vm.expectEmit(true, true, false, true, address(token));
         emit EventsLib.ProtocolMessageReceived(
@@ -198,7 +198,7 @@ contract InboundMessagingTest is InteropSuiteTest {
 
     /// @dev The compliance's entry point belongs to the token alone.
     function testOnlyTheBoundTokenMayHandASettlementToTheCompliance() public {
-        MessageTypesLib.ReceiptMessage memory n = _issuedSettlement();
+        MessageTypesLib.ReceiptMessage memory n = _issuedReceipt();
 
         vm.expectRevert(ErrorsLib.AddressNotATokenBoundToComplianceContract.selector);
         vm.prank(impostor);
@@ -212,7 +212,7 @@ contract InboundMessagingTest is InteropSuiteTest {
     function testABringHomeReceiptReachesTheComplianceIntact() public {
         bytes32 bringHomeId = _bringHome(100);
         MessageTypesLib.ReceiptMessage memory receipt = _bringHomeReceipt(bringHomeId, 100);
-        uint256 index = _liteSends(routedGateway, token, MessageTypesLib.encodeSettlement(receipt));
+        uint256 index = _liteSends(routedGateway, token, MessageTypesLib.encodeReceipt(receipt));
         uint256 nativeBefore = token.balanceOf(alice);
 
         vm.expectCall(
@@ -229,7 +229,7 @@ contract InboundMessagingTest is InteropSuiteTest {
     function testASecondHalfReceiptForAnUnknownIdStopsNothing() public {
         bytes32 neverIssued = keccak256("a bring home this token never wrote");
         uint256 index =
-            _liteSends(routedGateway, token, MessageTypesLib.encodeSettlement(_bringHomeReceipt(neverIssued, amount)));
+            _liteSends(routedGateway, token, MessageTypesLib.encodeReceipt(_bringHomeReceipt(neverIssued, amount)));
         uint256 nativeBefore = token.balanceOf(alice);
 
         vm.expectEmit(true, true, false, true, compliance);
@@ -247,13 +247,12 @@ contract InboundMessagingTest is InteropSuiteTest {
     function testOutboundOnlyTypesAreRefusedInbound() public {
         bytes memory body = abi.encode(uint256(1), "not for us");
 
-        uint256 validation =
-            _liteSends(routedGateway, token, MessageTypesLib.encode(MessageTypesLib.Message.TICKET, body));
+        uint256 ticket = _liteSends(routedGateway, token, MessageTypesLib.encode(MessageTypesLib.Message.TICKET, body));
 
         vm.expectRevert(
             abi.encodeWithSelector(ErrorsLib.MessageTypeNotInbound.selector, MessageTypesLib.Message.TICKET)
         );
-        routedGateway.relay(validation);
+        routedGateway.relay(ticket);
 
         uint256 mint = _liteSends(routedGateway, token, MessageTypesLib.encode(MessageTypesLib.Message.MOVE_OUT, body));
 
@@ -274,7 +273,7 @@ contract InboundMessagingTest is InteropSuiteTest {
     /* ----- The rejection matrix: three trust levels, three errors ----- */
 
     function testUntrustedGatewayIsRefused() public {
-        uint256 index = _liteSends(untrustedGateway, token, _settlementPayload());
+        uint256 index = _liteSends(untrustedGateway, token, _receiptPayload());
 
         vm.expectRevert(
             abi.encodeWithSelector(
@@ -288,11 +287,11 @@ contract InboundMessagingTest is InteropSuiteTest {
         _assertNothingApplied(untrustedGateway, index);
     }
 
-    /// @dev The issued validation is pinned to the routed gateway, so an unpinned id is what exercises the
+    /// @dev The issued ticket is pinned to the routed gateway, so an unpinned id is what exercises the
     ///      current-route check.
     function testTrustedButUnroutedGatewayIsRefused() public {
-        bytes memory unpinned = MessageTypesLib.encodeSettlement(
-            _settlement(bytes32(uint256(ticketId) + 1), satelliteFrom, satelliteTo, amount)
+        bytes memory unpinned = MessageTypesLib.encodeReceipt(
+            _receipt(bytes32(uint256(ticketId) + 1), satelliteFrom, satelliteTo, amount)
         );
         uint256 index = _liteSends(otherTrustedGateway, token, unpinned);
 
@@ -305,7 +304,7 @@ contract InboundMessagingTest is InteropSuiteTest {
     }
 
     function testNonPeerAuthorIsRefusedThroughTheRightGateway() public {
-        uint256 index = _queue(routedGateway, impostor, token, _settlementPayload());
+        uint256 index = _queue(routedGateway, impostor, token, _receiptPayload());
 
         vm.expectRevert(
             abi.encodeWithSelector(
@@ -318,10 +317,10 @@ contract InboundMessagingTest is InteropSuiteTest {
     }
 
     /// @dev The token's own address, but on a chain the issuer never opened: a chain with no route accepts
-    ///      no settlement.
+    ///      no receipt.
     function testASettlementFromAnUnopenedChainIsRefused() public {
         ERC7786GatewayMock strangerChain = _newReceiptBridge(OPTIMISM);
-        uint256 index = _liteSends(strangerChain, token, _settlementPayload());
+        uint256 index = _liteSends(strangerChain, token, _receiptPayload());
 
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ChainNotOpen.selector, optimism));
         strangerChain.relay(index);
@@ -330,7 +329,7 @@ contract InboundMessagingTest is InteropSuiteTest {
     /* ----- Replay: transport versus semantic ----- */
 
     function testTransportReplayIsRefused() public {
-        uint256 index = _peerSendsSettlement();
+        uint256 index = _peerSendsReceipt();
 
         routedGateway.relay(index);
 
@@ -347,8 +346,8 @@ contract InboundMessagingTest is InteropSuiteTest {
     /// @dev A fresh receiveId carrying already-consumed content is the compliance's to judge, not this layer's:
     ///      both deliveries reach it. The very leg it applied comes back a duplicate: consumed, nothing paused.
     function testSemanticRedeliveryIsPassedThroughUntouched() public {
-        uint256 first = _peerSendsSettlement();
-        uint256 second = _peerSendsSettlement();
+        uint256 first = _peerSendsReceipt();
+        uint256 second = _peerSendsReceipt();
         assertTrue(routedGateway.receiveIdFor(first) != routedGateway.receiveIdFor(second));
 
         vm.expectCall(compliance, abi.encodeWithSelector(IReceiptHandler.receiveReceipt.selector), 2);
@@ -368,17 +367,17 @@ contract InboundMessagingTest is InteropSuiteTest {
     ///      peer, a bring home's included. Once the block is lifted, anyone applies the waiting receipts.
     function testABlockedChainsReceiptsWait() public {
         bytes32 bringHomeId = _bringHome(100);
-        MessageTypesLib.ReceiptMessage memory receipt = _issuedSettlement();
+        MessageTypesLib.ReceiptMessage memory receipt = _issuedReceipt();
         MessageTypesLib.ReceiptMessage memory bringHomeReceipt = _bringHomeReceipt(bringHomeId, 100);
-        uint256 settlement = _liteSends(routedGateway, token, MessageTypesLib.encodeSettlement(receipt));
-        uint256 burned = _liteSends(routedGateway, token, MessageTypesLib.encodeSettlement(bringHomeReceipt));
+        uint256 delivery = _liteSends(routedGateway, token, MessageTypesLib.encodeReceipt(receipt));
+        uint256 burned = _liteSends(routedGateway, token, MessageTypesLib.encodeReceipt(bringHomeReceipt));
         uint256 nativeBefore = token.balanceOf(alice);
         vm.prank(agent);
         boundCompliance.blockAwayChain(originChain);
 
-        routedGateway.relay(settlement);
+        routedGateway.relay(delivery);
         routedGateway.relay(burned);
-        assertTrue(token.messageReceived(address(routedGateway), routedGateway.receiveIdFor(settlement)), "consumed");
+        assertTrue(token.messageReceived(address(routedGateway), routedGateway.receiveIdFor(delivery)), "consumed");
         assertTrue(token.messageReceived(address(routedGateway), routedGateway.receiveIdFor(burned)), "consumed");
         assertEq(token.awayBalanceOf(satelliteTo), 0, "the receipt waits");
         assertEq(token.balanceOf(alice), nativeBefore, "the bring home's receipt waits");
@@ -407,23 +406,23 @@ contract InboundMessagingTest is InteropSuiteTest {
         bytes32 bringHomeId = _bringHome(100);
         uint256 nativeBefore = token.balanceOf(alice);
 
-        _deliverWithZeroReceiveId(_settlementPayload());
-        _deliverWithZeroReceiveId(MessageTypesLib.encodeSettlement(_bringHomeReceipt(bringHomeId, 100)));
+        _deliverWithZeroReceiveId(_receiptPayload());
+        _deliverWithZeroReceiveId(MessageTypesLib.encodeReceipt(_bringHomeReceipt(bringHomeId, 100)));
 
-        assertEq(token.awayBalanceOf(satelliteTo), amount, "the settlement applied");
+        assertEq(token.awayBalanceOf(satelliteTo), amount, "the receipt applied");
         assertEq(token.balanceOf(alice), nativeBefore + 100, "the bring home's receipt applied");
         assertFalse(token.messageReceived(address(routedGateway), bytes32(0)), "a zero id is never recorded");
         assertFalse(token.paused());
     }
 
-    /// @dev A settlement delivered twice under a zero id is judged by the compliance: applied once, and the second
+    /// @dev A receipt delivered twice under a zero id is judged by the compliance: applied once, and the second
     ///      delivery is a duplicate, consumed with nothing paused, as under two distinct ids.
-    function testZeroReceiveIdSettlementRedeliveryIsADuplicateAppliedOnce() public {
-        _deliverWithZeroReceiveId(_settlementPayload());
+    function testZeroReceiveIdReceiptRedeliveryIsADuplicateAppliedOnce() public {
+        _deliverWithZeroReceiveId(_receiptPayload());
 
         vm.expectEmit(true, true, false, true, compliance);
         emit EventsLib.ReceiptDuplicate(ticketId, originChain);
-        _deliverWithZeroReceiveId(_settlementPayload());
+        _deliverWithZeroReceiveId(_receiptPayload());
 
         assertFalse(boundCompliance.isAwayChainBlocked(originChain), "a duplicate pauses nothing");
         assertFalse(token.paused());
@@ -435,7 +434,7 @@ contract InboundMessagingTest is InteropSuiteTest {
     ///      and the second delivery changes nothing.
     function testZeroReceiveIdBringHomeReceiptReplayIsADuplicate() public {
         bytes32 bringHomeId = _bringHome(100);
-        bytes memory payload = MessageTypesLib.encodeSettlement(_bringHomeReceipt(bringHomeId, 100));
+        bytes memory payload = MessageTypesLib.encodeReceipt(_bringHomeReceipt(bringHomeId, 100));
         uint256 nativeBefore = token.balanceOf(alice);
         _deliverWithZeroReceiveId(payload);
 
@@ -452,11 +451,11 @@ contract InboundMessagingTest is InteropSuiteTest {
     function testZeroReceiveIdAnotherReceiptForAnsweredHalfBlocksTheChain() public {
         bytes32 bringHomeId = _bringHome(100);
         uint256 nativeBefore = token.balanceOf(alice);
-        _deliverWithZeroReceiveId(MessageTypesLib.encodeSettlement(_bringHomeReceipt(bringHomeId, 100)));
+        _deliverWithZeroReceiveId(MessageTypesLib.encodeReceipt(_bringHomeReceipt(bringHomeId, 100)));
 
         vm.expectEmit(true, true, false, true, compliance);
         emit EventsLib.ReceiptRefused(bringHomeId, originChain, 60, bytes32(0), ITickets.ReceiptRefusal.AnotherBody);
-        _deliverWithZeroReceiveId(MessageTypesLib.encodeSettlement(_bringHomeReceipt(bringHomeId, 60)));
+        _deliverWithZeroReceiveId(MessageTypesLib.encodeReceipt(_bringHomeReceipt(bringHomeId, 60)));
 
         assertTrue(boundCompliance.isAwayChainBlocked(originChain));
         assertFalse(token.paused());
@@ -515,8 +514,8 @@ contract InboundMessagingTest is InteropSuiteTest {
         _assertNothingApplied(routedGateway, index);
     }
 
-    /// @dev A well-typed envelope around a body that is not a settlement never reaches the compliance.
-    function testMalformedSettlementBodyIsRefused() public {
+    /// @dev A well-typed envelope around a body that is not a receipt never reaches the compliance.
+    function testMalformedReceiptBodyIsRefused() public {
         uint256 index =
             _liteSends(routedGateway, token, MessageTypesLib.encode(MessageTypesLib.Message.RECEIPT, hex"deadbeef"));
 
@@ -530,7 +529,7 @@ contract InboundMessagingTest is InteropSuiteTest {
     /* ----- Teardown: the emergency lever closes the door both ways ----- */
 
     function testUntrustingTheGatewayStopsInboundToo() public {
-        uint256 index = _peerSendsSettlement();
+        uint256 index = _peerSendsReceipt();
 
         trustedGatewayRegistry.setTrustedGateway(address(routedGateway), false, 0);
 

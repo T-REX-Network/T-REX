@@ -63,7 +63,7 @@ import { ReentrantModule } from "test/integration/mocks/ReentrantModule.sol";
 /// @dev Receipts through the real messaging layer: a same-chain move, a native recipient, the deadline that never
 ///      refuses a receipt, every bad receipt that is refused, every broken term that is applied and blocks its chain,
 ///      and an id home does not know, which blocks nobody. The token itself is never stopped by a receipt.
-contract ValidationSettlementTest is InteropSuiteTest {
+contract TicketReceiptTest is InteropSuiteTest {
 
     uint256 internal constant BALANCE = 1000;
     uint256 internal constant NATIVE_BALANCE = 500;
@@ -106,12 +106,12 @@ contract ValidationSettlementTest is InteropSuiteTest {
     // ==== happy path Tests ====
 
     /// @notice A same-chain leg with both wallets settles: ledger, module, status, events.
-    function test_handleSettlement_Success_WhenSameChainLegSettles() public {
+    function test_receiveReceipt_Success_WhenSameChainLegSettles() public {
         bytes32 id = _issue(aliceSat, bobSat, 90, 100);
-        uint256 index = _liteSettles(polygonGateway, token, _settlement(id, aliceSat, bobSat, 95));
+        uint256 index = _liteSendsReceipt(polygonGateway, token, _receipt(id, aliceSat, bobSat, 95));
 
         vm.expectEmit(true, true, true, true, address(token));
-        emit EventsLib.BridgedTransfer(keccak256(aliceSat), keccak256(bobSat), id, aliceSat, bobSat, 95);
+        emit EventsLib.MovedToAwayWallet(keccak256(aliceSat), keccak256(bobSat), id, aliceSat, bobSat, 95);
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptApplied(id, polygon, 95);
         polygonGateway.relay(index);
@@ -130,14 +130,14 @@ contract ValidationSettlementTest is InteropSuiteTest {
         assertTrue(token.messageReceived(address(polygonGateway), polygonGateway.receiveIdFor(index)));
     }
 
-    /// @notice A satellite sender toward a native wallet settles with one leg from the sender's chain, crediting
-    ///         the recipient under the validation it consumed.
-    function test_handleSettlement_Success_WhenTheRecipientIsNative() public {
+    /// @notice An away sender toward a native wallet settles with one leg from the sender's chain, crediting
+    ///         the recipient under the ticket it consumed.
+    function test_receiveReceipt_Success_WhenTheRecipientIsNative() public {
         bytes32 id = _issue(aliceSat, nativeBob, 10, 100);
-        uint256 index = _liteSettles(polygonGateway, token, _settlement(id, aliceSat, nativeBob, 40));
+        uint256 index = _liteSendsReceipt(polygonGateway, token, _receipt(id, aliceSat, nativeBob, 40));
 
         vm.expectEmit(true, true, true, true, address(token));
-        emit EventsLib.SettledToNative(keccak256(aliceSat), bob, id, aliceSat, 40);
+        emit EventsLib.MovedToHomeWallet(keccak256(aliceSat), bob, id, aliceSat, 40);
         polygonGateway.relay(index);
 
         assertEq(token.balanceOf(bob), 40);
@@ -147,9 +147,9 @@ contract ValidationSettlementTest is InteropSuiteTest {
         assertEq(uint8(boundCompliance.statusOf(id)), uint8(ITickets.TicketStatus.Done));
     }
 
-    /// @notice A native recipient relinked between issuance and settlement is credited to the identity the registry
+    /// @notice A native recipient relinked between issuance and receipt is credited to the identity the registry
     ///         names when the leg lands, not to the one recorded at issuance.
-    function test_handleSettlement_Success_CreditsTheCurrentOwner_WhenTheNativeRecipientWasRelinked() public {
+    function test_receiveReceipt_Success_CreditsTheCurrentOwner_WhenTheNativeRecipientWasRelinked() public {
         bytes32 id = _issue(aliceSat, nativeBob, 10, 100);
         // Registry writes never relink a wallet, so the relink is simulated as the owner swapping the storage, and the
         // factory no longer knowing the wallet.
@@ -174,7 +174,7 @@ contract ValidationSettlementTest is InteropSuiteTest {
         uint256 charlieBefore = ledger.positionOf(address(charlieIdentity));
         uint256 bobBefore = ledger.positionOf(address(bobIdentity));
 
-        polygonGateway.relay(_liteSettles(polygonGateway, token, _settlement(id, aliceSat, nativeBob, 40)));
+        polygonGateway.relay(_liteSendsReceipt(polygonGateway, token, _receipt(id, aliceSat, nativeBob, 40)));
 
         assertEq(ledger.ownerOf(bob), address(charlieIdentity), "the ledger follows the registry");
         assertEq(ledger.positionOf(address(charlieIdentity)), charlieBefore + 40, "credited to the current owner");
@@ -182,9 +182,9 @@ contract ValidationSettlementTest is InteropSuiteTest {
     }
 
     /// @notice Past the release deadline but before any discard, a leg settles normally: the slot is still held.
-    function test_handleSettlement_Success_WhenTheLegArrivesAfterTheDeadlineBeforeAnyDiscard() public {
+    function test_receiveReceipt_Success_WhenTheLegArrivesAfterTheDeadlineBeforeAnyDiscard() public {
         bytes32 id = _issue(aliceSat, bobSat, 90, 100);
-        uint256 index = _liteSettles(polygonGateway, token, _settlement(id, aliceSat, bobSat, 95));
+        uint256 index = _liteSendsReceipt(polygonGateway, token, _receipt(id, aliceSat, bobSat, 95));
 
         vm.warp(issuedAt + VALIDITY_WINDOW + POLYGON_WINDOW + 1 days);
         assertEq(uint8(boundCompliance.statusOf(id)), uint8(ITickets.TicketStatus.Open));
@@ -199,9 +199,9 @@ contract ValidationSettlementTest is InteropSuiteTest {
 
     /// @notice A receipt outside the bounds of home's own copy breaks its terms: it is applied as it happened,
     ///         because the away token's balances already moved, and the chain that executed it is blocked.
-    function test_handleSettlement_AppliesAndBlocks_WhenTheAmountIsOutsideTheBounds() public {
+    function test_receiveReceipt_AppliesAndBlocks_WhenTheAmountIsOutsideTheBounds() public {
         bytes32 id = _issue(aliceSat, bobSat, 90, 100);
-        uint256 below = _liteSettles(polygonGateway, token, _settlement(id, aliceSat, bobSat, 80));
+        uint256 below = _liteSendsReceipt(polygonGateway, token, _receipt(id, aliceSat, bobSat, 80));
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptApplied(id, polygon, 80);
@@ -218,13 +218,13 @@ contract ValidationSettlementTest is InteropSuiteTest {
 
     /// @notice A receipt naming a wallet other than the ticket's, or leaving one empty, is a bad receipt: refused,
     ///         nothing applied, the ticket stays `Open` and the chain is blocked.
-    function test_handleSettlement_Success_WhenAWalletIsNotTheIssuedOneTheLegIsRejected() public {
+    function test_receiveReceipt_Success_WhenAWalletIsNotTheIssuedOneTheLegIsRejected() public {
         bytes32 id = _issue(aliceSat, bobSat, 90, 100);
         bytes memory carolSat = InteroperableAddress.formatEvmV1(POLYGON, makeAddr("carolOnPolygon"));
 
-        uint256 wrongTo = _liteSettles(polygonGateway, token, _settlement(id, aliceSat, carolSat, 95));
-        uint256 wrongFrom = _liteSettles(polygonGateway, token, _settlement(id, carolSat, bobSat, 95));
-        uint256 emptyTo = _liteSettles(polygonGateway, token, _settlement(id, aliceSat, "", 95));
+        uint256 wrongTo = _liteSendsReceipt(polygonGateway, token, _receipt(id, aliceSat, carolSat, 95));
+        uint256 wrongFrom = _liteSendsReceipt(polygonGateway, token, _receipt(id, carolSat, bobSat, 95));
+        uint256 emptyTo = _liteSendsReceipt(polygonGateway, token, _receipt(id, aliceSat, "", 95));
 
         _relayRejected(polygonGateway, polygon, wrongTo, id, 95, ITickets.ReceiptRefusal.WrongWallets);
         vm.prank(agent);
@@ -242,9 +242,9 @@ contract ValidationSettlementTest is InteropSuiteTest {
 
     /// @notice A receipt from a chain the ticket was not sent to is a bad receipt: that chain is blocked, the
     ///         sender's chain is untouched and the ticket stays `Open`.
-    function test_handleSettlement_Success_WhenTheLegComesFromAnotherChainItIsRejected() public {
+    function test_receiveReceipt_Success_WhenTheLegComesFromAnotherChainItIsRejected() public {
         bytes32 id = _issue(aliceSat, bobSat, 90, 100);
-        uint256 index = _liteSettles(optimismGateway, token, _settlement(id, aliceSat, bobSat, 95));
+        uint256 index = _liteSendsReceipt(optimismGateway, token, _receipt(id, aliceSat, bobSat, 95));
 
         _relayRejected(optimismGateway, optimism, index, id, 95, ITickets.ReceiptRefusal.WrongChain);
 
@@ -256,13 +256,13 @@ contract ValidationSettlementTest is InteropSuiteTest {
     /// @notice A receipt under another ask block hash answers a copy from a home block a reorg dropped. One that
     ///         moved more than the copy it echoes allowed breaks its terms: it is applied as it happened, the ticket's
     ///         reservation is released, and the chain that executed it is blocked.
-    function test_handleSettlement_AppliesAndBlocks_WhenAnOutOfBoundsLegUnderAnotherHashBreaksItsTerms() public {
+    function test_receiveReceipt_AppliesAndBlocks_WhenAnOutOfBoundsLegUnderAnotherHashBreaksItsTerms() public {
         bytes32 id = _issue(aliceSat, bobSat, 90, 100);
         IComplianceLedger ledger = IComplianceLedger(address(boundCompliance));
         assertEq(ledger.pendingInOf(address(bobIdentity)), 100, "reserved at the maximum while pending");
         assertEq(token.reservedOf(aliceSat), 100, "and held on the sender's wallet");
         bytes32 olderHash = keccak256("older copy");
-        uint256 index = _liteSettles(polygonGateway, token, _settlementUnder(id, aliceSat, bobSat, 101, olderHash));
+        uint256 index = _liteSendsReceipt(polygonGateway, token, _receiptUnder(id, aliceSat, bobSat, 101, olderHash));
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptOnOlderTerms(id, polygon, 100);
@@ -283,12 +283,12 @@ contract ValidationSettlementTest is InteropSuiteTest {
 
     /// @notice A receipt inside the terms of an older copy, under the away chain's per-ticket cap, is applied and
     ///         says so; the honest away chain stays open.
-    function test_handleSettlement_Success_WhenAnInRangeLegUnderAnotherHashSettlesAndReportsTheDivergence() public {
+    function test_receiveReceipt_Success_WhenAnInRangeLegUnderAnotherHashSettlesAndReportsTheDivergence() public {
         vm.prank(deployer);
         boundCompliance.setTicketLimits(polygon, 100, 100);
         bytes32 id = _issue(aliceSat, bobSat, 90, 100);
         bytes32 otherHash = keccak256("other body");
-        uint256 index = _liteSettles(polygonGateway, token, _settlementUnder(id, aliceSat, bobSat, 95, otherHash));
+        uint256 index = _liteSendsReceipt(polygonGateway, token, _receiptUnder(id, aliceSat, bobSat, 95, otherHash));
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptOnOlderTerms(id, polygon, 100);
@@ -308,10 +308,10 @@ contract ValidationSettlementTest is InteropSuiteTest {
 
     /// @notice Another receipt for a half that already has one applies nothing and blocks the chain it came from;
     ///         the token itself keeps running. It is consumed, not left deliverable.
-    function test_handleSettlement_Success_WhenAReplayedSettlementPausesTheChain() public {
+    function test_receiveReceipt_Success_WhenAReplayedReceiptPausesTheChain() public {
         bytes32 id = _issue(aliceSat, bobSat, 90, 100);
-        polygonGateway.relay(_liteSettles(polygonGateway, token, _settlement(id, aliceSat, bobSat, 95)));
-        uint256 replay = _liteSettles(polygonGateway, token, _settlement(id, aliceSat, bobSat, 96));
+        polygonGateway.relay(_liteSendsReceipt(polygonGateway, token, _receipt(id, aliceSat, bobSat, 95)));
+        uint256 replay = _liteSendsReceipt(polygonGateway, token, _receipt(id, aliceSat, bobSat, 96));
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptRefused(
@@ -332,8 +332,8 @@ contract ValidationSettlementTest is InteropSuiteTest {
     ///         it; the ticket stays open. Once the pauser lifts the block, anyone applies it.
     function test_receiveReceipt_waits_whenTheAwayChainIsBlocked() public {
         bytes32 id = _issue(aliceSat, bobSat, 90, 100);
-        MessageTypesLib.ReceiptMessage memory receipt = _settlement(id, aliceSat, bobSat, 95);
-        uint256 index = _liteSettles(polygonGateway, token, receipt);
+        MessageTypesLib.ReceiptMessage memory receipt = _receipt(id, aliceSat, bobSat, 95);
+        uint256 index = _liteSendsReceipt(polygonGateway, token, receipt);
         vm.prank(agent);
         boundCompliance.blockAwayChain(polygon);
 
@@ -366,7 +366,7 @@ contract ValidationSettlementTest is InteropSuiteTest {
     function test_receiveReceipt_booksOnHold_andBlocksNobody_whenTheIdWasNeverIssued() public {
         bytes32 unknown = _unknownIdOf(polygon, "never issued");
         uint256 index =
-            _liteSettles(polygonGateway, token, _settlementUnder(unknown, aliceSat, bobSat, 95, keccak256("body")));
+            _liteSendsReceipt(polygonGateway, token, _receiptUnder(unknown, aliceSat, bobSat, 95, keccak256("body")));
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptWithoutTicket(unknown, polygon, aliceSat, bobSat, 95);
@@ -384,8 +384,8 @@ contract ValidationSettlementTest is InteropSuiteTest {
     ///         applies it.
     function test_receiveReceipt_waits_whenTheTokenIsStopped() public {
         bytes32 id = _issue(aliceSat, bobSat, 90, 100);
-        MessageTypesLib.ReceiptMessage memory receipt = _settlement(id, aliceSat, bobSat, 95);
-        uint256 index = _liteSettles(polygonGateway, token, receipt);
+        MessageTypesLib.ReceiptMessage memory receipt = _receipt(id, aliceSat, bobSat, 95);
+        uint256 index = _liteSendsReceipt(polygonGateway, token, receipt);
         vm.prank(agent);
         token.pause();
 
@@ -423,12 +423,12 @@ contract ValidationSettlementTest is InteropSuiteTest {
 
     // ==== reentrancy Tests ====
 
-    function test_handleSettlement_RevertWhen_ATrackerRelaysAnotherSettlementFromItsHook() public {
+    function test_receiveReceipt_RevertWhen_ATrackerRelaysAnotherReceiptFromItsHook() public {
         ReentrantModule attacker = _bindReentrantModule();
         bytes32 first = _issue(aliceSat, bobSat, 10, 100);
         bytes32 second = _issue(aliceSat, bobSat, 10, 100);
-        uint256 outer = _liteSettles(polygonGateway, token, _settlement(first, aliceSat, bobSat, 40));
-        uint256 nested = _liteSettles(polygonGateway, token, _settlement(second, aliceSat, bobSat, 50));
+        uint256 outer = _liteSendsReceipt(polygonGateway, token, _receipt(first, aliceSat, bobSat, 40));
+        uint256 nested = _liteSendsReceipt(polygonGateway, token, _receipt(second, aliceSat, bobSat, 50));
         attacker.armRelay(address(polygonGateway), nested);
 
         polygonGateway.relay(outer);
@@ -444,10 +444,10 @@ contract ValidationSettlementTest is InteropSuiteTest {
         assertEq(token.awayBalanceOf(bobSat), 90);
     }
 
-    function test_handleSettlement_RevertWhen_ATrackerRelaysASettlementFromATransferHook() public {
+    function test_receiveReceipt_RevertWhen_ATrackerRelaysASettlementFromATransferHook() public {
         ReentrantModule attacker = _bindReentrantModule();
         bytes32 id = _issue(aliceSat, bobSat, 10, 100);
-        uint256 nested = _liteSettles(polygonGateway, token, _settlement(id, aliceSat, bobSat, 40));
+        uint256 nested = _liteSendsReceipt(polygonGateway, token, _receipt(id, aliceSat, bobSat, 40));
         attacker.armRelay(address(polygonGateway), nested);
 
         vm.prank(alice);
@@ -477,7 +477,7 @@ contract ValidationSettlementTest is InteropSuiteTest {
     }
 
     function _issue(bytes memory from, bytes memory to, uint256 min, uint256 max) private returns (bytes32) {
-        return _requestValidation(address(aliceIdentity), from, to, min, max);
+        return _requestTicket(address(aliceIdentity), from, to, min, max);
     }
 
     function _assertNothingApplied(ERC7786GatewayMock gateway, uint256 index) private view {

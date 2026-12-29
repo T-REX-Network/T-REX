@@ -94,9 +94,9 @@ contract ReceiptHandlerTest is InteropSuiteTest {
     /// @notice The same receipt again, under another receive id, changes nothing: it is consumed as a duplicate.
     function test_receiveReceipt_changesNothing_whenTheSameReceiptArrivesTwice() public {
         bytes32 ticketId = _ask(aliceOnPolygon, bobOnPolygon, 10, 50);
-        MessageTypesLib.ReceiptMessage memory receipt = _settlement(ticketId, aliceOnPolygon, bobOnPolygon, 40);
-        polygonBridge.relay(_liteSettles(polygonBridge, token, receipt));
-        uint256 again = _liteSettles(polygonBridge, token, receipt);
+        MessageTypesLib.ReceiptMessage memory receipt = _receipt(ticketId, aliceOnPolygon, bobOnPolygon, 40);
+        polygonBridge.relay(_liteSendsReceipt(polygonBridge, token, receipt));
+        uint256 again = _liteSendsReceipt(polygonBridge, token, receipt);
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptDuplicate(ticketId, polygon);
@@ -111,8 +111,10 @@ contract ReceiptHandlerTest is InteropSuiteTest {
     /// @notice Another receipt for a half that already has one is a bad receipt: refused, and its chain blocked.
     function test_receiveReceipt_blocksTheChain_whenAnotherReceiptComesForTheSameHalf() public {
         bytes32 ticketId = _ask(aliceOnPolygon, bobOnPolygon, 10, 50);
-        polygonBridge.relay(_liteSettles(polygonBridge, token, _settlement(ticketId, aliceOnPolygon, bobOnPolygon, 40)));
-        uint256 another = _liteSettles(polygonBridge, token, _settlement(ticketId, aliceOnPolygon, bobOnPolygon, 45));
+        polygonBridge.relay(
+            _liteSendsReceipt(polygonBridge, token, _receipt(ticketId, aliceOnPolygon, bobOnPolygon, 40))
+        );
+        uint256 another = _liteSendsReceipt(polygonBridge, token, _receipt(ticketId, aliceOnPolygon, bobOnPolygon, 45));
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptRefused(
@@ -129,9 +131,9 @@ contract ReceiptHandlerTest is InteropSuiteTest {
     /// @notice A receipt for a half home never sent is a bad receipt: home sends a ticket as the first half alone.
     function test_receiveReceipt_blocksTheChain_whenTheReceiptNamesAHalfHomeNeverSent() public {
         bytes32 ticketId = _ask(aliceOnPolygon, bobOnPolygon, 10, 50);
-        MessageTypesLib.ReceiptMessage memory receipt = _settlement(ticketId, aliceOnPolygon, bobOnPolygon, 40);
+        MessageTypesLib.ReceiptMessage memory receipt = _receipt(ticketId, aliceOnPolygon, bobOnPolygon, 40);
         receipt.half = 1;
-        uint256 index = _liteSettles(polygonBridge, token, receipt);
+        uint256 index = _liteSendsReceipt(polygonBridge, token, receipt);
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptRefused(ticketId, polygon, 40, receipt.askBlockHash, ITickets.ReceiptRefusal.WrongWallets);
@@ -149,9 +151,9 @@ contract ReceiptHandlerTest is InteropSuiteTest {
     ///         blocks that chain alone.
     function test_receiveReceipt_doesNotBlockTheReceivingChain_forItsOwnHonestReceipt() public {
         bytes32 ticketId = _ask(aliceOnPolygon, bobOnPolygon, 10, 50);
-        MessageTypesLib.ReceiptMessage memory receipt = _settlement(ticketId, aliceOnPolygon, bobOnPolygon, 40);
-        uint256 fromAnotherChain = _liteSettles(optimismBridge, token, receipt);
-        uint256 fromItsOwnChain = _liteSettles(polygonBridge, token, receipt);
+        MessageTypesLib.ReceiptMessage memory receipt = _receipt(ticketId, aliceOnPolygon, bobOnPolygon, 40);
+        uint256 fromAnotherChain = _liteSendsReceipt(optimismBridge, token, receipt);
+        uint256 fromItsOwnChain = _liteSendsReceipt(polygonBridge, token, receipt);
 
         optimismBridge.relay(fromAnotherChain);
         assertTrue(boundCompliance.isAwayChainBlocked(optimism), "a chain the ticket never went to is blocked");
@@ -170,8 +172,8 @@ contract ReceiptHandlerTest is InteropSuiteTest {
     function test_receiveReceipt_appliesTheBadReceiptAsItHappened_thenBlocksTheAwayChain() public {
         bytes32 ticketId = _ask(aliceOnPolygon, bobOnPolygon, 90, 100);
         uint256 movedAboveTheTicket = 120;
-        uint256 index = _liteSettles(
-            polygonBridge, token, _settlement(ticketId, aliceOnPolygon, bobOnPolygon, movedAboveTheTicket)
+        uint256 index = _liteSendsReceipt(
+            polygonBridge, token, _receipt(ticketId, aliceOnPolygon, bobOnPolygon, movedAboveTheTicket)
         );
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
@@ -190,10 +192,10 @@ contract ReceiptHandlerTest is InteropSuiteTest {
     ///         it blocks only the chain that sent it, never the other away chains, never the token.
     function test_receiveReceipt_blocksOnlyTheSendingChain_whenTheTermsAreBroken() public {
         bytes32 ticketId = _ask(aliceOnPolygon, bobOnPolygon, 10, 50);
-        MessageTypesLib.ReceiptMessage memory receipt = _settlement(ticketId, aliceOnPolygon, bobOnPolygon, 40);
+        MessageTypesLib.ReceiptMessage memory receipt = _receipt(ticketId, aliceOnPolygon, bobOnPolygon, 40);
         receipt.seenValidUntil = receipt.seenValidUntil + 1;
 
-        polygonBridge.relay(_liteSettles(polygonBridge, token, receipt));
+        polygonBridge.relay(_liteSendsReceipt(polygonBridge, token, receipt));
 
         assertTrue(boundCompliance.isAwayChainBlocked(polygon), "the sending chain is blocked");
         assertFalse(boundCompliance.isAwayChainBlocked(optimism), "the other away chain is not");
@@ -205,10 +207,10 @@ contract ReceiptHandlerTest is InteropSuiteTest {
     ///         terms is applied as it happened, and blocks nobody.
     function test_receiveReceipt_appliesAnExpiredAnswerThatMovedSomething_asItHappened() public {
         bytes32 ticketId = _ask(aliceOnPolygon, bobOnPolygon, 10, 50);
-        MessageTypesLib.ReceiptMessage memory receipt = _settlement(ticketId, aliceOnPolygon, bobOnPolygon, 40);
+        MessageTypesLib.ReceiptMessage memory receipt = _receipt(ticketId, aliceOnPolygon, bobOnPolygon, 40);
         receipt.answer = MessageTypesLib.ReceiptAnswer.Expired;
 
-        polygonBridge.relay(_liteSettles(polygonBridge, token, receipt));
+        polygonBridge.relay(_liteSendsReceipt(polygonBridge, token, receipt));
 
         assertFalse(boundCompliance.isAwayChainBlocked(polygon), "nobody is blocked");
         assertEq(token.awayBalanceOf(bobOnPolygon), 40, "applied as it happened");
@@ -221,10 +223,10 @@ contract ReceiptHandlerTest is InteropSuiteTest {
     function test_receiveReceipt_endsTheTicketDone_whenTheReceiptIsZero() public {
         bytes32 ticketId = _ask(aliceOnPolygon, bobOnPolygon, 0, 50);
         assertEq(token.reservedOf(aliceOnPolygon), 50, "reserved while open");
-        MessageTypesLib.ReceiptMessage memory receipt = _settlement(ticketId, aliceOnPolygon, bobOnPolygon, 0);
+        MessageTypesLib.ReceiptMessage memory receipt = _receipt(ticketId, aliceOnPolygon, bobOnPolygon, 0);
         receipt.answer = MessageTypesLib.ReceiptAnswer.Expired;
 
-        uint256 index = _liteSettles(polygonBridge, token, receipt);
+        uint256 index = _liteSendsReceipt(polygonBridge, token, receipt);
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptApplied(ticketId, polygon, 0);
@@ -243,11 +245,11 @@ contract ReceiptHandlerTest is InteropSuiteTest {
     function test_receiveReceipt_neverRefusesAZeroReceipt_whenItsTermsDiffer() public {
         bytes32 ticketId = _ask(aliceOnPolygon, bobOnPolygon, 10, 50);
         MessageTypesLib.ReceiptMessage memory receipt =
-            _settlementUnder(ticketId, aliceOnPolygon, bobOnPolygon, 0, keccak256("a copy home never sent"));
+            _receiptUnder(ticketId, aliceOnPolygon, bobOnPolygon, 0, keccak256("a copy home never sent"));
         receipt.seenMax = 7;
         receipt.answer = MessageTypesLib.ReceiptAnswer.Expired;
 
-        polygonBridge.relay(_liteSettles(polygonBridge, token, receipt));
+        polygonBridge.relay(_liteSendsReceipt(polygonBridge, token, receipt));
 
         assertFalse(boundCompliance.isAwayChainBlocked(polygon), "never a bad receipt");
         assertEq(uint8(boundCompliance.statusOf(ticketId)), uint8(ITickets.TicketStatus.Done));
@@ -257,13 +259,15 @@ contract ReceiptHandlerTest is InteropSuiteTest {
     /// @notice A still open answer moves nothing and takes no half: the executed receipt that follows is applied.
     function test_receiveReceipt_changesNothing_whenTheAnswerIsStillOpen() public {
         bytes32 ticketId = _ask(aliceOnPolygon, bobOnPolygon, 10, 50);
-        MessageTypesLib.ReceiptMessage memory stillOpen = _settlement(ticketId, aliceOnPolygon, bobOnPolygon, 0);
+        MessageTypesLib.ReceiptMessage memory stillOpen = _receipt(ticketId, aliceOnPolygon, bobOnPolygon, 0);
         stillOpen.answer = MessageTypesLib.ReceiptAnswer.StillOpen;
 
-        polygonBridge.relay(_liteSettles(polygonBridge, token, stillOpen));
+        polygonBridge.relay(_liteSendsReceipt(polygonBridge, token, stillOpen));
         assertEq(uint8(boundCompliance.statusOf(ticketId)), uint8(ITickets.TicketStatus.Open));
 
-        polygonBridge.relay(_liteSettles(polygonBridge, token, _settlement(ticketId, aliceOnPolygon, bobOnPolygon, 40)));
+        polygonBridge.relay(
+            _liteSendsReceipt(polygonBridge, token, _receipt(ticketId, aliceOnPolygon, bobOnPolygon, 40))
+        );
 
         assertEq(uint8(boundCompliance.statusOf(ticketId)), uint8(ITickets.TicketStatus.Done));
         assertEq(token.awayBalanceOf(bobOnPolygon), 40);
@@ -290,9 +294,9 @@ contract ReceiptHandlerTest is InteropSuiteTest {
         assertTrue(boundCompliance.ticketOf(ticketId).askBlockHash != droppedCopy.askBlockHash, "a sibling block");
 
         MessageTypesLib.ReceiptMessage memory receipt =
-            _settlementUnder(ticketId, aliceOnPolygon, bobOnPolygon, 40, droppedCopy.askBlockHash);
+            _receiptUnder(ticketId, aliceOnPolygon, bobOnPolygon, 40, droppedCopy.askBlockHash);
         receipt.seenValidUntil = droppedCopy.validUntil;
-        uint256 index = _liteSettles(polygonBridge, token, receipt);
+        uint256 index = _liteSendsReceipt(polygonBridge, token, receipt);
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptOnOlderTerms(ticketId, polygon, 50);
@@ -319,9 +323,9 @@ contract ReceiptHandlerTest is InteropSuiteTest {
         assertTrue(kept.askBlockHash != copyAtFifty, "the terms tell the two copies apart");
 
         MessageTypesLib.ReceiptMessage memory receipt =
-            _settlementUnder(ticketId, aliceOnPolygon, bobOnPolygon, 45, copyAtFifty);
+            _receiptUnder(ticketId, aliceOnPolygon, bobOnPolygon, 45, copyAtFifty);
         receipt.seenMax = 50;
-        uint256 index = _liteSettles(polygonBridge, token, receipt);
+        uint256 index = _liteSendsReceipt(polygonBridge, token, receipt);
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptOnOlderTerms(ticketId, polygon, 50);
@@ -350,10 +354,10 @@ contract ReceiptHandlerTest is InteropSuiteTest {
         assertEq(boundCompliance.ticketOf(ticketId).amountMax, bobCap, "the ask mined again is narrowed");
 
         MessageTypesLib.ReceiptMessage memory droppedCopyReceipt =
-            _settlementUnder(ticketId, aliceOnPolygon, bobOnPolygon, requestedMax, droppedAskBlockHash);
+            _receiptUnder(ticketId, aliceOnPolygon, bobOnPolygon, requestedMax, droppedAskBlockHash);
         droppedCopyReceipt.seenMax = requestedMax;
         droppedCopyReceipt.seenValidUntil = droppedValidUntil;
-        uint256 index = _liteSettles(polygonBridge, token, droppedCopyReceipt);
+        uint256 index = _liteSendsReceipt(polygonBridge, token, droppedCopyReceipt);
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptOnOlderTerms(ticketId, polygon, requestedMax);
@@ -379,9 +383,9 @@ contract ReceiptHandlerTest is InteropSuiteTest {
         assertEq(boundCompliance.ticketOf(ticketId).amountMax, 1, "narrowed to Bob's cap");
 
         MessageTypesLib.ReceiptMessage memory forged =
-            _settlementUnder(ticketId, aliceOnPolygon, bobOnPolygon, 2, keccak256("an invented ask block"));
+            _receiptUnder(ticketId, aliceOnPolygon, bobOnPolygon, 2, keccak256("an invented ask block"));
         forged.seenMax = 2;
-        uint256 index = _liteSettles(polygonBridge, token, forged);
+        uint256 index = _liteSendsReceipt(polygonBridge, token, forged);
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptOnOlderTerms(ticketId, polygon, 2);
@@ -413,8 +417,8 @@ contract ReceiptHandlerTest is InteropSuiteTest {
         uint256 narrowedAway =
             2 * requestedMax - boundCompliance.ticketOf(first).amountMax - boundCompliance.ticketOf(second).amountMax;
 
-        polygonBridge.relay(_liteSettles(polygonBridge, token, _droppedCopyReceipt(first, droppedAskBlockHash)));
-        polygonBridge.relay(_liteSettles(polygonBridge, token, _droppedCopyReceipt(second, droppedAskBlockHash)));
+        polygonBridge.relay(_liteSendsReceipt(polygonBridge, token, _droppedCopyReceipt(first, droppedAskBlockHash)));
+        polygonBridge.relay(_liteSendsReceipt(polygonBridge, token, _droppedCopyReceipt(second, droppedAskBlockHash)));
 
         uint256 bobHolds = token.awayBalanceOf(bobOnPolygon);
         assertEq(bobHolds, 2 * requestedMax);
@@ -429,8 +433,8 @@ contract ReceiptHandlerTest is InteropSuiteTest {
     ///         bridge, and another holder's honest receipt from the same away chain still lands.
     function test_receiveReceipt_blocksNobody_whenTheTicketIsUnknown() public {
         bytes32 unknownId = _unknownIdOf(polygon, "a ticket a home reorg dropped");
-        uint256 unknownIndex = _liteSettles(
-            polygonBridge, token, _settlementUnder(unknownId, aliceOnPolygon, bobOnPolygon, 95, keccak256("copy"))
+        uint256 unknownIndex = _liteSendsReceipt(
+            polygonBridge, token, _receiptUnder(unknownId, aliceOnPolygon, bobOnPolygon, 95, keccak256("copy"))
         );
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
@@ -444,7 +448,9 @@ contract ReceiptHandlerTest is InteropSuiteTest {
         );
 
         bytes32 ticketId = _ask(aliceOnPolygon, bobOnPolygon, 10, 50);
-        polygonBridge.relay(_liteSettles(polygonBridge, token, _settlement(ticketId, aliceOnPolygon, bobOnPolygon, 50)));
+        polygonBridge.relay(
+            _liteSendsReceipt(polygonBridge, token, _receipt(ticketId, aliceOnPolygon, bobOnPolygon, 50))
+        );
 
         assertEq(token.awayBalanceOf(bobOnPolygon), 50, "the honest receipt is applied");
         assertEq(uint8(boundCompliance.ticketOf(ticketId).status), uint8(ITickets.TicketStatus.Done));
@@ -469,7 +475,7 @@ contract ReceiptHandlerTest is InteropSuiteTest {
     function test_setTicketLimits_doesNotBlockAnHonestChain_whenTheCapIsLoweredAfterAReorg() public {
         (bytes32 ticketId, bytes32 droppedAskBlockHash) = _askOfTenDroppedThenMinedAgainUnderACapOf(CAP_OF_FIVE);
 
-        polygonBridge.relay(_liteSettles(polygonBridge, token, _droppedCopyReceipt(ticketId, droppedAskBlockHash)));
+        polygonBridge.relay(_liteSendsReceipt(polygonBridge, token, _droppedCopyReceipt(ticketId, droppedAskBlockHash)));
 
         assertFalse(boundCompliance.isAwayChainBlocked(polygon), "an honest chain is not blocked");
         assertEq(token.awayBalanceOf(bobOnPolygon), CAP_OF_TEN, "the move is counted");
@@ -481,7 +487,8 @@ contract ReceiptHandlerTest is InteropSuiteTest {
         uint256 loweredAt = block.timestamp + 12;
         uint256 formerCapEndsAt = loweredAt + 1 days + 4 * boundCompliance.waitingTimeOf(polygon);
         (bytes32 ticketId, bytes32 droppedAskBlockHash) = _askOfTenDroppedThenMinedAgainUnderACapOf(CAP_OF_FIVE);
-        uint256 receiptIndex = _liteSettles(polygonBridge, token, _droppedCopyReceipt(ticketId, droppedAskBlockHash));
+        uint256 receiptIndex =
+            _liteSendsReceipt(polygonBridge, token, _droppedCopyReceipt(ticketId, droppedAskBlockHash));
         uint256 beforeTheEnd = vm.snapshotState();
 
         vm.warp(formerCapEndsAt - 1);
@@ -499,7 +506,7 @@ contract ReceiptHandlerTest is InteropSuiteTest {
         (bytes32 ticketId, bytes32 droppedAskBlockHash) = _askOfTenDroppedThenMinedAgainUnderACapOf(CAP_OF_FIVE);
         _setPerTicketCap(polygon, 1);
 
-        polygonBridge.relay(_liteSettles(polygonBridge, token, _droppedCopyReceipt(ticketId, droppedAskBlockHash)));
+        polygonBridge.relay(_liteSendsReceipt(polygonBridge, token, _droppedCopyReceipt(ticketId, droppedAskBlockHash)));
 
         assertFalse(boundCompliance.isAwayChainBlocked(polygon));
     }
@@ -517,7 +524,7 @@ contract ReceiptHandlerTest is InteropSuiteTest {
         private
         returns (bytes32)
     {
-        return _requestValidation(address(aliceIdentity), from, to, amountMin, requestedMax);
+        return _requestTicket(address(aliceIdentity), from, to, amountMin, requestedMax);
     }
 
     /// @dev An ask of 10 sent under a cap of 10, whose home block a reorg dropped; the cap is then lowered and the same
@@ -544,7 +551,7 @@ contract ReceiptHandlerTest is InteropSuiteTest {
         returns (MessageTypesLib.ReceiptMessage memory receipt)
     {
         uint256 requestedMax = boundCompliance.ticketOf(ticketId).requestedMax;
-        receipt = _settlementUnder(ticketId, aliceOnPolygon, bobOnPolygon, requestedMax, droppedAskBlockHash);
+        receipt = _receiptUnder(ticketId, aliceOnPolygon, bobOnPolygon, requestedMax, droppedAskBlockHash);
         receipt.seenMax = requestedMax;
     }
 

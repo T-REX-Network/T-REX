@@ -116,9 +116,9 @@ library HoldLib {
     function bookWithoutTicket(bytes32 originChainKey, MessageTypesLib.ReceiptMessage calldata receipt, address token)
         external
     {
-        TicketLib.ValidationStorage storage store = TicketLib.layout();
+        TicketLib.TicketStorage storage store = TicketLib.layout();
         bytes32 ticketId = receipt.ticketId;
-        ITickets.Ticket storage ticket = store.validations[ticketId];
+        ITickets.Ticket storage ticket = store.tickets[ticketId];
         bool movesNothing = _movesNothing(receipt);
         ITickets.TicketStatus next = ITickets.TicketStatus.OnHold;
         if (movesNothing) next = ITickets.TicketStatus.Done;
@@ -166,7 +166,7 @@ library HoldLib {
         view
         returns (bool)
     {
-        TicketLib.ValidationStorage storage store = TicketLib.layout();
+        TicketLib.TicketStorage storage store = TicketLib.layout();
         bool tokenRunning = !IToken(token).paused();
         bool awayChainBlocked = store.blockedAwayChains[originChainKey];
         if (!tokenRunning || awayChainBlocked) return false;
@@ -185,15 +185,13 @@ library HoldLib {
         TicketLib.requireAwayChainNotBlocked(originChainKey);
         if (_movesNothing(receipt)) return;
         uint256 spendable = whatTheSenderMaySpend(TicketLib.layout(), receipt.from, token);
-        require(
-            receipt.amount <= spendable, ErrorsLib.InsufficientBridgedBalance(receipt.from, spendable, receipt.amount)
-        );
+        require(receipt.amount <= spendable, ErrorsLib.InsufficientAwayBalance(receipt.from, spendable, receipt.amount));
     }
 
     /// @dev What a receipt with no ticket may spend from `wallet`: its away balance, plus the uncounted credit it may
     ///  carry now, see {_creditToCarry}. Also how {ReceiptLib} judges whether such a receipt that waits holds a
     ///  cancel.
-    function whatTheSenderMaySpend(TicketLib.ValidationStorage storage store, bytes memory wallet, address token)
+    function whatTheSenderMaySpend(TicketLib.TicketStorage storage store, bytes memory wallet, address token)
         internal
         view
         returns (uint256)
@@ -230,7 +228,7 @@ library HoldLib {
         bytes32 salt,
         address token
     ) external {
-        ITickets.Ticket storage ticket = TicketLib.layout().validations[ticketId];
+        ITickets.Ticket storage ticket = TicketLib.layout().tickets[ticketId];
 
         // Checks
         _requireTheHeldReceiptNamesTheAsksWallets(ticket, ticketId, from, to);
@@ -297,9 +295,9 @@ library HoldLib {
     ///  record keeps no wallet's bytes, so {SecondHalfLib-sendSecondHalf} sends it, with the wallet it goes to.
     /// @param token the token the compliance is bound to
     function cancelHold(bytes32 ticketId, address token) external {
-        TicketLib.ValidationStorage storage store = TicketLib.layout();
+        TicketLib.TicketStorage storage store = TicketLib.layout();
         require(TicketLib.isRecorded(store, ticketId), ErrorsLib.UnknownTicket(ticketId));
-        ITickets.Ticket storage ticket = store.validations[ticketId];
+        ITickets.Ticket storage ticket = store.tickets[ticketId];
         bool heldWithoutTicket = !ticket.written && ticket.status == ITickets.TicketStatus.OnHold;
         bool cancelStarted = ticket.secondHalfToKey != bytes32(0);
         require(heldWithoutTicket, ErrorsLib.TicketNotCancellable(ticketId, uint8(ticket.status)));
@@ -343,8 +341,8 @@ library HoldLib {
         external
         returns (uint256 returnedAmount)
     {
-        TicketLib.ValidationStorage storage store = TicketLib.layout();
-        ITickets.Ticket storage ticket = store.validations[ticketId];
+        TicketLib.TicketStorage storage store = TicketLib.layout();
+        ITickets.Ticket storage ticket = store.tickets[ticketId];
         if (!_insideOneAwayChain(ticket)) return _closeTheReturnByHand(ticket, ticketId, awayClockTime, token);
         if (ticket.cancelReturnsToTheSender) {
             return _closeTheReturnOfWhatBurnedByHand(ticket, ticketId, awayClockTime, token);
@@ -363,12 +361,12 @@ library HoldLib {
         ticket.toIdentity = receiverIdentity;
         IModule.TransferContext memory earlierMove;
         if (carriesAnEarlierMove) {
-            store.validations[ticket.carriedFrom].toIdentity = senderIdentity;
+            store.tickets[ticket.carriedFrom].toIdentity = senderIdentity;
             earlierMove = _applyTheCarriedPartFirst(ticket, ticketId, token);
         }
         IModule.TransferContext memory move = _applyWhatTheReceiverHolds(ticket, ticketId, receiver, token);
 
-        // Interactions: the trackers are told once both holds are settled, the earlier move first.
+        // Interactions: the trackers are told once both holds are closed, the earlier move first.
         if (carriesAnEarlierMove) ModuleSetLib.callAfterTransfer(earlierMove);
         if (move.amountMax != 0) ModuleSetLib.callAfterTransfer(move);
     }
@@ -385,7 +383,7 @@ library HoldLib {
         MessageTypesLib.ReceiptMessage calldata receipt,
         address token
     ) external {
-        ITickets.Ticket storage ticket = TicketLib.layout().validations[ticketId];
+        ITickets.Ticket storage ticket = TicketLib.layout().tickets[ticketId];
         emit EventsLib.ReceiptApplied(ticketId, originChainKey, receipt.amount);
 
         bool answersTheLatestHalf = receipt.half == ticket.half;
@@ -429,7 +427,7 @@ library HoldLib {
     /// @dev Keeps what the receipt says the away token did, for the ask mined again to check, and starts the clock: home
     ///  waits four waiting times of the sender's away chain before anyone may cancel.
     function _keepTheHeldReceipt(
-        TicketLib.ValidationStorage storage store,
+        TicketLib.TicketStorage storage store,
         ITickets.Ticket storage ticket,
         bytes32 originChainKey,
         MessageTypesLib.ReceiptMessage calldata receipt
@@ -445,7 +443,7 @@ library HoldLib {
     /// @dev The sender spent `carried` more than its away balance: that much of its uncounted credit, which the latest
     ///  money on hold that gave it backs. The two are linked, so neither ends before the other allows it.
     function _carryTheCredit(
-        TicketLib.ValidationStorage storage store,
+        TicketLib.TicketStorage storage store,
         ITickets.Ticket storage ticket,
         bytes32 ticketId,
         uint256 carried,
@@ -456,19 +454,19 @@ library HoldLib {
         _takeUncountedCredit(token, senderKey, carried);
         ticket.carriedFrom = earlierHoldId;
         ticket.carriedAmount = carried;
-        store.validations[earlierHoldId].carriedBy = ticketId;
+        store.tickets[earlierHoldId].carriedBy = ticketId;
     }
 
     /// @dev The uncounted credit of a wallet a receipt with no ticket may carry: at most the latest money on hold that
     ///  gave it holds of its own, not what that hold itself carries, while that money is still on hold with no ticket,
     ///  none of its cancel's halves is out, and no other hold carries from it. Otherwise none, and the receipt waits.
     ///  A hold that owns nothing gives nothing: its close by hand would find nothing on hold to apply from.
-    function _creditToCarry(TicketLib.ValidationStorage storage store, bytes32 walletKey, address token)
+    function _creditToCarry(TicketLib.TicketStorage storage store, bytes32 walletKey, address token)
         private
         view
         returns (uint256)
     {
-        ITickets.Ticket storage earlierHold = store.validations[store.uncountedCreditFrom[walletKey]];
+        ITickets.Ticket storage earlierHold = store.tickets[store.uncountedCreditFrom[walletKey]];
         bool stillHeldWithoutTicket = !earlierHold.written && earlierHold.status == ITickets.TicketStatus.OnHold;
         bool noHalfOut = !TicketLib.aBringHomeIsOut(earlierHold) && !earlierHold.cancelReturnsToTheSender;
         bool carriedByNone = earlierHold.carriedBy == bytes32(0);
@@ -531,7 +529,7 @@ library HoldLib {
         bytes calldata spender,
         address token
     ) private view returns (IModule.TransferContext memory) {
-        return TransferContextLib.settlement(
+        return TransferContextLib.finishedMove(
             ticket.fromChainKey,
             MovementKindLib.CROSS_CHAIN,
             address(_registryOf(token).resolveIdentity(from)),
@@ -593,9 +591,9 @@ library HoldLib {
         private
         returns (uint256 carriedByTheLaterHold)
     {
-        TicketLib.ValidationStorage storage store = TicketLib.layout();
+        TicketLib.TicketStorage storage store = TicketLib.layout();
         bytes32 laterHoldId = ticket.carriedBy;
-        ITickets.Ticket storage laterHold = store.validations[laterHoldId];
+        ITickets.Ticket storage laterHold = store.tickets[laterHoldId];
         carriedByTheLaterHold = laterHold.carriedAmount;
         _takeUncountedCredit(token, ticket.toKey, ticket.moved - carriedByTheLaterHold);
         if (laterHoldId == bytes32(0)) return carriedByTheLaterHold;
@@ -631,7 +629,7 @@ library HoldLib {
         MessageTypesLib.ReceiptMessage calldata receipt,
         address token
     ) private {
-        TicketLib.ValidationStorage storage store = TicketLib.layout();
+        TicketLib.TicketStorage storage store = TicketLib.layout();
         uint256 burned = receipt.amount;
         bytes32 receiverKey = ticket.toKey;
         uint256 creditBack = ticket.amountMax - burned;
@@ -701,10 +699,10 @@ library HoldLib {
     ///  again, and is unlinked once nothing is carried; a cancel of it that came back short resumes, since credit it
     ///  could not burn is back on the wallet it burns from, with its new halves counted from zero again.
     function _giveTheCarriedCreditBack(ITickets.Ticket storage ticket, uint256 amount, address token) private {
-        TicketLib.ValidationStorage storage store = TicketLib.layout();
+        TicketLib.TicketStorage storage store = TicketLib.layout();
         bytes32 senderKey = ticket.fromKey;
         bytes32 earlierHoldId = ticket.carriedFrom;
-        ITickets.Ticket storage earlierHold = store.validations[earlierHoldId];
+        ITickets.Ticket storage earlierHold = store.tickets[earlierHoldId];
 
         _addUncountedCredit(token, senderKey, amount);
         store.uncountedCreditFrom[senderKey] = earlierHoldId;
@@ -733,7 +731,7 @@ library HoldLib {
         uint64 awayClockTime,
         address token
     ) private returns (uint256 returnedAmount) {
-        TicketLib.ValidationStorage storage store = TicketLib.layout();
+        TicketLib.TicketStorage storage store = TicketLib.layout();
 
         // Checks
         bool onHold = ticket.status == ITickets.TicketStatus.OnHold;
@@ -749,11 +747,11 @@ library HoldLib {
 
         // Effects and interactions: the record names the sender's identity of now, which the return is minted to
         // when the sender's chain is closed; the earlier move first, then the return; the trackers are told of the
-        // earlier move once this hold is settled.
+        // earlier move once this hold is closed.
         ticket.fromIdentity = senderIdentity;
         IModule.TransferContext memory earlierMove;
         if (carriesAnEarlierMove) {
-            store.validations[ticket.carriedFrom].toIdentity = senderIdentity;
+            store.tickets[ticket.carriedFrom].toIdentity = senderIdentity;
             earlierMove = _applyTheCarriedPartFirst(ticket, ticketId, token);
         }
         returnedAmount = SecondHalfLib.closeHalfByHand(ticketId, awayClockTime, token);
@@ -784,11 +782,11 @@ library HoldLib {
 
         // Effects and interactions: the record names the sender's identity of now, which what burned is minted to;
         // the earlier move first, then the return of what burned; the trackers are told of the earlier move once
-        // this hold is settled.
+        // this hold is closed.
         ticket.fromIdentity = senderIdentity;
         IModule.TransferContext memory earlierMove;
         if (carriesAnEarlierMove) {
-            TicketLib.layout().validations[ticket.carriedFrom].toIdentity = senderIdentity;
+            TicketLib.layout().tickets[ticket.carriedFrom].toIdentity = senderIdentity;
             earlierMove = _applyTheCarriedPartFirst(ticket, ticketId, token);
         }
         returnedAmount = _mintWhatBurnedToTheSender(ticket, ticketId, token);
@@ -851,20 +849,20 @@ library HoldLib {
     /// @dev This hold's sender spent tokens that were the earlier hold's uncounted credit: that earlier move happened
     ///  for the carried part, so it is applied first, from the earlier hold to this sender, and the part joins this
     ///  hold as its sender's own money. The earlier hold keeps the rest, and ends once nothing is left of it. The
-    ///  trackers are not told here: the caller tells them once this hold is settled too.
+    ///  trackers are not told here: the caller tells them once this hold is closed too.
     /// @return move the earlier move, as the trackers are told it
     function _applyTheCarriedPartFirst(ITickets.Ticket storage ticket, bytes32 ticketId, address token)
         private
         returns (IModule.TransferContext memory move)
     {
-        TicketLib.ValidationStorage storage store = TicketLib.layout();
+        TicketLib.TicketStorage storage store = TicketLib.layout();
         bytes32 earlierHoldId = ticket.carriedFrom;
-        ITickets.Ticket storage earlierHold = store.validations[earlierHoldId];
+        ITickets.Ticket storage earlierHold = store.tickets[earlierHoldId];
         uint256 carried = ticket.carriedAmount;
         // The earlier hold's sender may have had no identity when its receipt was booked, and owns the carried part
         // since the hold it carried from was taken: the move leaves from the identity that sender has now.
         earlierHold.fromIdentity = _identityNowOf(earlierHold.fromWallet, token);
-        move = TransferContextLib.settlement(
+        move = TransferContextLib.finishedMove(
             earlierHold.fromChainKey,
             MovementKindLib.CROSS_CHAIN,
             earlierHold.fromIdentity,
@@ -896,7 +894,7 @@ library HoldLib {
     ///  that credit becomes the receiver's away balance out of this hold and the positions move. What the receiver no
     ///  longer holds stays on hold, short, as a cancel that burned less would leave it: the credit covers every hold
     ///  that gave it today, so this only keeps a shortfall from reverting the close. The trackers are told by the
-    ///  caller, once every hold is settled.
+    ///  caller, once every hold is closed.
     /// @return move the move applied, as the trackers are told it; an amount of zero applied nothing
     function _applyWhatTheReceiverHolds(
         ITickets.Ticket storage ticket,
@@ -908,7 +906,7 @@ library HoldLib {
         uint256 credit = IToken(token).uncountedCreditOf(receiverKey);
         uint256 applied = ticket.moved;
         if (credit < applied) applied = credit;
-        move = TransferContextLib.settlement(
+        move = TransferContextLib.finishedMove(
             ticket.fromChainKey,
             MovementKindLib.CROSS_CHAIN,
             ticket.fromIdentity,

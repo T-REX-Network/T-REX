@@ -92,7 +92,7 @@ contract ReceiversChainTest is HoldsSuiteTest {
         boundCompliance.setAsksPaused(optimism, true);
         assertTrue(boundCompliance.areAsksPaused(optimism), "optimism paused");
         assertFalse(boundCompliance.areAsksPaused(bytes32(0)), "not every chain");
-        _requestValidation(address(aliceIdentity), aliceSat, bobSat, FOUR, FOUR);
+        _requestTicket(address(aliceIdentity), aliceSat, bobSat, FOUR, FOUR);
 
         vm.prank(deployer);
         boundCompliance.setAsksPaused(polygon, true);
@@ -155,7 +155,7 @@ contract ReceiversChainTest is HoldsSuiteTest {
     /* ----- An ask for the receipt ----- */
 
     function test_sendTicket_reverts_when_theReceiversAwayChainIsBlockedAtAnAskForTheReceipt() public {
-        bytes32 ticketId = _requestValidation(address(aliceIdentity), aliceSat, bobOptimismSat, FOUR, FOUR);
+        bytes32 ticketId = _requestTicket(address(aliceIdentity), aliceSat, bobOptimismSat, FOUR, FOUR);
         ITickets.Ticket memory ticket = boundCompliance.ticketOf(ticketId);
         vm.warp(ticket.validUntil + boundCompliance.waitingTimeOf(ticket.fromChainKey));
         vm.prank(agent);
@@ -169,7 +169,7 @@ contract ReceiversChainTest is HoldsSuiteTest {
     ///         route and peer are untouched, and once it went unanswered for one waiting time anyone cancels the
     ///         ticket, inside Optimism's freeze.
     function test_sendTicket_asksForTheReceipt_whileAHostileChangeRunsOnTheReceiversAwayChain() public {
-        bytes32 ticketId = _requestValidation(address(aliceIdentity), aliceSat, bobOptimismSat, FOUR, FOUR);
+        bytes32 ticketId = _requestTicket(address(aliceIdentity), aliceSat, bobOptimismSat, FOUR, FOUR);
         ITickets.Ticket memory ticket = boundCompliance.ticketOf(ticketId);
         uint64 waitingTime = boundCompliance.waitingTimeOf(ticket.fromChainKey);
         vm.warp(ticket.validUntil + waitingTime);
@@ -194,7 +194,7 @@ contract ReceiversChainTest is HoldsSuiteTest {
     function test_sendTicket_resendsALostTicket_whileAHostileChangeRunsOnTheReceiversAwayChain() public {
         vm.prank(deployer);
         boundCompliance.setValidityWindows(1 days, 1 days);
-        bytes32 ticketId = _requestValidation(address(aliceIdentity), aliceSat, bobOptimismSat, FOUR, FOUR);
+        bytes32 ticketId = _requestTicket(address(aliceIdentity), aliceSat, bobOptimismSat, FOUR, FOUR);
         polygonGateway.drop(polygonGateway.queueLength() - 1);
         ITickets.Ticket memory ticket = boundCompliance.ticketOf(ticketId);
         vm.warp(ticket.lastSentAt + boundCompliance.waitingTimeOf(ticket.fromChainKey));
@@ -212,7 +212,7 @@ contract ReceiversChainTest is HoldsSuiteTest {
     ///         and once it went unanswered for one waiting time anyone cancels the ticket: it is not held open while
     ///         the receiver's chain stays closed.
     function test_sendTicket_asksForTheReceipt_whenTheReceiversAwayChainClosedSinceTheAsk() public {
-        bytes32 ticketId = _requestValidation(address(aliceIdentity), aliceSat, bobOptimismSat, FOUR, FOUR);
+        bytes32 ticketId = _requestTicket(address(aliceIdentity), aliceSat, bobOptimismSat, FOUR, FOUR);
         ITickets.Ticket memory ticket = boundCompliance.ticketOf(ticketId);
         uint64 waitingTime = boundCompliance.waitingTimeOf(ticket.fromChainKey);
         _closeEvmChain(token, OPTIMISM);
@@ -240,9 +240,9 @@ contract ReceiversChainTest is HoldsSuiteTest {
     /// @dev Alice on Polygon asks to move 4 to Bob on Optimism, and the approver opens the ticket. Not sent yet.
     function _approvedAToB() private returns (bytes32 ticketId) {
         AsyncApprovalModule module = _bindApprovalModule(approver);
-        ticketId = _requestValidation(address(aliceIdentity), aliceSat, bobOptimismSat, FOUR, FOUR);
+        ticketId = _requestTicket(address(aliceIdentity), aliceSat, bobOptimismSat, FOUR, FOUR);
         vm.prank(approver);
-        module.approveValidation(address(boundCompliance), ticketId, FOUR);
+        module.approveTicket(address(boundCompliance), ticketId, FOUR);
         module.finalize(address(boundCompliance), ticketId);
         _assertStatus(ticketId, ITickets.TicketStatus.Open, "approved, not sent");
     }

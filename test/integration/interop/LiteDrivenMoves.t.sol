@@ -55,7 +55,7 @@ import { SatelliteLiteMock } from "test/integration/mocks/SatelliteLiteMock.sol"
 ///      by a Lite acting on what the token sent it, never hand-built. Each receipt bridge mock carries both directions
 ///      of one chain and is the token's receipt route there; each Lite is the token's registered peer. Polygon's Lite
 ///      also has an away ticket bridge, which the token takes as its ticket route only where a test sets it.
-contract LiteDrivenSettlementTest is InteropSuiteTest {
+contract LiteDrivenMovesTest is InteropSuiteTest {
 
     uint256 internal constant MINTED = 1000;
     uint256 internal constant DELEGATED = 500;
@@ -119,7 +119,7 @@ contract LiteDrivenSettlementTest is InteropSuiteTest {
     }
 
     function _issueAndDeliver(bytes memory to, uint256 min, uint256 max) private returns (bytes32 id) {
-        id = _requestValidation(address(aliceIdentity), aliceSat, to, min, max);
+        id = _requestTicket(address(aliceIdentity), aliceSat, to, min, max);
         _relayAll(polygonGateway);
         _relayAll(optimismGateway);
     }
@@ -187,13 +187,13 @@ contract LiteDrivenSettlementTest is InteropSuiteTest {
     function _deliverToLite(MessageTypesLib.TicketMessage memory copy) private {
         bytes memory recipient = InteroperableAddress.formatEvmV1(POLYGON, address(polygonLite));
         vm.prank(address(token));
-        polygonGateway.sendMessage(recipient, MessageTypesLib.encodeValidation(copy), new bytes[](0));
+        polygonGateway.sendMessage(recipient, MessageTypesLib.encodeTicket(copy), new bytes[](0));
         polygonGateway.relay(_last(polygonGateway));
     }
 
     /* ----- One leg ----- */
 
-    function test_oneLeg_Success_WhenTheLiteSettlesToTheReferenceChain() public {
+    function test_oneLeg_Success_WhenTheLiteSettlesToTheHomeChain() public {
         bytes32 id = _issueAndDeliver(nativeBob, 100, 100);
 
         _execute(id, 100);
@@ -222,7 +222,7 @@ contract LiteDrivenSettlementTest is InteropSuiteTest {
     function test_sendTicket_landsTheStoredReceipt_whenTheAwayTokenAlreadyExecuted() public {
         bytes32 id = _issueAndDeliver(bobSat, 10, 50);
         _execute(id, 50);
-        uint256 settlement = _last(polygonGateway);
+        uint256 receipt = _last(polygonGateway);
         assertEq(uint8(_status(id)), uint8(ITickets.TicketStatus.Open));
 
         ITickets.Ticket memory ticket = boundCompliance.ticketOf(id);
@@ -236,7 +236,7 @@ contract LiteDrivenSettlementTest is InteropSuiteTest {
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptDuplicate(id, polygon);
-        polygonGateway.relay(settlement);
+        polygonGateway.relay(receipt);
         assertFalse(token.paused());
         assertFalse(boundCompliance.isAwayChainBlocked(polygon));
     }
@@ -252,7 +252,7 @@ contract LiteDrivenSettlementTest is InteropSuiteTest {
         polygonGateway.relay(_last(polygonGateway));
 
         (, bytes memory body) = MessageTypesLib.decode(polygonGateway.queuedMessage(_last(polygonGateway)).payload);
-        MessageTypesLib.ReceiptMessage memory answer = MessageTypesLib.decodeSettlement(body);
+        MessageTypesLib.ReceiptMessage memory answer = MessageTypesLib.decodeReceipt(body);
         assertEq(uint8(answer.answer), uint8(MessageTypesLib.ReceiptAnswer.Expired), "past valid until: expired");
         assertEq(answer.amount, 0);
         polygonGateway.relay(_last(polygonGateway));
@@ -270,21 +270,21 @@ contract LiteDrivenSettlementTest is InteropSuiteTest {
         polygonLite.execute(id, 50);
     }
 
-    function test_execute_RevertWhen_TheValidationIsConsumed() public {
+    function test_execute_RevertWhen_TheTicketIsConsumed() public {
         bytes32 id = _issueAndDeliver(bobSat, 10, 50);
         _execute(id, 50);
 
         vm.prank(aliceOnPolygon.addr);
-        vm.expectRevert(abi.encodeWithSelector(SatelliteLiteMock.ValidationConsumed.selector, id));
+        vm.expectRevert(abi.encodeWithSelector(SatelliteLiteMock.TicketConsumed.selector, id));
         polygonLite.execute(id, 50);
     }
 
-    function test_execute_RevertWhen_TheValidationExpired() public {
+    function test_execute_RevertWhen_TheTicketExpired() public {
         bytes32 id = _issueAndDeliver(bobSat, 10, 50);
         vm.warp(block.timestamp + VALIDITY_WINDOW);
 
         vm.prank(aliceOnPolygon.addr);
-        vm.expectRevert(abi.encodeWithSelector(SatelliteLiteMock.ValidationExpired.selector, id));
+        vm.expectRevert(abi.encodeWithSelector(SatelliteLiteMock.TicketExpired.selector, id));
         polygonLite.execute(id, 50);
     }
 
@@ -305,7 +305,7 @@ contract LiteDrivenSettlementTest is InteropSuiteTest {
         _execute(id, 30);
 
         (, bytes memory body) = MessageTypesLib.decode(polygonGateway.queuedMessage(_last(polygonGateway)).payload);
-        MessageTypesLib.ReceiptMessage memory receipt = MessageTypesLib.decodeSettlement(body);
+        MessageTypesLib.ReceiptMessage memory receipt = MessageTypesLib.decodeReceipt(body);
         assertEq(receipt.ticketId, id);
         assertEq(receipt.amount, 30);
         assertEq(receipt.askBlockHash, issued.askBlockHash, "the copy home wrote");
@@ -331,7 +331,7 @@ contract LiteDrivenSettlementTest is InteropSuiteTest {
         assertEq(polygonLite.ticketOf(id).amountMax, 10, "the first copy is kept");
         assertEq(polygonLite.ticketOf(id).askBlockHash, firstCopy.askBlockHash, "the first copy is kept");
         vm.prank(aliceOnPolygon.addr);
-        vm.expectRevert(abi.encodeWithSelector(SatelliteLiteMock.ValidationExpired.selector, id));
+        vm.expectRevert(abi.encodeWithSelector(SatelliteLiteMock.TicketExpired.selector, id));
         polygonLite.execute(id, 500);
         assertEq(polygonLite.balanceOf(aliceSat), DELEGATED, "nothing moved");
     }
@@ -348,7 +348,7 @@ contract LiteDrivenSettlementTest is InteropSuiteTest {
     function test_receiveMessage_holdsATicketFromTheTicketBridge_andAnswersThroughTheReceiptBridge() public {
         _setPolygonTicketRoute(address(polygonTicketGateway));
         uint256 receiptBridgeQueueBefore = polygonGateway.queueLength();
-        bytes32 id = _requestValidation(address(aliceIdentity), aliceSat, bobSat, 100, 100);
+        bytes32 id = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 100, 100);
         assertEq(polygonTicketGateway.queueLength(), 1, "the ticket left on the ticket route");
         assertEq(polygonGateway.queueLength(), receiptBridgeQueueBefore, "and not on the receipt route");
 
@@ -439,11 +439,11 @@ contract LiteDrivenSettlementTest is InteropSuiteTest {
     /// @notice A ticket and a bring home on one wallet never count on the same tokens: the bring home is bounded by
     ///         what the ticket leaves free, so the Lite has what both ask for and both settle.
     function test_bringHome_andATicket_bothSettle_whenTheLiteExecutesBoth() public {
-        bytes32 id = _requestValidation(address(aliceIdentity), aliceSat, bobSat, 400, 400);
-        uint256 validation = _last(polygonGateway);
+        bytes32 id = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 400, 400);
+        uint256 ticket = _last(polygonGateway);
         bytes32 bringHomeId = _bringHome(DELEGATED - 400);
         uint256 bringHomeHalf = _last(polygonGateway);
-        polygonGateway.relay(validation);
+        polygonGateway.relay(ticket);
         _execute(id, 400);
         polygonGateway.relay(_last(polygonGateway));
         assertEq(uint8(_status(id)), uint8(ITickets.TicketStatus.Done));
@@ -496,10 +496,10 @@ contract LiteDrivenSettlementTest is InteropSuiteTest {
         assertEq(uint8(_status(id)), uint8(ITickets.TicketStatus.Done));
     }
 
-    /* ----- Settlement resend ----- */
+    /* ----- Receipt resend ----- */
 
-    /// @notice The settlement is lost; the Lite resends its stored report, byte for byte; it settles once.
-    function test_resendSettlement_Success_WhenTheSettlementWasLost() public {
+    /// @notice The receipt is lost; the Lite resends its stored report, byte for byte; it settles once.
+    function test_resendReceipt_Success_WhenTheReceiptWasLost() public {
         bytes32 id = _issueAndDeliver(bobSat, 10, 50);
         _execute(id, 50);
         polygonGateway.drop(_last(polygonGateway));
@@ -513,10 +513,10 @@ contract LiteDrivenSettlementTest is InteropSuiteTest {
         assertEq(token.awayBalanceOf(bobSat), 50);
     }
 
-    /// @notice The Lite cannot tell a lost settlement from a slow one, so it may resend one that already landed,
-    ///         as anyone may on T-REX-Lite. The reference chain recognises the leg it applied: nothing moves twice
+    /// @notice The Lite cannot tell a lost receipt from a slow one, so it may resend one that already landed,
+    ///         as anyone may on T-REX-Lite. The home chain recognises the leg it applied: nothing moves twice
     ///         and the chain is not paused.
-    function test_resendSettlement_Success_WhenTheSettlementAlreadyLanded() public {
+    function test_resendReceipt_Success_WhenTheReceiptAlreadyLanded() public {
         bytes32 id = _issueAndDeliver(bobSat, 10, 50);
         _execute(id, 50);
         _relayAll(polygonGateway);

@@ -377,7 +377,7 @@ contract TREXAccessManager is AccessManagerUpgradeable {
         _setTargetFunctionRole(compliance, IERC3643Compliance.bindToken.selector, ownerRole);
         _setTargetFunctionRole(compliance, IERC3643Compliance.unbindToken.selector, ownerRole);
 
-        // Cross-chain validation policy.
+        // Cross-chain ticket policy.
         uint64 complianceManagerRole = RolesLib.forDomain(domainId, RolesLib.Role.COMPLIANCE_MANAGER);
         _setTargetFunctionRole(compliance, ITickets.setValidityWindows.selector, complianceManagerRole);
         _setTargetFunctionRole(compliance, ITickets.setWaitingTime.selector, complianceManagerRole);

@@ -75,7 +75,7 @@ import { TREXMessagingLib } from "./TREXMessagingLib.sol";
  * gateways, which one carries this token's traffic to a given chain, and which peer it will talk to
  * there.
  *
- * A token and its Lite on each satellite are messaging peers, and nothing sits between them. Each away chain
+ * A token and its Lite on each away chain are messaging peers, and nothing sits between them. Each away chain
  * has two routes: tickets go out on its ticket route (or its receipt route when none is set), and money
  * messages go out on its receipt route, addressed to the peer. A receipt is taken only from a receipt bridge:
  * the bridge and peer its half was pinned to, the chain's current ones, or, for four waiting times after a
@@ -173,20 +173,18 @@ abstract contract TREXMessaging is ITREXMessaging, ERC7786Recipient {
     {
         (bytes32 chainKey, bytes memory body) = TREXMessagingLib.acceptMessage(gateway, receiveId, sender, payload);
 
-        _handleSettlement(chainKey, gateway, keccak256(sender), body);
+        _handleReceipt(chainKey, gateway, keccak256(sender), body);
 
         emit EventsLib.ProtocolMessageReceived(MessageTypesLib.Message.RECEIPT, chainKey, receiveId);
     }
 
-    /// @dev Acts on a settlement attributed to this token's peer on `chainKey`, delivered by `bridge` from the peer
+    /// @dev Acts on a receipt attributed to this token's peer on `chainKey`, delivered by `bridge` from the peer
     /// whose `keccak256` is `senderPeerKey`.
     ///
     /// Left to the inheriting token, because the destination is something only it knows: its bound
     /// compliance, which owns the slot lifecycle. The body arrives encoded, already known to decode as
-    /// a `MessageTypesLib.ReceiptMessage`; {TREXMessagingLib-forwardSettlement} delivers it.
-    function _handleSettlement(bytes32 chainKey, address bridge, bytes32 senderPeerKey, bytes memory body)
-        internal
-        virtual;
+    /// a `MessageTypesLib.ReceiptMessage`; {TREXMessagingLib-forwardReceipt} delivers it.
+    function _handleReceipt(bytes32 chainKey, address bridge, bytes32 senderPeerKey, bytes memory body) internal virtual;
 
     /// @dev Called once, from the token's initializer. The registry is the network's and the token
     /// exposes no setter for it, so a token can never resolve trust against a registry of its own.
@@ -222,11 +220,11 @@ abstract contract TREXMessaging is ITREXMessaging, ERC7786Recipient {
 
     /// @dev Sends a ticket to this token's peer on `chainKey`, on its ticket route when set, pinning the half to
     /// its receipt route and peer.
-    function _sendComplianceValidation(bytes32 chainKey, bytes32 ticketId, bytes memory body)
+    function _sendComplianceTicket(bytes32 chainKey, bytes32 ticketId, bytes memory body)
         internal
         returns (bytes32 sendId)
     {
-        return TREXMessagingLib.sendComplianceValidation(chainKey, ticketId, body);
+        return TREXMessagingLib.sendComplianceTicket(chainKey, ticketId, body);
     }
 
 }

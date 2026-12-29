@@ -1,11 +1,11 @@
-# The satellite Lite
+# The away token (Lite)
 
-A Lite is the token's presence on a satellite chain: it holds the satellite positions, executes what the reference
+A Lite is the token's presence on an away chain: it holds the away balance, executes what the home
 chain authorises, and reports back. It lives outside this repository, so this page is its contract: what the
-reference chain assumes of a Lite, stated as rules the Lite MUST follow. The reference chain is safe only while
+home chain assumes of a Lite, stated as rules the Lite MUST follow. The home chain is safe only while
 every Lite does. `test/integration/mocks/SatelliteLiteMock.sol` follows them;
-`test/integration/interop/LiteDrivenSettlement.t.sol` and `test/invariant/DelegationRecall.invariants.t.sol` run the
-reference chain against it.
+`test/integration/interop/LiteDrivenMoves.t.sol` and `test/invariant/DelegationRecall.invariants.t.sol` run the
+home chain against it.
 
 ## Messages
 
@@ -132,7 +132,7 @@ for a non-EVM chain until it is.
    that arrived on the ticket bridge is answered through the receipt route, not back through the bridge that
    delivered it.
 
-### Validations
+### Tickets
 
 3. **Execute a ticket once, and keep the first copy per id.** A ticket delivered again under a known id is never
    held in place of the first, whether home sent it again or it is a copy of the same ask mined again in another
@@ -140,7 +140,7 @@ for a non-EVM chain until it is.
    receipt. The Lite answers it with the receipt it stored, with a stored zero receipt (`Expired`) once the first
    copy's valid until has passed, or with a still open answer before. A first copy that arrives at or after its
    valid until is answered with a stored zero receipt and never executed. The receipt echoes the copy held, and the
-   reference chain tells which one it was. A ticket whose `ticketId` is not the id of its own terms (the formula
+   home chain tells which one it was. A ticket whose `ticketId` is not the id of its own terms (the formula
    above, under the copy's own `kind`) is refused (`TicketIdMismatch`) and never held, so nobody puts other terms under a known id.
    Answers that send a stored receipt again, to later copies or repeated halves, are rate limited per half: six in
    each answer window (`MAX_ANSWERS_PER_WINDOW`, `answerWindow`), not six for ever. Home sends at most three asks for
@@ -156,7 +156,7 @@ for a non-EVM chain until it is.
    `from` gave it.
 7. Report every ticket it executed, exactly once, in the transaction that executes it, echoing the copy it executed under (`askBlockHash`, `seenMax`,
    `seenValidUntil`) with `answer` `Executed`, and both wallets. A report lost on the way may be sent again byte for
-   byte: the reference chain keeps one receipt per half, recognises the same one again and changes nothing; another
+   byte: the home chain keeps one receipt per half, recognises the same one again and changes nothing; another
    receipt for a half that already has one blocks the Lite's chain. The Lite keeps one receipt per `(type, halfKey)`
    and exposes it (`storedReceipt(type, halfKey)`), where `type` is the message the receipt answers: `TICKET` for a
    ticket's own receipt, `MOVE_OUT` or `BRING_HOME` for a half. Anyone may ask the Lite to send a stored receipt
@@ -194,13 +194,13 @@ mints on home's move out only (rule 9), and never acts on a message from another
 
 ## Lanes
 
-A message may be attested to a Lite before the reference chain reaches finality only when nothing it carries
+A message may be attested to a Lite before the home chain reaches finality only when nothing it carries
 depends on which block, or in which order, its transaction landed. That holds for one type:
 
 | Type | Lane | Why |
 |---|---|---|
 | `TICKET` | may ride before finality | `ticketId` is built from the whole request, never from the chain's ordering or clock; a receipt never stops the token. A ticket an approval opened, a ticket above the chain's per-ticket cap, and one that would take the ticket route above its per-window cap travel at full finality: a reorg could otherwise drop the approval after the away token executed the ticket, and the caps bound what a dropped block can cost. The compliance chooses the route at the ask and writes it on the ticket |
-| `RECEIPT` | MUST wait for the satellite chain's finality | the reference chain applies a report once and cannot take it back; a receipt or a burn its chain later reorgs away would stay on the ledger for a movement that never happened |
+| `RECEIPT` | MUST wait for the away chain's finality | the home chain applies a report once and cannot take it back; a receipt or a burn its chain later reorgs away would stay on the ledger for a movement that never happened |
 | `MOVE_OUT`, `BRING_HOME` | MUST wait for finality | they move value: home sends them only on its receipt route, at full finality |
 
 Sizing the ticket caps (`setTicketLimits(chainKey, perTicketCap, perWindowCap)`): set the per-window cap to half the
@@ -212,11 +212,11 @@ With an approval module bound, a ticket waits for its approver before it is sent
 valid until is still counted from the ask. The receipt route's validity window (`setValidityWindows`) must therefore
 also cover the time the approvers take to answer, or approved tickets expire before the away token can execute them.
 
-A Lite that executes a validation before finality owns the reorg exposure, and the reference chain bounds it to
+A Lite that executes a ticket before finality owns the reorg exposure, and the home chain bounds it to
 that chain. Three things can happen to an issuance after the Lite acted on it, and each has one outcome:
 
 - **Re-included in another order.** The id is the same, since it never depended on the order. Nothing to do.
-- **Dropped.** The receipt reaches the reference chain under an id home has no record of. Home puts its amount on
+- **Dropped.** The receipt reaches the home chain under an id home has no record of. Home puts its amount on
   hold under the sender, with no destination (`ReceiptWithoutTicket`), and no chain is blocked; when the Lite moved
   the tokens to a wallet on its own chain, that wallet gets uncounted credit (the token's `uncountedCreditOf`): tokens it holds
   that home does not count for it yet and that it cannot ask to move. The request sent again with the same terms and
@@ -377,7 +377,7 @@ answered".
 
 Closing a receipt route that is already closed changes nothing and emits `ReceiptRouteClosed` again.
 
-## What the reference chain does with a Lite that breaks a rule
+## What the home chain does with a Lite that breaks a rule
 
 | Broken rule | Reference-chain reaction |
 |---|---|
@@ -432,7 +432,7 @@ distrust its gateway.
 
 | Brake | Stops | Set by | Lifted by |
 |---|---|---|---|
-| token pause, `pause` | every balance movement between wallets, native or satellite; every inbound receipt waits at home; new tickets, bring homes, approvals into issuance and asks for receipts; cancels of tickets whose receipt may be waiting | the pauser | the pauser, `unpause` |
+| token pause, `pause` | every balance movement between wallets, at home or on an away chain; every inbound receipt waits at home; new tickets, bring homes, approvals into issuance and asks for receipts; cancels of tickets whose receipt may be waiting | the pauser | the pauser, `unpause` |
 | block an away chain, `blockAwayChain` on the compliance | applying one chain's receipts (they wait at home); move outs, bring homes, new tickets and asks for receipts toward it; cancels of its tickets on home's clock, and every close by hand on it but an open move's | the pauser; the compliance itself on a bad receipt from that chain or a receipt that breaks its terms | the pauser, `unblockAwayChain` |
 | asks paused, `setAsksPaused(chainKey, true)` on the compliance | new asks that involve that chain, as the sender's or the receiver's; zero pauses every new ask; receipts, asks for receipts and cancels go on (`AsksPaused`) | the compliance manager | the compliance manager, `setAsksPaused(chainKey, false)` |
 | hostile peer replaced, `setPeer(chainKey, peer, true)` | asks, ticket sends, asks for receipts and cancels for one away chain, for four of its waiting times (`HostileChangeNotOver`); receipts still land, halves and bring homes still go out | the identity manager | nobody: it ends by itself at `hostileChangeEndsAt` |
@@ -446,8 +446,8 @@ on the bridge and peer that brought it, so one from a bridge distrusted meanwhil
 
 ## Assumptions and accepted limitations
 
-- **Sticky satellite bindings.** A satellite wallet's identity binding in the ONCHAINID IdentityFactory does not move
-  to another identity while the wallet holds a position. The bridged ledger keeps no owner record for satellite
+- **Sticky away bindings.** An away wallet's identity binding in the ONCHAINID IdentityFactory does not move
+  to another identity while the wallet holds a position. The away ledger keeps no owner record for away chain
   wallets and relies on this.
 - **Gateway fees.** The token forwards no value to the gateway, so only gateway adapters that require no value from
   the sender are supported in this release.
@@ -456,7 +456,7 @@ on the bridge and peer that brought it, so one from a bridge distrusted meanwhil
   read, and what it holds then stays a human decision.
 - **A home wallet unlinked or no longer verified after a bring home was written:** what the away token burned goes
   back to the away wallet by a `MOVE_OUT`; the agent brings it home again to a wallet of the identity. An identity
-  deleted while a satellite position is outstanding is re-registered first.
+  deleted while an away balance is outstanding is re-registered first.
 - **A lost message is recovered by retry, not by write-off.** A bring home is not cancelled; it ends on its receipt,
   or by close by hand while its chain is closed.
 - **Lowering a per-ticket cap.** A lower cap holds for new tickets at once. A copy sent under the higher cap could

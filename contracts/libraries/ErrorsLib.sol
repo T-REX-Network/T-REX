@@ -87,7 +87,7 @@ library ErrorsLib {
     error FrozenWallet(address user);
     error ComplianceAlreadyBoundToToken();
     error TokenCirculating();
-    error ValidationsPending();
+    error StillWaitingForTickets();
     error InvalidCompliance();
     error InvalidIdentityRegistry();
     error NoTokenToRecover();
@@ -96,12 +96,12 @@ library ErrorsLib {
     error SameWalletRecovery();
     error SpenderNotAllowed(address spender, address from, address to, uint256 value);
     error UnverifiedIdentity();
-    /// @dev Only a wallet on another chain can hold a bridged position; this envelope designates this chain.
-    error NotASatelliteWallet(bytes wallet);
-    /// @dev Only the bound compliance applies a settlement to the ledger.
+    /// @dev Only a wallet on another chain can hold an away balance; this envelope designates this chain.
+    error NotAnAwayWallet(bytes wallet);
+    /// @dev Only the bound compliance applies a receipt to the ledger.
     error OnlyBoundCompliance();
-    /// @dev The bridged position on the wallet is smaller than the amount to move out of it.
-    error InsufficientBridgedBalance(bytes wallet, uint256 balance, uint256 needed);
+    /// @dev The away balance on the wallet is smaller than the amount to move out of it.
+    error InsufficientAwayBalance(bytes wallet, uint256 balance, uint256 needed);
     /// @dev A bring home moves location, never ownership: the home wallet and the away wallet must resolve to one
     ///  identity, and that identity must exist. So must the wallets of an ask an agent makes for a home wallet.
     error WalletsNotLinked(address nativeWallet, bytes wallet);
@@ -111,7 +111,7 @@ library ErrorsLib {
     ///  bridge and the chain's peer is another. A send never retargets.
     error PeerChanged(bytes32 chainKey);
     /// @dev The ticket already holds money on hold; a move puts its money on hold once.
-    error TransitAlreadyHeld(bytes32 ticketId);
+    error AlreadyOnHold(bytes32 ticketId);
 
     // ModularCompliance Errors
     error AddressNotATokenBoundToComplianceContract();
@@ -220,19 +220,19 @@ library ErrorsLib {
     error Deprecated();
 
     // Tickets Errors
-    /// @dev A `SPENDER` module refused the spender named on the requested validation.
-    error ValidationSpenderRefused(bytes spender);
+    /// @dev A `SPENDER` module refused the spender named on the requested ticket.
+    error SpenderRefused(bytes spender);
     /// @dev A window must be positive: the one asks are counted over, or a volume rule module's window.
     error ZeroDuration();
-    /// @dev The token is paused: no validation is issued, approved into issuance or resent until it is unpaused,
+    /// @dev The token is paused: no ticket is issued, approved into issuance or resent until it is unpaused,
     ///  none whose receipt may be in flight is cancelled, and a waiting receipt is applied only once it is unpaused.
     error TokenPaused();
     /// @dev Issuance needs a validity window; none was configured.
     error ValidityWindowNotSet();
-    /// @dev Issuance toward this chain needs its reconciliation window; none was configured.
+    /// @dev An ask toward this chain needs its waiting time; none was configured.
     error WaitingTimeNotSet(bytes32 chainKey);
     /// @dev The balance cap, the modules or the clamp left no amount to authorize.
-    error EmptyValidationRange(uint256 min, uint256 max);
+    error EmptyAmountRange(uint256 min, uint256 max);
     /// @dev The caller is neither the identity `from` is linked to nor authorised by the AccessManager. For money on
     ///  hold an ask takes, only that identity will do.
     error NotAuthorizedForWallet(address caller, bytes wallet);
@@ -240,18 +240,18 @@ library ErrorsLib {
     error UnverifiedWallet(bytes wallet);
     /// @dev Both wallets are home wallets: that is a plain transfer, not a move between chains.
     error NotACrossChainMove();
-    /// @dev Only a validation stored `WaitingForApproval` can be answered; `status` is the one found instead.
+    /// @dev Only a ticket stored `WaitingForApproval` can be answered; `status` is the one found instead.
     error NotWaitingForApproval(bytes32 ticketId, uint8 status);
-    /// @dev Only the bound `APPROVAL` module answers a validation awaiting approval.
+    /// @dev Only the bound `APPROVAL` module answers a ticket awaiting approval.
     error NotTheApprovalModule(address caller);
     /// @dev A ticket can be sent again while it is stored `Open`; `status` is the `TicketStatus` found instead.
-    error ValidationNotResendable(bytes32 ticketId, uint8 status);
+    error TicketNotResendable(bytes32 ticketId, uint8 status);
     /// @dev The approver answered, or a home wallet's move out was first sent, at or after `deadline`: the ticket's
     ///  valid until, past which nobody may execute it.
-    error ValidationExpired(bytes32 ticketId, uint64 deadline);
+    error TicketExpired(bytes32 ticketId, uint64 deadline);
     /// @dev The supplied `to` or `spender` is not the one the ticket was asked with: the ticket recorded under this
     ///  id keeps the key of the first and the second itself.
-    error ValidationBodyMismatch(bytes32 ticketId);
+    error TicketMismatch(bytes32 ticketId);
     /// @dev The id was never issued by this compliance.
     error UnknownTicket(bytes32 ticketId);
     /// @dev The id of the whole request is already recorded: the same request, salt included, was asked twice.
@@ -265,7 +265,7 @@ library ErrorsLib {
     /// @dev A receipt `chainKey` sent for this ticket waits here: it is applied first, so that the ticket is not
     ///  cancelled over a receipt this chain already holds.
     error ApplyWaitingReceiptFirst(bytes32 ticketId, bytes32 chainKey);
-    /// @dev Only a stored `Open` validation can be discarded; `status` is the `TicketStatus` found instead.
+    /// @dev Only a stored `Open` ticket can be cancelled; `status` is the `TicketStatus` found instead.
     error TicketNotCancellable(bytes32 ticketId, uint8 status);
     /// @dev The ticket may not be cancelled yet: no ask for its receipt has gone unanswered for one waiting time.
     ///  `dueAt` is the earliest the cancel can come, once such an ask is out.

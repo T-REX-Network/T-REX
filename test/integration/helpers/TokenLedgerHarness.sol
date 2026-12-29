@@ -51,7 +51,7 @@ import { TokenLedgerLib } from "contracts/token/TokenLedgerLib.sol";
 /// @title TokenLedgerHarness
 /// @notice Exposes the token's internal ledger transitions so tests can drive them before any flow references
 ///         them. Every entry point authorizes against the mint role, so the existing agent drives them all.
-///         Settlements go through `Token._settle`, the same path `finishMove` takes in production, with
+///         Receipts go through `Token._applyMove`, the same path `finishMove` takes in production, with
 ///         only the bound-compliance and pause checks skipped.
 contract TokenLedgerHarness is Token {
 
@@ -71,7 +71,7 @@ contract TokenLedgerHarness is Token {
         restrictedFor(this.mint.selector)
     {
         require(holder != address(0), ErrorsLib.ZeroAddress());
-        WalletKeyLib.satelliteKey(toWallet);
+        WalletKeyLib.awayWalletKey(toWallet);
         uint256 freeBalance = freeBalanceOf(holder);
         require(amount <= freeBalance, IERC20Errors.ERC20InsufficientBalance(holder, freeBalance, amount));
         bytes memory homeWallet = InteroperableAddress.formatEvmV1(block.chainid, holder);
@@ -97,28 +97,28 @@ contract TokenLedgerHarness is Token {
         require(msg.sender == address(this), "TokenLedgerHarness: self-call only");
         address holder = TokenLedgerLib.holdFromHome(homeWallet, amount, holdId);
         ERC20Upgradeable._update(holder, address(0), amount);
-        _settle(homeWallet, toWallet, amount, holdId);
+        _applyMove(homeWallet, toWallet, amount, holdId);
     }
 
-    function bridgedTransfer(bytes calldata from, bytes calldata to, uint256 amount, bytes32 ticketId)
+    function moveToAwayWallet(bytes calldata from, bytes calldata to, uint256 amount, bytes32 ticketId)
         external
         restrictedFor(this.mint.selector)
     {
-        _settle(from, to, amount, ticketId);
+        _applyMove(from, to, amount, ticketId);
     }
 
-    function settleToNative(bytes calldata fromWallet, address to, uint256 amount, bytes32 ticketId)
+    function moveToHomeWallet(bytes calldata fromWallet, address to, uint256 amount, bytes32 ticketId)
         external
         restrictedFor(this.mint.selector)
     {
-        // Self-call so the freshly built native envelope reaches `_settle` as calldata, like every other one.
+        // Self-call so the freshly built native envelope reaches `_applyMove` as calldata, like every other one.
         this.settleSelf(fromWallet, InteroperableAddress.formatEvmV1(block.chainid, to), amount, ticketId);
     }
 
-    /// @dev The second hop of {settleToNative}. Reachable from this contract only.
+    /// @dev The second hop of {moveToHomeWallet}. Reachable from this contract only.
     function settleSelf(bytes calldata from, bytes calldata to, uint256 amount, bytes32 ticketId) external {
         require(msg.sender == address(this), "TokenLedgerHarness: self-call only");
-        _settle(from, to, amount, ticketId);
+        _applyMove(from, to, amount, ticketId);
     }
 
 }

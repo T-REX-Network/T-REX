@@ -142,7 +142,7 @@ contract TicketSettingsTest is InteropSuiteTest {
         bytes memory bobSat = _linkSatelliteWallet(bobIdentity, POLYGON, makeAccount("bobOnPolygon"));
         vm.prank(agent);
         token.unpause();
-        bytes32 ticketId = _requestValidation(address(aliceIdentity), aliceSat, bobSat, 10, 50);
+        bytes32 ticketId = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 10, 50);
         uint64 stopWaitingAt = boundCompliance.ticketOf(ticketId).stopWaitingAt;
         assertEq(stopWaitingAt, boundCompliance.ticketOf(ticketId).validUntil + 4 * POLYGON_WINDOW);
 
@@ -157,7 +157,7 @@ contract TicketSettingsTest is InteropSuiteTest {
 
         vm.warp(stopWaitingAt - 1);
         vm.prank(deployer);
-        vm.expectRevert(ErrorsLib.ValidationsPending.selector);
+        vm.expectRevert(ErrorsLib.StillWaitingForTickets.selector);
         token.setCompliance(address(fresh));
 
         vm.warp(stopWaitingAt);

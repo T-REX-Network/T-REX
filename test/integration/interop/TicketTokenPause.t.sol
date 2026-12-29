@@ -7,9 +7,9 @@ import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 import { InteropSuiteTest } from "test/integration/helpers/InteropSuiteTest.sol";
 import { ERC7786GatewayMock } from "test/integration/mocks/ERC7786GatewayMock.sol";
 
-/// @dev The token's pause stops validations going out, as the per-chain issuance pause does for one chain: no new
+/// @dev The token's pause stops tickets going out, as the per-chain issuance pause does for one chain: no new
 ///      request, no resend, until the pauser unpauses.
-contract ValidationTokenPauseTest is InteropSuiteTest {
+contract TicketTokenPauseTest is InteropSuiteTest {
 
     ERC7786GatewayMock polygonGateway;
 
@@ -38,7 +38,7 @@ contract ValidationTokenPauseTest is InteropSuiteTest {
     }
 
     function _request() private returns (bytes32) {
-        return _requestValidation(address(aliceIdentity), aliceSat, bobSat, 10, 100);
+        return _requestTicket(address(aliceIdentity), aliceSat, bobSat, 10, 100);
     }
 
     /// @dev Asks for the receipt of `id`, at its first due time when that is still ahead.
@@ -51,7 +51,7 @@ contract ValidationTokenPauseTest is InteropSuiteTest {
 
     /* ----- askToMove ----- */
 
-    function test_requestTransferValidation_RevertWhen_TheTokenIsPaused() public {
+    function test_askToMove_RevertWhen_TheTokenIsPaused() public {
         _pause();
 
         vm.expectRevert(ErrorsLib.TokenPaused.selector);
@@ -61,7 +61,7 @@ contract ValidationTokenPauseTest is InteropSuiteTest {
         assertEq(token.reservedOf(aliceSat), 0, "nothing reserved");
     }
 
-    function test_requestTransferValidation_Success_OnceTheTokenIsUnpaused() public {
+    function test_askToMove_Success_OnceTheTokenIsUnpaused() public {
         _pause();
         _unpause();
 
@@ -72,17 +72,17 @@ contract ValidationTokenPauseTest is InteropSuiteTest {
     }
 
     /// @dev An agent the AccessManager authorises for the selector is refused like the identity.
-    function test_requestTransferValidation_RevertWhen_TheTokenIsPaused_ForAnAuthorisedAgent() public {
+    function test_askToMove_RevertWhen_TheTokenIsPaused_ForAnAuthorisedAgent() public {
         _pause();
 
         vm.expectRevert(ErrorsLib.TokenPaused.selector);
-        _requestValidation(agent, aliceSat, bobSat, 10, 100);
+        _requestTicket(agent, aliceSat, bobSat, 10, 100);
     }
 
     /* ----- sendTicket ----- */
 
-    /// @dev Refused while paused: `ValidationResend.t.sol`, `test_resendValidation_RevertWhen_TheTokenIsPaused`.
-    function test_resendValidation_Success_OnceTheTokenIsUnpaused() public {
+    /// @dev Refused while paused: `TicketResend.t.sol`, `test_sendTicketAgain_RevertWhen_TheTokenIsPaused`.
+    function test_sendTicketAgain_Success_OnceTheTokenIsUnpaused() public {
         bytes32 id = _request();
         _pause();
         _unpause();
@@ -95,12 +95,12 @@ contract ValidationTokenPauseTest is InteropSuiteTest {
 
     /* ----- cancelTickets ----- */
 
-    /// @dev The pause outlasts the validation's windows while the satellite's report waits at the gateway. The
-    ///      validation is not discarded under the pause, so its reservation is not released for another request
+    /// @dev The pause outlasts the ticket's windows while the away chain's report waits at the gateway. The
+    ///      ticket is not discarded under the pause, so its reservation is not released for another request
     ///      to take, and the report settles it once the token runs again.
     function test_cancelTickets_reverts_when_theTokenIsPaused_thenTheHeldLegSettles() public {
         bytes32 id = _request();
-        uint256 leg = _liteSettles(polygonGateway, token, _settlement(id, aliceSat, bobSat, 100));
+        uint256 leg = _liteSendsReceipt(polygonGateway, token, _receipt(id, aliceSat, bobSat, 100));
         _resend(id);
         _pause();
         vm.warp(block.timestamp + POLYGON_WINDOW + 1);
@@ -134,9 +134,9 @@ contract ValidationTokenPauseTest is InteropSuiteTest {
         assertEq(token.reservedOf(aliceSat), 0);
     }
 
-    /// @dev The pause takes nothing back: a validation issued before it stays `Open`, its reservation held,
-    ///      and the satellite's report waits at the gateway until the unpause, as every settlement does.
-    function test_pause_LeavesAValidationIssuedBeforeItPending() public {
+    /// @dev The pause takes nothing back: a ticket issued before it stays `Open`, its reservation held,
+    ///      and the away chain's report waits at the gateway until the unpause, as every receipt does.
+    function test_pause_LeavesATicketIssuedBeforeItPending() public {
         bytes32 id = _request();
         _pause();
 

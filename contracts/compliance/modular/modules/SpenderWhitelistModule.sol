@@ -69,9 +69,9 @@ import { AbstractModuleUpgradeable } from "./AbstractModuleUpgradeable.sol";
 import { IModule } from "./IModule.sol";
 
 /// @title SpenderWhitelistModule
-/// @dev Restricts `transferFrom`, and the spender a validation may name, to an allowlist of operators the
-/// issuer named, per compliance. An operator is an ERC-7930 wallet, on this chain or on a satellite, listed by
-/// its canonical key. Default closed: a freshly bound module blocks every `transferFrom` and every validation
+/// @dev Restricts `transferFrom`, and the spender a ticket may name, to an allowlist of operators the
+/// issuer named, per compliance. An operator is an ERC-7930 wallet, on this chain or on an away chain, listed by
+/// its canonical key. Default closed: a freshly bound module blocks every `transferFrom` and every ticket
 /// naming a spender until someone is listed, so bind it with `addAndSetModule` to list in the same transaction.
 /// Entries are keyed by the bind nonce, so an unbind discards the list.
 contract SpenderWhitelistModule is AbstractModuleUpgradeable, AccessManagedOwnableUpgradeable {
@@ -131,9 +131,9 @@ contract SpenderWhitelistModule is AbstractModuleUpgradeable, AccessManagedOwnab
     }
 
     /// @dev Delists a spender for the calling compliance. Emits `SpenderDisallowed`.
-    /// Takes effect on the next `transferFrom` and the next validation issued. A validation already issued
-    /// naming this spender is not withdrawn: its leg is on the satellite, which may execute it until `validUntil`,
-    /// and the reference chain then records what the satellite did. The validity window bounds that exposure.
+    /// Takes effect on the next `transferFrom` and the next ticket issued. A ticket already issued
+    /// naming this spender is not withdrawn: the ticket is on the away chain, which may execute it until `validUntil`,
+    /// and the home chain then records what the away chain did. The validity window bounds that exposure.
     /// @param _spender ERC-7930 envelope of the wallet to delist
     function disallowSpender(bytes calldata _spender) external onlyComplianceCall {
         bytes32 key = WalletKeyLib.canonicalKey(_spender);

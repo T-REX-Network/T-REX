@@ -144,9 +144,9 @@ contract TicketRouteCapsTest is InteropSuiteTest {
         ITickets.Ticket memory droppedCopy = boundCompliance.ticketOf(droppedId);
         vm.revertToState(beforeTheReorg);
 
-        bytes32 keptId = _requestValidation(address(aliceIdentity), aliceSat, bobSat, 1, 200);
+        bytes32 keptId = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 1, 200);
         assertEq(boundCompliance.ticketOf(keptId).amountMax, bobsCap, "the room the dropped ask no longer holds");
-        receiptBridge.relay(_liteSettles(receiptBridge, token, _settlement(keptId, aliceSat, bobSat, bobsCap)));
+        receiptBridge.relay(_liteSendsReceipt(receiptBridge, token, _receipt(keptId, aliceSat, bobSat, bobsCap)));
 
         MessageTypesLib.ReceiptMessage memory droppedReceipt = MessageTypesLib.ReceiptMessage({
             ticketId: droppedId,
@@ -159,7 +159,7 @@ contract TicketRouteCapsTest is InteropSuiteTest {
             half: 0,
             answer: MessageTypesLib.ReceiptAnswer.Executed
         });
-        uint256 index = _liteSettles(receiptBridge, token, droppedReceipt);
+        uint256 index = _liteSendsReceipt(receiptBridge, token, droppedReceipt);
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptWithoutTicket(droppedId, polygon, aliceSat, bobSat, droppedAmount);
         receiptBridge.relay(index);
@@ -184,7 +184,7 @@ contract TicketRouteCapsTest is InteropSuiteTest {
     }
 
     function _ask(uint256 amountMax) private returns (bytes32) {
-        return _requestValidation(address(aliceIdentity), aliceSat, bobSat, 1, amountMax);
+        return _requestTicket(address(aliceIdentity), aliceSat, bobSat, 1, amountMax);
     }
 
     function _setCaps(uint256 perTicketCap, uint256 perWindowCap) private {

@@ -79,7 +79,7 @@ contract AwayChainVolumeModuleTest is InteropSuiteTest {
         assertEq(boundCompliance.ticketOf(narrowed).amountMax, roomLeft);
 
         vm.prank(address(aliceIdentity));
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.EmptyValidationRange.selector, 40, 0));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.EmptyAmountRange.selector, 40, 0));
         boundCompliance.askToMove(aliceSat, bobSat, 40, 50, "", _salt());
     }
 
@@ -90,7 +90,7 @@ contract AwayChainVolumeModuleTest is InteropSuiteTest {
         _moveInsidePolygon(LIMIT);
 
         vm.prank(address(aliceIdentity));
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.EmptyValidationRange.selector, 10, 0));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.EmptyAmountRange.selector, 10, 0));
         boundCompliance.askToMove(aliceSat, bobSat, 10, LIMIT, "", _salt());
 
         vm.warp(windowStart + WINDOW - 1);
@@ -113,10 +113,10 @@ contract AwayChainVolumeModuleTest is InteropSuiteTest {
             _fundSatelliteWallet(aliceIdentity, alice, OPTIMISM, makeAccount("aliceOnOptimism"), ALICE_AWAY_BALANCE);
         bytes memory charlieOnOptimism =
             _linkSatelliteWallet(charlieIdentity, OPTIMISM, makeAccount("charlieOnOptimism"));
-        bytes32 ticketId = _requestValidation(address(aliceIdentity), aliceOnOptimism, charlieOnOptimism, 1, 500);
+        bytes32 ticketId = _requestTicket(address(aliceIdentity), aliceOnOptimism, charlieOnOptimism, 1, 500);
         assertEq(boundCompliance.ticketOf(ticketId).amountMax, 500, "not narrowed");
         optimismBridge.relay(
-            _liteSettles(optimismBridge, token, _settlement(ticketId, aliceOnOptimism, charlieOnOptimism, 500))
+            _liteSendsReceipt(optimismBridge, token, _receipt(ticketId, aliceOnOptimism, charlieOnOptimism, 500))
         );
 
         _setLimit(optimism, LIMIT, WINDOW);
@@ -170,7 +170,7 @@ contract AwayChainVolumeModuleTest is InteropSuiteTest {
         bytes32 toOptimism = _askFromPolygon(bobOnOptimism, 10, 50);
         _relocateInsidePolygon(LIMIT);
 
-        polygonBridge.relay(_liteSettles(polygonBridge, token, _settlement(toOptimism, aliceSat, bobOnOptimism, 50)));
+        polygonBridge.relay(_liteSendsReceipt(polygonBridge, token, _receipt(toOptimism, aliceSat, bobOnOptimism, 50)));
 
         ITickets.Ticket memory held = boundCompliance.ticketOf(toOptimism);
         assertEq(uint8(held.status), uint8(ITickets.TicketStatus.OnHold));
@@ -185,7 +185,7 @@ contract AwayChainVolumeModuleTest is InteropSuiteTest {
         bytes32 firstForward = _askFromPolygon(bobOnOptimism, eachMove, eachMove);
 
         polygonBridge.relay(
-            _liteSettles(polygonBridge, token, _settlement(firstForward, aliceSat, bobOnOptimism, eachMove))
+            _liteSendsReceipt(polygonBridge, token, _receipt(firstForward, aliceSat, bobOnOptimism, eachMove))
         );
         ITickets.Ticket memory first = boundCompliance.ticketOf(firstForward);
         assertEq(first.secondHalfToKey, first.toKey, "the first goes on to the receiver");
@@ -206,7 +206,7 @@ contract AwayChainVolumeModuleTest is InteropSuiteTest {
         bytes32 second = _askFromPolygon(bobSat, 10, firstAmount);
         assertEq(boundCompliance.ticketOf(second).amountMax, LIMIT - firstAmount, "narrowed by the open ticket");
 
-        polygonBridge.relay(_liteSettles(polygonBridge, token, _settlement(first, aliceSat, bobSat, firstAmount)));
+        polygonBridge.relay(_liteSendsReceipt(polygonBridge, token, _receipt(first, aliceSat, bobSat, firstAmount)));
         assertEq(boundCompliance.reservedFromOf(polygon), LIMIT - firstAmount, "the done ticket gave its share back");
         assertEq(_roomOn(polygon), 0, "done and still open, the limit is reached");
     }
@@ -217,7 +217,7 @@ contract AwayChainVolumeModuleTest is InteropSuiteTest {
         uint256 lateMove = 50;
         bytes32 ticketId = _askFromPolygon(bobSat, 10, lateMove);
         _relocateInsidePolygon(LIMIT);
-        uint256 index = _liteSettles(polygonBridge, token, _settlement(ticketId, aliceSat, bobSat, lateMove));
+        uint256 index = _liteSendsReceipt(polygonBridge, token, _receipt(ticketId, aliceSat, bobSat, lateMove));
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.MoveBreachedRule(ticketId, polygon, lateMove);
@@ -238,7 +238,7 @@ contract AwayChainVolumeModuleTest is InteropSuiteTest {
         bytes32 relocation = _askFromPolygon(aliceOther, relocated, relocated);
         assertEq(boundCompliance.ticketOf(relocation).amountMax, relocated, "issued whole");
         polygonBridge.relay(
-            _liteSettles(polygonBridge, token, _settlement(relocation, aliceSat, aliceOther, relocated))
+            _liteSendsReceipt(polygonBridge, token, _receipt(relocation, aliceSat, aliceOther, relocated))
         );
 
         _setLimit(polygon, 1000, WINDOW);
@@ -278,7 +278,7 @@ contract AwayChainVolumeModuleTest is InteropSuiteTest {
             answer: MessageTypesLib.ReceiptAnswer.Executed
         });
 
-        polygonBridge.relay(_liteSettles(polygonBridge, token, burned));
+        polygonBridge.relay(_liteSendsReceipt(polygonBridge, token, burned));
 
         assertEq(token.balanceOf(alice), broughtHome, "minted at home");
         assertEq(_roomOn(polygon), LIMIT - broughtHome);
@@ -416,13 +416,13 @@ contract AwayChainVolumeModuleTest is InteropSuiteTest {
     }
 
     function _askFromPolygon(bytes memory to, uint256 amountMin, uint256 amountMax) private returns (bytes32) {
-        return _requestValidation(address(aliceIdentity), aliceSat, to, amountMin, amountMax);
+        return _requestTicket(address(aliceIdentity), aliceSat, to, amountMin, amountMax);
     }
 
     /// @dev Alice moves `amount` to Bob inside Polygon, and the away token's receipt lands: done, and counted.
     function _moveInsidePolygon(uint256 amount) private {
         bytes32 ticketId = _askFromPolygon(bobSat, amount, amount);
-        polygonBridge.relay(_liteSettles(polygonBridge, token, _settlement(ticketId, aliceSat, bobSat, amount)));
+        polygonBridge.relay(_liteSendsReceipt(polygonBridge, token, _receipt(ticketId, aliceSat, bobSat, amount)));
         assertEq(uint8(boundCompliance.statusOf(ticketId)), uint8(ITickets.TicketStatus.Done));
     }
 
@@ -431,7 +431,7 @@ contract AwayChainVolumeModuleTest is InteropSuiteTest {
     function _relocateInsidePolygon(uint256 amount) private {
         bytes memory aliceOther = _linkSatelliteWallet(aliceIdentity, POLYGON, makeAccount("aliceRelocatesTo"));
         bytes32 ticketId = _askFromPolygon(aliceOther, amount, amount);
-        polygonBridge.relay(_liteSettles(polygonBridge, token, _settlement(ticketId, aliceSat, aliceOther, amount)));
+        polygonBridge.relay(_liteSendsReceipt(polygonBridge, token, _receipt(ticketId, aliceSat, aliceOther, amount)));
         assertEq(uint8(boundCompliance.statusOf(ticketId)), uint8(ITickets.TicketStatus.Done));
     }
 

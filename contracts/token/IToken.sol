@@ -70,19 +70,19 @@ import { MessageTypesLib } from "../libraries/MessageTypesLib.sol";
 ///  `totalSupply = native + totalAwayBalance + totalOnHold`.
 interface IToken is IERC3643 {
 
-    event ReservedForValidation(bytes32 indexed walletKey, bytes wallet, uint256 amount);
-    event ReleasedFromValidation(bytes32 indexed walletKey, bytes wallet, uint256 amount);
-    event HeldInTransit(bytes32 indexed fromKey, bytes32 indexed ticketId, bytes fromWallet, uint256 amount);
-    event BridgedTransfer(
+    event ReservedForTicket(bytes32 indexed walletKey, bytes wallet, uint256 amount);
+    event ReleasedFromTicket(bytes32 indexed walletKey, bytes wallet, uint256 amount);
+    event PutOnHold(bytes32 indexed fromKey, bytes32 indexed ticketId, bytes fromWallet, uint256 amount);
+    event MovedToAwayWallet(
         bytes32 indexed fromKey, bytes32 indexed toKey, bytes32 indexed ticketId, bytes from, bytes to, uint256 amount
     );
 
-    error InsufficientBridgedBalance(bytes wallet, uint256 balance, uint256 needed);
+    error InsufficientAwayBalance(bytes wallet, uint256 balance, uint256 needed);
     error PeerChanged(bytes32 chainKey);
     error UnverifiedWallet(bytes wallet);
     error NonCanonicalInteroperableAddress(bytes envelope);
-    error NotASatelliteWallet(bytes wallet);
-    error TransitAlreadyHeld(bytes32 ticketId);
+    error NotAnAwayWallet(bytes wallet);
+    error AlreadyOnHold(bytes32 ticketId);
     error NoTokenToRecover();
     error RecoveryNotPossible();
     error SameWalletRecovery();
@@ -95,9 +95,9 @@ interface IToken is IERC3643 {
     /// @param wallet the wallet to read
     function freeBalanceOf(address wallet) external view returns (uint256);
 
-    /// @notice Returns the position delegated to a satellite wallet.
+    /// @notice Returns the away balance of an away wallet.
     /// @dev A non-canonical envelope reverts rather than reading a key no transition ever wrote.
-    /// @param wallet the ERC-7930 envelope of the satellite wallet
+    /// @param wallet the ERC-7930 envelope of the away wallet
     function awayBalanceOf(bytes calldata wallet) external view returns (uint256);
 
     /// @notice Returns the sum of every away balance, money on hold not included. The native float, what the
@@ -109,14 +109,14 @@ interface IToken is IERC3643 {
     /// @param ticketId the ticket of the move
     function onHoldOf(bytes32 ticketId) external view returns (uint256);
 
-    /// @notice Returns the sum of every in-transit hold: the part of `totalSupply` no wallet currently holds.
+    /// @notice Returns the sum of all money on hold: the part of `totalSupply` no wallet currently holds.
     function totalOnHold() external view returns (uint256);
 
     /// @notice Ends a move on the ledger, once, by the shape of its wallets: `amount` leaves the ticket's hold when it
     ///  has one, `from`'s away balance otherwise; a home `to` is minted to, an away `to` credited. A hold may be
     ///  released in parts.
     /// @dev Callable by the bound compliance only, which classified the receipt against the ticket it issued; reverts
-    ///  with `OnlyBoundCompliance` otherwise. Reverts with `InsufficientBridgedBalance` when `from`'s away balance no
+    ///  with `OnlyBoundCompliance` otherwise. Reverts with `InsufficientAwayBalance` when `from`'s away balance no
     ///  longer covers `amount`, which leaves the receipt deliverable again. Reverts with `EnforcedPause` while the
     ///  token is paused. Bypasses `_update`, like every ledger transition.
     /// @param from the ERC-7930 envelope of the sender: an away wallet, or the home wallet of a move out
@@ -130,7 +130,7 @@ interface IToken is IERC3643 {
     ///  `totalAwayBalance` for `totalOnHold`, `totalSupply` does not move; the amount is still the sender's. `finishMove` for the same ticket later takes
     ///  it from the hold. A hold the ticket already has grows by `amount`.
     /// @dev Callable by the bound compliance only; reverts with `OnlyBoundCompliance` otherwise. Reverts with
-    ///  `InsufficientBridgedBalance` when `from`'s away balance no longer covers `amount`, and with `EnforcedPause`
+    ///  `InsufficientAwayBalance` when `from`'s away balance no longer covers `amount`, and with `EnforcedPause`
     ///  while the token is paused.
     /// @param from the ERC-7930 envelope of the sender, an away wallet
     /// @param amount the exact amount the away chain burned
@@ -142,7 +142,7 @@ interface IToken is IERC3643 {
     ///  `totalOnHold`, `totalSupply` does not move; `finishMove` later takes it from the hold.
     /// @dev Callable by the bound compliance only, which checked the free balance, the freeze and the rules at the
     ///  ask; reverts with `OnlyBoundCompliance` otherwise. Reverts with `ZeroAddress` when `from` is not a home
-    ///  wallet, `TransitAlreadyHeld`, `ERC20InsufficientBalance` and `EnforcedPause`.
+    ///  wallet, `AlreadyOnHold`, `ERC20InsufficientBalance` and `EnforcedPause`.
     /// @param from the ERC-7930 envelope of the home wallet
     /// @param amount the amount burned
     /// @param ticketId the ticket of the move
@@ -150,16 +150,16 @@ interface IToken is IERC3643 {
 
     /// @dev What open tickets may still draw from `wallet`, an open bring home included. The compliance reserves
     ///  this when a ticket is written and gives it back when the ticket leaves its open row.
-    /// @param wallet the satellite wallet, ERC-7930
+    /// @param wallet the away wallet, ERC-7930
     function reservedOf(bytes calldata wallet) external view returns (uint256);
 
-    /// @dev What `wallet` can still send: its bridged balance less what open tickets may draw from it, an open bring
+    /// @dev What `wallet` can still send: its away balance less what open tickets may draw from it, an open bring
     ///  home included. Floors at zero. The compliance bounds every new ask and every bring home by this, so none
     ///  draws on tokens another ticket reserved.
-    /// @param wallet the satellite wallet, ERC-7930
+    /// @param wallet the away wallet, ERC-7930
     function availableOf(bytes calldata wallet) external view returns (uint256);
 
-    /// @dev Reserves `amount` of `wallet`'s bridged balance for a validation being issued. Callable by the
+    /// @dev Reserves `amount` of `wallet`'s away balance for a ticket being issued. Callable by the
     ///  bound compliance alone.
     function reserveForTicket(bytes calldata wallet, uint256 amount) external;
 

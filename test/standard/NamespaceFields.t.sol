@@ -195,7 +195,7 @@ contract NamespaceFieldsTest is Test {
         ledgerStorage.decimals = 18;
         ledgerStorage.awayBalance[KEY] = 11;
         ledgerStorage.totalBridged = 12;
-        ledgerStorage.inTransit[bytes32(NUMBER)] = 13;
+        ledgerStorage.onHold[bytes32(NUMBER)] = 13;
         ledgerStorage.totalOnHold = 14;
         ledgerStorage.reservedForTickets[KEY] = 15;
         ledgerStorage.recalls[NUMBER] = bytes32(uint256(17));
@@ -211,8 +211,8 @@ contract NamespaceFieldsTest is Test {
         assertEq(_word(_field(base, 0)), 18, "decimals");
         assertEq(_word(_entry(_field(base, 1), KEY)), 11, "awayBalance");
         assertEq(_word(_field(base, 2)), 12, "totalBridged, no longer used");
-        assertEq(_word(_entry(_field(base, 3), bytes32(NUMBER))), 13, "inTransit");
-        assertEq(_word(_field(base, 4)), 14, "totalOnHold, the former totalInTransit");
+        assertEq(_word(_entry(_field(base, 3), bytes32(NUMBER))), 13, "onHold");
+        assertEq(_word(_field(base, 4)), 14, "totalOnHold, the former totalOnHold");
         assertEq(_word(_entry(_field(base, 5), KEY)), 15, "reservedForTickets");
         assertEq(_word(_entry(_field(base, 6), bytes32(NUMBER))), 17, "recalls, no longer used");
         assertEq(_word(_field(base, 7)), 18, "lastRecallId, no longer used");
@@ -349,48 +349,48 @@ contract NamespaceFieldsTest is Test {
         assertEq(_word(_entry(_field(base, 7), KEY)), 16, "reservedFrom");
     }
 
-    function test_TransferValidation() public {
+    function test_TransferTicket() public {
         bytes32 base = Utils.erc7201("erc3643.storage.TransferValidation");
-        TicketLib.ValidationStorage storage validationStorage;
+        TicketLib.TicketStorage storage ticketStorage;
         assembly ("memory-safe") {
-            validationStorage.slot := base
+            ticketStorage.slot := base
         }
 
-        validationStorage.defaultValidityWindow = 1;
-        validationStorage.reconciliationWindows[KEY] = 2;
-        validationStorage.issuancePaused[KEY] = true;
-        validationStorage.issuedValidations[KEY] = bytes32(uint256(4));
-        validationStorage.awaitedTerms[KEY] = bytes32(uint256(5));
-        validationStorage.parkedLegs[KEY] = bytes32(uint256(6));
-        validationStorage.reportedLegs[KEY] = true;
-        validationStorage.validityWindows = ITickets.ValidityWindows({ onTicketRoute: 10, onReceiptRoute: 11 });
-        validationStorage.waitingTimes[KEY] = 12;
-        _writeTicket(validationStorage.validations[bytes32(NUMBER)]);
-        ITickets.WaitingReceipt storage waiting = validationStorage.waitingReceipts[KEY];
+        ticketStorage.defaultValidityWindow = 1;
+        ticketStorage.reconciliationWindows[KEY] = 2;
+        ticketStorage.issuancePaused[KEY] = true;
+        ticketStorage.issuedValidations[KEY] = bytes32(uint256(4));
+        ticketStorage.awaitedTerms[KEY] = bytes32(uint256(5));
+        ticketStorage.parkedLegs[KEY] = bytes32(uint256(6));
+        ticketStorage.reportedLegs[KEY] = true;
+        ticketStorage.validityWindows = ITickets.ValidityWindows({ onTicketRoute: 10, onReceiptRoute: 11 });
+        ticketStorage.waitingTimes[KEY] = 12;
+        _writeTicket(ticketStorage.tickets[bytes32(NUMBER)]);
+        ITickets.WaitingReceipt storage waiting = ticketStorage.waitingReceipts[KEY];
         waiting.bodyHash = bytes32(uint256(31));
         waiting.chainKey = bytes32(uint256(32));
         waiting.deliveredBy = ALICE;
         waiting.peerKey = bytes32(uint256(39));
         waiting.amount = 40;
         waiting.arrivedAt = 41;
-        validationStorage.receiptHashes[KEY] = bytes32(uint256(35));
-        validationStorage.ticketLimits[KEY] = ITickets.TicketLimits({ perTicketCap: 36, perWindowCap: 37 });
-        validationStorage.blockedAwayChains[KEY] = true;
-        validationStorage.measuredTimes[KEY] =
+        ticketStorage.receiptHashes[KEY] = bytes32(uint256(35));
+        ticketStorage.ticketLimits[KEY] = ITickets.TicketLimits({ perTicketCap: 36, perWindowCap: 37 });
+        ticketStorage.blockedAwayChains[KEY] = true;
+        ticketStorage.measuredTimes[KEY] =
             ITickets.MeasuredTimes({ clockLead: 3, fullFinalityDelivery: 5, reorgSlotShift: 6 });
-        validationStorage.latestStopWaitingAt = 44;
-        validationStorage.asksPaused = true;
-        validationStorage.askLimits = ITickets.AskLimits({
+        ticketStorage.latestStopWaitingAt = 44;
+        ticketStorage.asksPaused = true;
+        ticketStorage.askLimits = ITickets.AskLimits({
             openTicketsPerIdentity: 45, asksPerIdentityPerWindow: 46, askWindow: 47, smallestAmount: 48
         });
-        validationStorage.askLimitOverrides[ALICE] = 49;
-        validationStorage.identityAsks[ALICE] =
+        ticketStorage.askLimitOverrides[ALICE] = 49;
+        ticketStorage.identityAsks[ALICE] =
             TicketLib.IdentityAsks({ openTickets: 50, asksInWindow: 51, windowStartedAt: 52 });
-        validationStorage.openBringHome[KEY] = bytes32(uint256(53));
-        validationStorage.uncountedCreditFrom[KEY] = bytes32(uint256(55));
-        validationStorage.ticketRouteVolumes[KEY] = TicketLib.TicketRouteVolume({ windowStart: 56, amount: 57 });
-        validationStorage.asksPausedOn[KEY] = true;
-        validationStorage.formerPerTicketCaps[KEY] = TicketLib.FormerCap({ perTicketCap: 38, loweredAt: 39 });
+        ticketStorage.openBringHome[KEY] = bytes32(uint256(53));
+        ticketStorage.uncountedCreditFrom[KEY] = bytes32(uint256(55));
+        ticketStorage.ticketRouteVolumes[KEY] = TicketLib.TicketRouteVolume({ windowStart: 56, amount: 57 });
+        ticketStorage.asksPausedOn[KEY] = true;
+        ticketStorage.formerPerTicketCaps[KEY] = TicketLib.FormerCap({ perTicketCap: 38, loweredAt: 39 });
 
         // The develop version's fields keep their slots, and the new fields are appended after them.
         assertEq(_word(_field(base, 0)), 1, "defaultValidityWindow, no longer used");
@@ -478,51 +478,51 @@ contract NamespaceFieldsTest is Test {
     }
 
     function _assertTicket(bytes32 entry) private view {
-        assertEq(_word(_field(entry, 0)), 21, "validations.askBlockHash");
-        assertEq(_word(_field(entry, 1)), 22, "validations.amountMin");
-        assertEq(_word(_field(entry, 2)), 23, "validations.amountMax");
-        assertEq(_word(_field(entry, 3)), 24, "validations.validUntil");
-        assertEq(_word(_field(entry, 4)), 26, "validations.fromChainKey");
-        assertEq(_word(_field(entry, 5)), 27, "validations.toChainKey");
-        assertEq(_word(_field(entry, 6)), 28, "validations.fromKey");
-        assertEq(_slot(_field(entry, 7)), _shortBytes(0x01), "validations.fromWallet");
-        assertEq(_word(_field(entry, 8)), 29, "validations.toKey");
-        assertEq(_word(_field(entry, 9)), uint256(uint160(ALICE)), "validations.fromIdentity");
+        assertEq(_word(_field(entry, 0)), 21, "tickets.askBlockHash");
+        assertEq(_word(_field(entry, 1)), 22, "tickets.amountMin");
+        assertEq(_word(_field(entry, 2)), 23, "tickets.amountMax");
+        assertEq(_word(_field(entry, 3)), 24, "tickets.validUntil");
+        assertEq(_word(_field(entry, 4)), 26, "tickets.fromChainKey");
+        assertEq(_word(_field(entry, 5)), 27, "tickets.toChainKey");
+        assertEq(_word(_field(entry, 6)), 28, "tickets.fromKey");
+        assertEq(_slot(_field(entry, 7)), _shortBytes(0x01), "tickets.fromWallet");
+        assertEq(_word(_field(entry, 8)), 29, "tickets.toKey");
+        assertEq(_word(_field(entry, 9)), uint256(uint160(ALICE)), "tickets.fromIdentity");
         // toIdentity fills bytes 0 to 19, relocation byte 20, status byte 21.
         assertEq(
             _word(_field(entry, 10)),
             uint256(uint160(BOB)) | (1 << 160) | (uint256(ITickets.TicketStatus.OnHold) << 168),
-            "validations.toIdentity, relocation and status"
+            "tickets.toIdentity, relocation and status"
         );
-        assertEq(_word(_field(entry, 11)), 30, "validations.moved");
-        assertEq(_slot(_field(entry, 12)), _shortBytes(0x03), "validations.spender");
-        assertEq(_word(_field(entry, 13)), 33, "validations.salt");
-        assertEq(_word(_field(entry, 14)), 34, "validations.requestedMax");
+        assertEq(_word(_field(entry, 11)), 30, "tickets.moved");
+        assertEq(_slot(_field(entry, 12)), _shortBytes(0x03), "tickets.spender");
+        assertEq(_word(_field(entry, 13)), 33, "tickets.salt");
+        assertEq(_word(_field(entry, 14)), 34, "tickets.requestedMax");
         // seenValidUntil, stopWaitingAt and lastSentAt fill bytes 0 to 23, asksForReceipt byte 24, half byte 25.
         assertEq(
             _word(_field(entry, 15)),
             60 | (61 << 64) | (62 << 128) | (63 << 192) | (64 << 200),
-            "validations: the clock, asksForReceipt and half"
+            "tickets: the clock, asksForReceipt and half"
         );
-        assertEq(_word(_field(entry, 16)), 65, "validations.secondHalfToKey");
+        assertEq(_word(_field(entry, 16)), 65, "tickets.secondHalfToKey");
         // secondHalfValidUntil bytes 0 to 7, secondHalfSends 8, secondHalfOwed 9, newHalves 10, kind 11,
         // homeWallet bytes 12 to 31.
         assertEq(
             _word(_field(entry, 17)),
             66 | (67 << 64) | (1 << 72) | (68 << 80) | (uint256(ITickets.TicketKind.BRING_HOME) << 88)
                 | (uint256(uint160(BOB)) << 96),
-            "validations: the second half, kind and homeWallet"
+            "tickets: the second half, kind and homeWallet"
         );
-        assertEq(_word(_field(entry, 18)), 1, "validations.written");
-        assertEq(_word(_field(entry, 19)), 69, "validations.carriedFrom");
-        assertEq(_word(_field(entry, 20)), 70, "validations.carriedAmount");
-        assertEq(_word(_field(entry, 21)), 71, "validations.carriedBy");
+        assertEq(_word(_field(entry, 18)), 1, "tickets.written");
+        assertEq(_word(_field(entry, 19)), 69, "tickets.carriedFrom");
+        assertEq(_word(_field(entry, 20)), 70, "tickets.carriedAmount");
+        assertEq(_word(_field(entry, 21)), 71, "tickets.carriedBy");
         // shortCancel byte 0, onReceiptRoute byte 1, waitedForApproval byte 2, lastHalfToTheReceiver byte 3, sent
         // byte 4.
         assertEq(
             _word(_field(entry, 22)),
             1 | (1 << 8) | (1 << 16) | (72 << 24) | (1 << 32),
-            "validations: shortCancel, the route, lastHalfToTheReceiver and sent"
+            "tickets: shortCancel, the route, lastHalfToTheReceiver and sent"
         );
     }
 

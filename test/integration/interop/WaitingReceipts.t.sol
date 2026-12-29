@@ -89,7 +89,7 @@ contract WaitingReceiptsTest is InteropSuiteTest {
         vm.prank(agent);
         boundCompliance.blockAwayChain(polygon);
         MessageTypesLib.ReceiptMessage memory receipt = _receipt(ticketId, 40);
-        polygonBridge.relay(_liteSettles(polygonBridge, token, receipt));
+        polygonBridge.relay(_liteSendsReceipt(polygonBridge, token, receipt));
 
         trustedGatewayRegistry.setTrustedGateway(address(polygonBridge), false, 0);
         _openEvmChain(token, POLYGON, address(_newReceiptBridge(POLYGON)));
@@ -126,7 +126,7 @@ contract WaitingReceiptsTest is InteropSuiteTest {
         vm.prank(agent);
         boundCompliance.blockAwayChain(polygon);
         MessageTypesLib.ReceiptMessage memory receipt = _receipt(ticketId, 40);
-        polygonBridge.relay(_queue(polygonBridge, nextLite, token, MessageTypesLib.encodeSettlement(receipt)));
+        polygonBridge.relay(_queue(polygonBridge, nextLite, token, MessageTypesLib.encodeReceipt(receipt)));
         assertEq(boundCompliance.waitingReceiptOf(ticketId).amount, 40, "the receipt waits");
         vm.prank(deployer);
         token.setPeer(polygon, InteroperableAddress.formatEvmV1(POLYGON, makeAddr("thirdPolygonLite")), true);
@@ -157,14 +157,14 @@ contract WaitingReceiptsTest is InteropSuiteTest {
         bytes32 ticketId = _ask(10, 50);
         _bringEverythingHome();
         MessageTypesLib.ReceiptMessage memory receipt = _receipt(ticketId, 40);
-        uint256 index = _liteSettles(polygonBridge, token, receipt);
+        uint256 index = _liteSendsReceipt(polygonBridge, token, receipt);
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptWaiting(ticketId, polygon, address(polygonBridge), receipt);
         polygonBridge.relay(index);
         assertTrue(token.messageReceived(address(polygonBridge), polygonBridge.receiveIdFor(index)), "consumed");
 
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.InsufficientBridgedBalance.selector, aliceOnPolygon, 0, 40));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.InsufficientAwayBalance.selector, aliceOnPolygon, 0, 40));
         boundCompliance.applyWaitingReceipt(ticketId, receipt);
 
         _fundAliceOnPolygonAgain(40);
@@ -179,7 +179,7 @@ contract WaitingReceiptsTest is InteropSuiteTest {
         _receiptWaitingUnderABlock(ticketId, 40);
         MessageTypesLib.ReceiptMessage memory another = _receipt(ticketId, 45);
 
-        uint256 index = _liteSettles(polygonBridge, token, another);
+        uint256 index = _liteSendsReceipt(polygonBridge, token, another);
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptRefused(ticketId, polygon, 45, another.askBlockHash, ITickets.ReceiptRefusal.AnotherBody);
@@ -197,7 +197,7 @@ contract WaitingReceiptsTest is InteropSuiteTest {
         MessageTypesLib.ReceiptMessage memory receipt = _receiptWaitingUnderABlock(ticketId, 40);
         vm.prank(agent);
         boundCompliance.unblockAwayChain(polygon);
-        uint256 repeat = _liteSettles(polygonBridge, token, receipt);
+        uint256 repeat = _liteSendsReceipt(polygonBridge, token, receipt);
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.WaitingReceiptApplied(ticketId, polygon);
@@ -212,7 +212,7 @@ contract WaitingReceiptsTest is InteropSuiteTest {
     function test_receiveReceipt_isADuplicate_whenTheWaitingReceiptStillCannotBePlaced() public {
         bytes32 ticketId = _ask(10, 50);
         MessageTypesLib.ReceiptMessage memory receipt = _receiptWaitingUnderABlock(ticketId, 40);
-        uint256 repeat = _liteSettles(polygonBridge, token, receipt);
+        uint256 repeat = _liteSendsReceipt(polygonBridge, token, receipt);
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptDuplicate(ticketId, polygon);
@@ -238,7 +238,7 @@ contract WaitingReceiptsTest is InteropSuiteTest {
 
         vm.prank(agent);
         boundCompliance.unblockAwayChain(polygon);
-        polygonBridge.relay(_liteSettles(polygonBridge, token, _receipt(ticketId, 40)));
+        polygonBridge.relay(_liteSendsReceipt(polygonBridge, token, _receipt(ticketId, 40)));
         assertEq(token.awayBalanceOf(bobOnPolygon), 40, "the honest receipt is applied");
         assertFalse(boundCompliance.isAwayChainBlocked(polygon));
     }
@@ -317,7 +317,7 @@ contract WaitingReceiptsTest is InteropSuiteTest {
         bytes32 ticketId = _ask(10, 50);
         _askForTheReceipt(ticketId);
         _bringEverythingHome();
-        polygonBridge.relay(_liteSettles(polygonBridge, token, _receipt(ticketId, 40)));
+        polygonBridge.relay(_liteSendsReceipt(polygonBridge, token, _receipt(ticketId, 40)));
         _warpPastThePublicCancel(ticketId);
 
         vm.prank(anyone);
@@ -335,7 +335,7 @@ contract WaitingReceiptsTest is InteropSuiteTest {
         _openEvmChain(token, POLYGON, address(secondBridge));
         vm.prank(agent);
         boundCompliance.blockAwayChain(polygon);
-        secondBridge.relay(_liteSettles(secondBridge, token, _receipt(ticketId, 40)));
+        secondBridge.relay(_liteSendsReceipt(secondBridge, token, _receipt(ticketId, 40)));
         _closeEvmChain(token, POLYGON);
         // A route is changed again only once the former pair's window is over.
         vm.warp(block.timestamp + 4 * POLYGON_WINDOW);
@@ -416,12 +416,12 @@ contract WaitingReceiptsTest is InteropSuiteTest {
     /* ----- Helpers ----- */
 
     function _ask(uint256 amountMin, uint256 requestedMax) private returns (bytes32) {
-        return _requestValidation(address(aliceIdentity), aliceOnPolygon, bobOnPolygon, amountMin, requestedMax);
+        return _requestTicket(address(aliceIdentity), aliceOnPolygon, bobOnPolygon, amountMin, requestedMax);
     }
 
     /// @dev The receipt of the copy home sent, as the away token reports it.
     function _receipt(bytes32 ticketId, uint256 amount) private view returns (MessageTypesLib.ReceiptMessage memory) {
-        return _settlement(ticketId, aliceOnPolygon, bobOnPolygon, amount);
+        return _receipt(ticketId, aliceOnPolygon, bobOnPolygon, amount);
     }
 
     /// @dev Blocks Polygon, then delivers a receipt for the ticket through its bridge: it waits.
@@ -432,7 +432,7 @@ contract WaitingReceiptsTest is InteropSuiteTest {
         vm.prank(agent);
         boundCompliance.blockAwayChain(polygon);
         receipt = _receipt(ticketId, amount);
-        polygonBridge.relay(_liteSettles(polygonBridge, token, receipt));
+        polygonBridge.relay(_liteSendsReceipt(polygonBridge, token, receipt));
         assertEq(boundCompliance.waitingReceiptOf(ticketId).amount, amount, "the receipt waits");
     }
 

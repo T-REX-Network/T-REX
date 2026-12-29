@@ -95,7 +95,7 @@ interface IModule {
         SPENDER,
         /// Is told {afterTransfer} after the ledger moved.
         AFTER,
-        /// Decides whether a requested validation is issued, see {IApprovalModule}. While one is bound, a
+        /// Decides whether a requested ticket is issued, see {IApprovalModule}. While one is bound, a
         /// cross-chain request waits for its answer instead of being issued at once. One at most per compliance.
         APPROVAL
     }
@@ -110,7 +110,7 @@ interface IModule {
         /// Identity of the recipient. Zero on a burn.
         address toIdentity;
         /// Canonical key of the sending wallet: a native address padded on the left, or `keccak256` of a
-        /// satellite envelope. Zero on a mint.
+        /// an away wallet's envelope. Zero on a mint.
         bytes32 fromWallet;
         /// Canonical key of the receiving wallet. Zero on a burn.
         bytes32 toWallet;
@@ -124,10 +124,10 @@ interface IModule {
         /// enum, so a kind this module was not written for decodes instead of reverting. A module MUST NOT
         /// revert on a kind it does not know; what it does with one is its own, deliberate choice.
         uint8 kind;
-        /// True while a validation is being issued for a satellite movement.
+        /// True while a ticket is being issued for a move from an away wallet.
         bool isIssuance;
         /// ERC-7930 envelope of who executes the movement on the sender's behalf: the caller of `transferFrom`
-        /// on a native movement, the spender named on a validation, at its issuance and at its settlement.
+        /// on a native movement, the spender named on a ticket, at its issuance and at its receipt.
         /// Empty when the sender executes itself, which is every direct transfer, mint and burn.
         bytes spender;
         /// Room for what a later compliance has to say that this struct does not carry yet.
@@ -166,7 +166,7 @@ interface IModule {
 
     /**
      *  @dev the ledger moved. Called on every `AFTER` module after the compliance updated the positions, on
-     *  a native transfer, a mint, a burn, a forced transfer, a recovery, a settled validation, a delegation out
+     *  a native transfer, a mint, a burn, a forced transfer, a recovery, a finished ticket, a delegation out
      *  and a bring home
      *  the movement is entirely in `ctx`: `ctx.amountMax` is the exact amount that moved, `ctx.kind` says
      *  what produced it, a zero `fromIdentity` and `fromWallet` mean a mint, a zero `toIdentity` and
@@ -176,7 +176,7 @@ interface IModule {
      *  reverting stops the movement: a module that cannot record a move has to stop it, and a module that
      *  judges the state the movement left behind refuses it the same way, with its own error. Such a veto is
      *  for `TRANSFER` and `MINT` only, and lets `BURN`, `CROSS_CHAIN`, `DELEGATION`, `RECALL`, `FORCED_TRANSFER`
-     *  and `RECOVERY` pass: on a settlement or a bring home the satellite already executed, so a revert only blocks
+     *  and `RECOVERY` pass: on a receipt or a bring home the away chain already executed, so a revert only blocks
      *  the delivery, and a burn, a forced transfer or a recovery is the agent's own action. `forceRemoveModule`
      *  is the escape hatch for a module that reverts everywhere
      *  MUST NOT revert on a `ctx.kind` it does not know: a kind added later has to keep moving through
@@ -190,14 +190,14 @@ interface IModule {
     /**
      *  @dev the largest amount this rule allows to move. Asked, never told: a view, called on every `TRANSFER_CHECK`
      *  module before anything moves, on a native transfer and a mint (`canTransfer`) and on the issuance of a
-     *  validation (`ctx.isIssuance` set). Nothing can be recorded here; a module that counts does so in
+     *  ticket (`ctx.isIssuance` set). Nothing can be recorded here; a module that counts does so in
      *  {afterTransfer}
      *  the compliance takes the minimum over the declaring modules: a native movement passes when `amountMax`
      *  is at most that minimum; an issuance narrows its range to `[amountMin, minimum]`
      *  `type(uint256).max` means no limit, 0 means refused
      *  the rule has to be monotonic: a smaller amount is never less acceptable than a larger one. A rule that
      *  is not (a multiple of some unit, for instance) evaluates `ctx.amountMax` and returns `max` or 0, and
-     *  refuses an issuance whose range is not a point (`ctx.amountMin != ctx.amountMax`), since the satellite
+     *  refuses an issuance whose range is not a point (`ctx.amountMin != ctx.amountMax`), since the away chain
      *  may execute any amount inside the range
      *  identities arrive resolved and the ledger describes the state before the move
      *  a native movement between two wallets of one identity (`ctx.fromIdentity == ctx.toIdentity`, non-zero)
@@ -214,8 +214,8 @@ interface IModule {
     /**
      *  @dev whether `ctx.spender` may execute the movement on the sender's behalf. Called on every `SPENDER`
      *  module from `canSpenderCall`, which the token runs before spending an allowance in `transferFrom`, and
-     *  at the issuance of a validation that names a spender (`ctx.isIssuance` set), since no module runs on
-     *  the satellite and issuance is the only place that spender can be refused
+     *  at the issuance of a ticket that names a spender (`ctx.isIssuance` set), since no module runs on
+     *  the away chain and issuance is the only place that spender can be refused
      *  all declaring modules must agree. A direct transfer never reaches this path: the spender is the sender
      *  `ctx.spender` is never empty here
      *  MUST be a view: the compliance calls it under `staticcall`

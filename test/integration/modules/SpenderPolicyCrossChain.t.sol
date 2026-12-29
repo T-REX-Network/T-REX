@@ -49,8 +49,8 @@ import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 import { InteropSuiteTest } from "test/integration/helpers/InteropSuiteTest.sol";
 import { ERC7786GatewayMock } from "test/integration/mocks/ERC7786GatewayMock.sol";
 
-/// @dev The two shipped spender policies against a satellite operator. No module runs on a satellite, so the
-///      issuance of a validation is the only place the operator it names can be refused: a policy that only
+/// @dev The two shipped spender policies against an away operator. No module runs on an away chain, so the
+///      issuance of a ticket is the only place the operator it names can be refused: a policy that only
 ///      guarded `transferFrom` would let any operator execute a cross-chain movement.
 ///
 ///      Both modules are exercised the same way on both sides of the boundary, so the pair says what the
@@ -74,20 +74,20 @@ contract SpenderPolicyCrossChainTest is InteropSuiteTest {
 
     // ==== SpenderWhitelistModule ====
 
-    /// @notice An operator the issuer never listed cannot be named on a validation, even though the module
-    ///         never runs on the satellite that would execute it.
-    function test_requestTransferValidation_RevertWhen_TheWhitelistDoesNotListTheSatelliteOperator() public {
+    /// @notice An operator the issuer never listed cannot be named on a ticket, even though the module
+    ///         never runs on the away chain that would execute it.
+    function test_askToMove_RevertWhen_TheWhitelistDoesNotListTheSatelliteOperator() public {
         _bindWhitelist();
         bytes memory operator = _satelliteOperator("unlistedOperator");
 
         vm.prank(address(aliceIdentity));
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ValidationSpenderRefused.selector, operator));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.SpenderRefused.selector, operator));
         boundCompliance.askToMove(aliceSat, bobSat, 10, 100, operator, _salt());
     }
 
-    /// @notice Listing that same satellite wallet lets the validation through, and the operator travels on the
-    ///         wire for the satellite to enforce.
-    function test_requestTransferValidation_Success_WhenTheSatelliteOperatorIsListed() public {
+    /// @notice Listing that same away wallet lets the ticket through, and the operator travels on the
+    ///         wire for the away chain to enforce.
+    function test_askToMove_Success_WhenTheSatelliteOperatorIsListed() public {
         SpenderWhitelistModule whitelist = _bindWhitelist();
         bytes memory operator = _satelliteOperator("listedOperator");
 
@@ -102,10 +102,10 @@ contract SpenderPolicyCrossChainTest is InteropSuiteTest {
 
         assertEq(boundCompliance.ticketOf(id).amountMax, 100);
         ERC7786GatewayMock gateway = ERC7786GatewayMock(token.receiptRouteFor(polygon));
-        assertEq(_decodeQueuedValidation(gateway, 0).spender, operator, "the operator travels");
+        assertEq(_decodeQueuedTicket(gateway, 0).spender, operator, "the operator travels");
     }
 
-    /// @notice A native operator and a satellite one are separate entries: listing one does not list the other.
+    /// @notice A native operator and an away chain one are separate entries: listing one does not list the other.
     function test_allowSpender_Success_WhenNativeAndSatelliteAreDistinctEntries() public {
         SpenderWhitelistModule whitelist = _bindWhitelist();
         bytes memory operator = _satelliteOperator("twoSidedOperator");
@@ -120,25 +120,25 @@ contract SpenderPolicyCrossChainTest is InteropSuiteTest {
         assertFalse(whitelist.isSpenderAllowed(address(boundCompliance), operator), "listing is per wallet");
 
         vm.prank(address(aliceIdentity));
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ValidationSpenderRefused.selector, operator));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.SpenderRefused.selector, operator));
         boundCompliance.askToMove(aliceSat, bobSat, 10, 100, operator, _salt());
     }
 
     // ==== SpenderVerificationModule ====
 
-    /// @notice A satellite operator bound to no identity is not eligible, so a validation cannot name it.
-    function test_requestTransferValidation_RevertWhen_TheSatelliteOperatorIsUnverified() public {
+    /// @notice An away operator bound to no identity is not eligible, so a ticket cannot name it.
+    function test_askToMove_RevertWhen_TheSatelliteOperatorIsUnverified() public {
         _bindVerification();
         bytes memory operator = _satelliteOperator("unlinkedOperator");
 
         vm.prank(address(aliceIdentity));
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ValidationSpenderRefused.selector, operator));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.SpenderRefused.selector, operator));
         boundCompliance.askToMove(aliceSat, bobSat, 10, 100, operator, _salt());
     }
 
     /// @notice The same operator passes once its wallet is linked to a verified identity, which is the whole
     ///         point of resolving the spender through the registry rather than as a bare address.
-    function test_requestTransferValidation_Success_WhenTheSatelliteOperatorIsVerified() public {
+    function test_askToMove_Success_WhenTheSatelliteOperatorIsVerified() public {
         _bindVerification();
         bytes memory operator = _linkSatelliteWallet(charlieIdentity, POLYGON, makeAccount("verifiedOperator"));
 
@@ -148,8 +148,8 @@ contract SpenderPolicyCrossChainTest is InteropSuiteTest {
         assertEq(boundCompliance.ticketOf(id).amountMax, 100);
     }
 
-    /// @notice A validation that names no operator asks no policy: the sender executes it itself.
-    function test_requestTransferValidation_Success_WhenNoOperatorIsNamedUnderAClosedPolicy() public {
+    /// @notice A ticket that names no operator asks no policy: the sender executes it itself.
+    function test_askToMove_Success_WhenNoOperatorIsNamedUnderAClosedPolicy() public {
         _bindWhitelist();
 
         vm.prank(address(aliceIdentity));
@@ -186,7 +186,7 @@ contract SpenderPolicyCrossChainTest is InteropSuiteTest {
         boundCompliance.addModule(address(verification));
     }
 
-    /// @dev A canonical satellite wallet that is linked to no identity, so only a whitelist can admit it.
+    /// @dev A canonical away wallet that is linked to no identity, so only a whitelist can admit it.
     function _satelliteOperator(string memory label) private returns (bytes memory) {
         return InteroperableAddress.formatEvmV1(POLYGON, makeAddr(label));
     }

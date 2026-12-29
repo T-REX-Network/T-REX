@@ -258,7 +258,7 @@ contract TREXMessagingConfigUnitTest is TokenBaseUnitTest {
 
     /* ----- Peers ----- */
 
-    /// @dev On the satellite, not on the reference chain: the Lite lives at the token's address over there.
+    /// @dev On the away chain, not on the home chain: the Lite lives at the token's address over there.
     function testPeerDefaultsToTheTokensOwnAddressOnThatChain() public {
         vm.prank(identityManager);
         token.setReceiptRoute(evmType, evmRef, trustedGateway, awayChainSelector, awayReceiptBridge);
