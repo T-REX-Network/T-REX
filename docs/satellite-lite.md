@@ -256,6 +256,25 @@ The ask block hash holds the block number, the hash of the block before and the 
 blocks at one height share number and parent, so the terms tell their copies apart. Home writes it at the ask and
 only compares it later, so it never reads a block hash older than the chain serves (8,191 blocks, EIP-2935).
 
+### Start with every ticket at full finality
+
+This is the recommended setup for a new token, and what a token does until it is configured otherwise. A ticket travels
+ahead of finality only when both of these are set for the sender's chain, so leave both unset:
+
+- the ticket route (`setTicketRoute`): with none, tickets travel the receipt route;
+- the ticket caps (`setTicketLimits`): at zero, tickets travel the receipt route even if a ticket route is set.
+
+Home then never sends a ticket from a block a reorg can still drop, so no honest receipt comes back for a ticket home
+forgot, or for an older copy of one. The holder pays for it in time: the ticket waits for home's finality before the
+away token can execute it, and the receipt waits for the away chain's finality as always. The receipt route's validity
+window (`setValidityWindows`) must cover that delivery, or tickets expire before they can be executed.
+
+It does not remove every failure. Two lost messages on one ticket, a hostile away token, a hostile receipt bridge and
+a chain that stops for good are still possible, see "Assumptions and accepted limitations". Home therefore keeps its
+handling of a receipt with no ticket.
+
+Turn the ticket route on later, one away chain at a time, with small caps, where holders need the speed.
+
 ## Retries
 
 Nothing is written off; a lost message is sent again.
