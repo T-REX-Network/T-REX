@@ -327,20 +327,33 @@ contract TokenRecoveryTest is TREXSuiteTest {
         assertTrue(identityRegistry.isVerified(lostWallet), "the factory binding survives recovery");
         assertTrue(token.isFrozen(lostWallet), "the agent's freeze survives recovery");
 
-        uint256 charlieTransferAmount = 50;
-        vm.prank(agent);
-        token.mint(charlie, charlieTransferAmount);
-        vm.prank(charlie);
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.FrozenWallet.selector, lostWallet));
-        token.transfer(lostWallet, charlieTransferAmount);
+        _assertCannotReceiveOrSend(lostWallet);
+    }
 
-        // A mint skips the freeze check, so the lost wallet can still be credited; its key cannot move it.
-        uint256 creditedAfterRecovery = 30;
+    /// @notice Should freeze the lost wallet when the agent recovers it without freezing it first. The IdentityFactory
+    ///         alone binds it to the investor, so it stays verified and the freeze is all that stops its key. The new
+    ///         wallet inherits no freeze and works.
+    function test_recoveryAddress_Success_FactoryOnlyLostWalletIsFrozenWhenTheAgentDidNotFreezeIt() public {
+        Account memory lostAccount = makeAccount("factoryOnlyLostWallet");
+        address lostWallet = lostAccount.addr;
+        _linkSatelliteWallet(bobIdentity, block.chainid, lostAccount);
         vm.prank(agent);
-        token.mint(lostWallet, creditedAfterRecovery);
-        vm.prank(lostWallet);
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.FrozenWallet.selector, lostWallet));
-        token.transfer(bob, creditedAfterRecovery);
+        token.mint(lostWallet, 100);
+        assertFalse(token.isFrozen(lostWallet));
+
+        vm.expectEmit(address(token));
+        emit IERC3643.AddressFrozen(lostWallet, true, address(token));
+        vm.prank(agent);
+        token.recoveryAddress(lostWallet, another, address(bobIdentity));
+
+        assertTrue(identityRegistry.isVerified(lostWallet), "the factory binding survives recovery");
+        assertTrue(token.isFrozen(lostWallet), "recovery froze the lost wallet");
+        _assertCannotReceiveOrSend(lostWallet);
+
+        assertFalse(token.isFrozen(another), "the new wallet inherits no freeze");
+        vm.prank(another);
+        token.transfer(charlie, 100);
+        assertEq(token.balanceOf(another), 0);
     }
 
     /// @notice Should recover when only new wallet is in registry (not lost wallet)
@@ -508,6 +521,23 @@ contract TokenRecoveryTest is TREXSuiteTest {
             ),
             abi.encode(address(0))
         );
+    }
+
+    /// @dev A mint skips the freeze check, so a frozen wallet can still be credited; its key cannot move the tokens.
+    function _assertCannotReceiveOrSend(address wallet) private {
+        uint256 amount = 50;
+        vm.startPrank(agent);
+        token.mint(charlie, amount);
+        token.mint(wallet, amount);
+        vm.stopPrank();
+
+        vm.prank(charlie);
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.FrozenWallet.selector, wallet));
+        token.transfer(wallet, amount);
+
+        vm.prank(wallet);
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.FrozenWallet.selector, wallet));
+        token.transfer(charlie, amount);
     }
 
 }

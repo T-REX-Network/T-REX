@@ -668,12 +668,14 @@ All notable changes to this project will be documented in this file.
   ASSET binding can be neither revoked nor moved, so the setter only accepts the identity the token already
   has. Moving a token to a new identity is no longer possible.
 
-- **Recovery leaves the lost wallet frozen.** `recoveryAddress` copied the lost wallet's address freeze onto the
+- **Every recovery leaves the lost wallet frozen.** `recoveryAddress` copied the lost wallet's address freeze onto the
   new wallet and lifted it from the lost one. Since the IdentityFactory fallback, a lost wallet bound only through
-  the factory is not deleted by recovery and stays verified, so whoever held its key got back an unfrozen wallet
-  that could receive and move tokens as the investor. `Token` now overrides `_migrateAddressFrozen` to keep the
-  lost wallet's freeze; the agent lifts it with `setAddressFrozen` when it should go. `AddressFrozen(lostWallet,
-  false, token)` is no longer emitted on recovery.
+  the factory is not deleted by recovery and stays verified, so whoever held its key had an unfrozen wallet
+  that could receive and move tokens as the investor. `Token` now overrides `_migrateAddressFrozen` to freeze the
+  lost wallet on every recovery, whether or not the agent froze it first; the new wallet is frozen only if the lost
+  one already was. The agent lifts the freeze with `setAddressFrozen` when the wallet should be used again.
+  Recovery now emits `AddressFrozen(lostWallet, true, token)` when the lost wallet was not frozen, and never
+  `AddressFrozen(lostWallet, false, token)`.
 - **Recovery checks that the named investor owns the lost wallet.** `recoveryAddress` took the investor's
   identity from the agent and never compared it with the lost wallet's owner. An agent could name another
   identity: the tokens landed in a new wallet registered to it, skipping the destination check a forced
