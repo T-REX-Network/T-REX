@@ -91,6 +91,11 @@ library MessageTypesLib {
     ///  second halves carry their own valid until, and a bring home is answered by a RECEIPT.
     uint8 internal constant VERSION = 2;
 
+    /// @dev How many waiting times of an away chain a late message is still expected for. One number for every wait
+    ///  that counts on it: before home stops waiting for a receipt, how long a former route, peer or cap is still
+    ///  honoured, and how long a hostile change freezes its chain.
+    uint64 internal constant WAITING_TIMES_FOR_LATE_MESSAGES = 4;
+
     /// @dev The ERC-7930 chain type of every EVM chain, where CREATE3 puts a Lite at its token's own address.
     bytes2 internal constant EVM_CHAIN_TYPE = 0x0000;
 
@@ -116,8 +121,8 @@ library MessageTypesLib {
         /// Part of the id, so the away token hashes it with the other terms.
         uint8 kind;
         /// The requester's nonce the id was built from. Carried so that the away chain, where the ticket is final,
-        /// holds what it takes to ask again should a reorg drop the ask: an agent reads it off the away token and
-        /// asks again under the same id.
+        /// holds what it takes to ask again should a reorg drop the ask: the holder's identity asks again under the
+        /// same id.
         bytes32 salt;
         /// ERC-7930 sender. Its chain reference against `to`'s decides same-chain transfer or burn-and-mint.
         bytes from;

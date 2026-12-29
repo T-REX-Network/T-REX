@@ -475,7 +475,7 @@ contract TicketsSettlementUnitTest is ModularComplianceBaseUnitTest {
     /// @notice A receipt for an id with no record is put on hold under its sender, with no destination: the away
     ///         token's balances already moved, and the ask mined again may take it. It blocks nobody.
     function test_receiveReceipt_booksOnHoldWithNoDestination_whenTheTicketIsUnknown() public {
-        bytes32 unknown = keccak256("an id this compliance never issued");
+        bytes32 unknown = bytes32(bytes4(polygon)) | (keccak256("never issued") >> 32);
         MessageTypesLib.ReceiptMessage memory receipt = _legUnder(unknown, fromSat, toSat, 50, keccak256("body"));
 
         vm.expectEmit(true, true, false, true, address(mc));

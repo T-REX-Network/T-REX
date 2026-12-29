@@ -61,8 +61,8 @@ contract PinnedOriginTest is InteropSuiteTest {
     address newLite = makeAddr("newLite");
 
     bytes32 satellite = polygon;
-    bytes32 inFlight = bytes32(uint256(1));
-    bytes32 neverDispatched = bytes32(uint256(99));
+    bytes32 inFlight = _unknownIdOf(polygon, "in flight");
+    bytes32 neverDispatched = _unknownIdOf(polygon, "never dispatched");
     uint256 amount = 100;
 
     function setUp() public override {

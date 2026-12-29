@@ -173,7 +173,7 @@ interface IToken is IERC3643 {
     function uncountedCreditOf(bytes32 walletKey) external view returns (uint256);
 
     /// @dev Sets the uncounted credit of an away wallet to `amount`. Callable by the bound compliance alone, which
-    ///  books the receipts with no ticket and their cancels.
+    ///  books the receipts with no ticket and their cancels. Emits `UncountedCreditSet`.
     /// @param walletKey the canonical key of the away wallet
     /// @param amount the wallet's uncounted credit from now on
     function setUncountedCredit(bytes32 walletKey, uint256 amount) external;

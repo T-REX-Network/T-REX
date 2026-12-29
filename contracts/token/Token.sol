@@ -295,6 +295,7 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
     function setUncountedCredit(bytes32 walletKey, uint256 amount) external {
         _requireBoundCompliance();
         TokenLedgerLib.layout().uncountedCredit[walletKey] = amount;
+        emit EventsLib.UncountedCreditSet(walletKey, amount);
     }
 
     /// @inheritdoc IToken

@@ -428,7 +428,7 @@ contract ReceiptHandlerTest is InteropSuiteTest {
     /// @notice A receipt for an id home has no record of blocks nobody: it reverts and stays deliverable at the
     ///         bridge, and another holder's honest receipt from the same away chain still lands.
     function test_receiveReceipt_blocksNobody_whenTheTicketIsUnknown() public {
-        bytes32 unknownId = keccak256("a ticket a home reorg dropped");
+        bytes32 unknownId = _unknownIdOf(polygon, "a ticket a home reorg dropped");
         uint256 unknownIndex = _liteSettles(
             polygonBridge, token, _settlementUnder(unknownId, aliceOnPolygon, bobOnPolygon, 95, keccak256("copy"))
         );

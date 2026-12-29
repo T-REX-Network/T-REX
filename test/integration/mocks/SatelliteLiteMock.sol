@@ -290,7 +290,9 @@ contract SatelliteLiteMock is IERC7786Recipient {
 
     /// @notice The id of a ticket's terms, as home builds it, see {TicketLib-ticketIdOf}, under the copy's own kind.
     function idOfTheTerms(MessageTypesLib.TicketMessage memory copy) public pure returns (bytes32) {
+        (bytes2 chainType, bytes memory chainReference,) = WalletKeyLib.parse(copy.from);
         return TicketLib.ticketIdOf(
+            MessageTypesLib.chainKey(chainType, chainReference),
             ITickets.TicketKind(copy.kind),
             WalletKeyLib.canonicalKey(copy.from),
             WalletKeyLib.canonicalKey(copy.to),

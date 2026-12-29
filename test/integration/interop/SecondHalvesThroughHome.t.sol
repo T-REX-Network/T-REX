@@ -50,6 +50,19 @@ contract SecondHalvesThroughHomeTest is SecondHalvesSuiteTest {
         _assertTotalOwned();
     }
 
+    /// @notice Alice may send 80 and keeps the rest locked. A's receipt puts her 80 on hold on their way to Bob; they
+    ///         still count against her, so a second ask finds nothing free.
+    function test_askToMove_reverts_when_theFirstHalfAlreadyUsedWhatTheLockupLeavesFree() public {
+        _bindLockedAmount(address(aliceIdentity), MINTED - MOVED);
+        bytes32 id = _firstHalfLanded(MOVED);
+        assertEq(boundCompliance.ticketOf(id).secondHalfToKey, keccak256(bobOnB), "on its way to Bob");
+        assertEq(ledger.pendingOutOf(address(aliceIdentity)), MOVED, "still promised out of Alice");
+
+        vm.prank(address(aliceIdentity));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.EmptyValidationRange.selector, MOVED, 0));
+        boundCompliance.askToMove(aliceOnA, bobOnB, MOVED, MOVED, "", _salt());
+    }
+
     /// @notice The rules are asked again when the money is on hold. Bob reached the cap meanwhile, by a forced
     ///         transfer no rule judges, so the half goes back to Alice on A, kept against nobody; its receipt gives
     ///         Alice her tokens back, moves no position and tells no tracker.

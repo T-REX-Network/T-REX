@@ -262,6 +262,7 @@ library TokenLedgerLib {
         emit EventsLib.ReleasedFromValidation(key, wallet, released);
     }
 
+    /// @dev Takes `amount` off a wallet's away balance, which must cover it.
     function _debit(TokenStorage storage tokenStorage, bytes calldata wallet, bytes32 key, uint256 amount) private {
         uint256 balance = tokenStorage.awayBalance[key];
         require(amount <= balance, ErrorsLib.InsufficientBridgedBalance(wallet, balance, amount));

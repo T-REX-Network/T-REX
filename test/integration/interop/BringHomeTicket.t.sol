@@ -271,7 +271,7 @@ contract BringHomeTicketTest is SecondHalvesSuiteTest {
 
     /// @notice A receipt for a bring home id home never wrote stops nothing and blocks nobody.
     function test_receiveReceipt_stopsNothing_whenTheBringHomeIdIsUnknown() public {
-        bytes32 unknownId = keccak256("never written");
+        bytes32 unknownId = _unknownIdOf(polygon, "never written");
         uint256 index = _liteSettles(polygonGateway, token, _burned(unknownId, 1, BROUGHT));
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));

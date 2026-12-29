@@ -321,10 +321,11 @@ library ReceiptLib {
         TicketLib.blockAwayChain(originChainKey);
     }
 
-    /// @dev A first-half receipt that no ticket home sent answers is bad when another body came for the id, when its
-    ///  sender is not on the chain it came from, when its receiver is not a well formed wallet, or, for a ticket home
-    ///  wrote, when it names other wallets. With no ticket to compare it
-    ///  to, a receipt is held to the chain that holds its sender: no other away chain can move that sender's tokens.
+    /// @dev A first-half receipt that no ticket home sent answers is bad when its id is another chain's, see
+    ///  {TicketLib-ticketIdOf}, when another body came for the id, when its sender is not on the chain it came from,
+    ///  when its receiver is not a well formed wallet, or, for a ticket home wrote, when it names other wallets. With
+    ///  no ticket to compare it to, a receipt is held to the chain that holds its sender: no other away chain can
+    ///  move that sender's tokens.
     ///  A malformed wallet is refused here, not reverted: nothing may revert the delivery once it is admitted.
     /// @return bad whether the receipt is bad
     /// @return reason why, when it is
@@ -334,6 +335,8 @@ library ReceiptLib {
         bytes32 originChainKey,
         MessageTypesLib.ReceiptMessage calldata receipt
     ) private view returns (bool bad, ITickets.ReceiptRefusal reason) {
+        bool anIdOfThisChain = bytes4(receipt.ticketId) == bytes4(originChainKey);
+        if (!anIdOfThisChain) return (true, ITickets.ReceiptRefusal.WrongChain);
         bool anotherBodyApplied = store.receiptHashes[halfKey] != bytes32(0);
         bool anotherBodyWaiting = _anotherBodyWaits(store, halfKey, receipt);
         if (anotherBodyApplied || anotherBodyWaiting) return (true, ITickets.ReceiptRefusal.AnotherBody);
@@ -431,7 +434,8 @@ library ReceiptLib {
     }
 
     /// @dev Whether another body for the half waits. One parked for a ticket's own half by a chain that is not the
-    ///  ticket's never counts: it can only be bad, and must not get the honest chain blocked.
+    ///  ticket's never counts: it can only be bad, and must not get the honest chain blocked. Only two chains whose
+    ///  keys share their first four bytes can park one, see {TicketLib-ticketIdOf}.
     function _anotherBodyWaits(
         TicketLib.ValidationStorage storage store,
         bytes32 halfKey,
@@ -1026,6 +1030,7 @@ library ReceiptLib {
         return ticket.fromChainKey;
     }
 
+    /// @dev The key of the chain a wallet is on, read off its envelope.
     function _chainKeyOf(bytes calldata wallet) private pure returns (bytes32) {
         (bytes2 chainType, bytes memory chainReference,) = WalletKeyLib.parse(wallet);
         return MessageTypesLib.chainKey(chainType, chainReference);

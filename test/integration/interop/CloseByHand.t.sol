@@ -772,10 +772,94 @@ contract CloseByHandTest is HoldsSuiteTest {
         assertEq(token.uncountedCreditOf(WalletKeyLib.canonicalKey(bobSat)), 0);
     }
 
+    /// @notice Bob's cancel burned what he sent to Charlie, and he had spent Alice's credit for it. Close by hand
+    ///         applies Alice's move first, then mints what burned to Bob's identity contract.
+    function test_closeByHand_appliesTheCarriedPartFirst_whenWhatTheCancelBurnedWasCarried() public {
+        (bytes32 aliceId, bytes32 bobId) = _bookTwoRelatedDroppedAsks();
+        vm.warp(boundCompliance.ticketOf(bobId).stopWaitingAt);
+        _cancelHold(bobId, charlieSat);
+        _relayNext(polygonGateway); // polygon burns 2 from charlie
+        _relayNext(polygonGateway); // its receipt lands; the move out of 2 back to bob is queued, undelivered
+        _closeEvmChain(token, POLYGON);
+        uint256 movesToldBefore = rules.transferActionCalls();
+
+        _closeByHand(bobId, charlieSat, _reading(boundCompliance.ticketOf(bobId).secondHalfValidUntil));
+
+        _assertStatus(aliceId, ITickets.TicketStatus.Done, "alice's move applied for the carried part");
+        _assertStatus(bobId, ITickets.TicketStatus.Done, "returned");
+        assertEq(token.balanceOf(address(bobIdentity)), TWO, "minted to bob's identity contract");
+        assertEq(token.awayBalanceOf(aliceSat), ALICE_AWAY_BALANCE - TWO, "alice's 2 are gone");
+        assertEq(token.totalOnHold(), 0, "nothing on hold");
+        assertEq(rules.transferActionCalls(), movesToldBefore + 1, "the tracker is told alice's move once");
+        _assertPositionsAreTheSupply();
+    }
+
     /* ----- Refusals ----- */
 
+    function test_closeByHand_reverts_when_aHoldInsideTheClosedChainIsAlreadyDone() public {
+        bytes32 ticketId = _bookAHoldOnAClosedPolygon(bobSat);
+        _closeByHand(ticketId, bobSat, _reading(uint64(block.timestamp)));
+
+        _expectNotCancellable(ticketId, ITickets.TicketStatus.Done);
+        boundCompliance.closeByHand(ticketId, bobSat, _reading(uint64(block.timestamp)));
+    }
+
+    function test_closeByHand_reverts_when_aHoldThatLeftItsChainIsAlreadyDone() public {
+        bytes32 ticketId = _bookAHoldOnAClosedPolygon(bobOptimismSat);
+        _closeByHand(ticketId, bobOptimismSat, _reading(uint64(block.timestamp)));
+
+        _expectNotCancellable(ticketId, ITickets.TicketStatus.Done);
+        boundCompliance.closeByHand(ticketId, bobOptimismSat, _reading(uint64(block.timestamp)));
+    }
+
+    /// @notice Money that left polygon still waits for the same ask mined again: no close by hand before its cancel is
+    ///         due.
+    function test_closeByHand_reverts_when_theCancelOfAHoldThatLeftItsChainIsNotDue() public {
+        (bytes32 ticketId,, uint256 receiptIndex) = _droppedAsk(aliceOnPolygon, aliceSat, bobOptimismSat, FOUR);
+        polygonGateway.relay(receiptIndex);
+        _closeEvmChain(token, POLYGON);
+        uint64 stopWaitingAt = boundCompliance.ticketOf(ticketId).stopWaitingAt;
+        vm.warp(stopWaitingAt - 1);
+
+        vm.prank(deployer);
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.CancelNotDue.selector, ticketId, stopWaitingAt));
+        boundCompliance.closeByHand(ticketId, bobOptimismSat, _reading(stopWaitingAt));
+    }
+
+    /// @notice The cancel's bring home may still burn on the closed chain until that chain's clock is past its valid
+    ///         until: nothing is closed before.
+    function test_closeByHand_reverts_when_theCancelsBringHomeMayStillBeExecuted() public {
+        (bytes32 ticketId,, uint256 receiptIndex) = _droppedAsk(aliceOnPolygon, aliceSat, bobSat, FOUR);
+        polygonGateway.relay(receiptIndex);
+        vm.warp(boundCompliance.ticketOf(ticketId).stopWaitingAt);
+        _cancelHold(ticketId, bobSat);
+        _closeEvmChain(token, POLYGON);
+        uint64 validUntil = boundCompliance.ticketOf(ticketId).secondHalfValidUntil;
+
+        vm.prank(deployer);
+        vm.expectRevert(
+            abi.encodeWithSelector(ErrorsLib.AwayClockBeforeValidUntil.selector, ticketId, validUntil - 1, validUntil)
+        );
+        boundCompliance.closeByHand(ticketId, bobSat, _reading(validUntil - 1));
+    }
+
+    function test_closeByHand_reverts_when_whatTheCancelBurnedWasAlreadyReturned() public {
+        (bytes32 ticketId,, uint256 receiptIndex) = _droppedAsk(aliceOnPolygon, aliceSat, bobSat, FOUR);
+        polygonGateway.relay(receiptIndex);
+        vm.warp(boundCompliance.ticketOf(ticketId).stopWaitingAt);
+        _cancelHold(ticketId, bobSat);
+        _relayNext(polygonGateway); // polygon burns 4 from bob
+        _relayNext(polygonGateway); // its receipt lands; the move out back to alice is queued, undelivered
+        _closeEvmChain(token, POLYGON);
+        uint64 returnValidUntil = boundCompliance.ticketOf(ticketId).secondHalfValidUntil;
+        _closeByHand(ticketId, bobSat, _reading(returnValidUntil));
+
+        _expectNotCancellable(ticketId, ITickets.TicketStatus.Done);
+        boundCompliance.closeByHand(ticketId, bobSat, _reading(returnValidUntil));
+    }
+
     function test_closeByHand_reverts_when_theIdIsUnknownAndTheReadStoresNothing() public {
-        bytes32 unknownId = keccak256("never seen");
+        bytes32 unknownId = _unknownIdOf(polygon, "never seen");
         vm.prank(deployer);
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.UnknownTicket.selector, unknownId));
         boundCompliance.closeByHand(unknownId, bobSat, _reading(uint64(block.timestamp)));
@@ -785,7 +869,7 @@ contract CloseByHandTest is HoldsSuiteTest {
         bytes32 ticketId = _requestValidation(address(aliceIdentity), aliceSat, bobSat, FOUR, FOUR);
         _closeEvmChain(token, POLYGON);
         MessageTypesLib.ReceiptMessage memory another =
-            _receiptWithNoTicket(keccak256("another id"), aliceSat, bobSat, FOUR);
+            _receiptWithNoTicket(_unknownIdOf(polygon, "another id"), aliceSat, bobSat, FOUR);
 
         vm.prank(deployer);
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ValidationBodyMismatch.selector, ticketId));
@@ -821,7 +905,7 @@ contract CloseByHandTest is HoldsSuiteTest {
     ///         reverts instead, and is decided once the receipt can be applied. Here its sender has no identity.
     function test_closeByHand_reverts_when_theStoredReceiptCannotBeAppliedNow() public {
         bytes memory strangerSat = InteroperableAddress.formatEvmV1(POLYGON, makeAddr("strangerOnPolygon"));
-        bytes32 unknownId = keccak256("from a wallet nobody linked");
+        bytes32 unknownId = _unknownIdOf(polygon, "from a wallet nobody linked");
         MessageTypesLib.ReceiptMessage memory stored = _receiptWithNoTicket(unknownId, strangerSat, bobSat, FOUR);
         _closeEvmChain(token, POLYGON);
 
@@ -1346,6 +1430,16 @@ contract CloseByHandTest is HoldsSuiteTest {
     }
 
     /* ----- Helpers ----- */
+
+    /// @dev Alice on polygon moved 4 to `receiver` in a dropped ask, its receipt is booked on hold, then polygon's
+    ///  receipt route is closed and the cancel is due.
+    function _bookAHoldOnAClosedPolygon(bytes memory receiver) private returns (bytes32 ticketId) {
+        uint256 receiptIndex;
+        (ticketId,, receiptIndex) = _droppedAsk(aliceOnPolygon, aliceSat, receiver, FOUR);
+        polygonGateway.relay(receiptIndex);
+        _closeEvmChain(token, POLYGON);
+        vm.warp(boundCompliance.ticketOf(ticketId).stopWaitingAt);
+    }
 
     function _ids(bytes32 ticketId) private pure returns (bytes32[] memory ids) {
         ids = new bytes32[](1);

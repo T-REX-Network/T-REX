@@ -182,10 +182,6 @@ library TREXMessagingLib {
     ///  `WAIT_FOR_FINALITY_FLAG`.
     bytes4 private constant FULL_FINALITY = bytes4(0);
 
-    /// @dev How many waiting times of the away chain a change of route or peer lasts: the former pair is taken that
-    ///  long after a planned change, and the away chain is frozen that long after a hostile one.
-    uint64 private constant WAITING_TIMES_AFTER_A_CHANGE = 4;
-
     /* ----- Views ----- */
 
     /// @dev See {ITREXMessaging-chainOf}.
@@ -654,6 +650,7 @@ library TREXMessagingLib {
         require(allowedFinality == FULL_FINALITY, ErrorsLib.WrongFinality(bridge, chainKey));
     }
 
+    /// @dev The bridge must be the chain's receipt route as set now, not a former one.
     function _requireCurrentRoute(MessagingStorage storage messagingStorage, address gateway, bytes32 chainKey)
         private
         view
@@ -728,7 +725,7 @@ library TREXMessagingLib {
     function _changeWindowOf(bytes32 chainKey) private view returns (uint64) {
         address compliance = address(IERC3643(address(this)).compliance());
         uint64 waitingTime = ITickets(compliance).waitingTimeOf(chainKey);
-        return WAITING_TIMES_AFTER_A_CHANGE * waitingTime;
+        return MessageTypesLib.WAITING_TIMES_FOR_LATE_MESSAGES * waitingTime;
     }
 
     /// @dev Empty restores the default; anything else must be a canonical envelope for this very chain, whose prefix is

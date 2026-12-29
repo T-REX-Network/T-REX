@@ -397,7 +397,7 @@ library SecondHalfLib {
         require(openTicketId == bytes32(0), ErrorsLib.BringHomeAlreadyOpen(walletKey, openTicketId));
         uint256 free = IToken(token).availableOf(awayWallet);
         require(amount <= free, ErrorsLib.RequestAboveBalance(awayWallet, free, amount));
-        ticketId = _bringHomeIdOf(walletKey, amount, homeWallet, salt);
+        ticketId = _bringHomeIdOf(_chainKeyOf(awayWallet), walletKey, amount, homeWallet, salt);
         require(!TicketLib.isRecorded(TicketLib.layout(), ticketId), ErrorsLib.TicketAlreadyWritten(ticketId));
     }
 
@@ -427,15 +427,16 @@ library SecondHalfLib {
 
     /// @dev The id of a bring home: the id of a ticket built from the request under the kind `BRING_HOME`, with no
     ///  spender and no minimum, since the away token burns what the wallet still holds.
-    function _bringHomeIdOf(bytes32 walletKey, uint256 amount, address homeWallet, bytes32 salt)
+    function _bringHomeIdOf(bytes32 awayChainKey, bytes32 walletKey, uint256 amount, address homeWallet, bytes32 salt)
         private
         view
         returns (bytes32)
     {
         bytes32 homeWalletKey = WalletKeyLib.canonicalKey(_homeEnvelopeOf(homeWallet));
         bytes32 noSpender = bytes32(0);
-        return
-            TicketLib.ticketIdOf(ITickets.TicketKind.BRING_HOME, walletKey, homeWalletKey, noSpender, 0, amount, salt);
+        return TicketLib.ticketIdOf(
+            awayChainKey, ITickets.TicketKind.BRING_HOME, walletKey, homeWalletKey, noSpender, 0, amount, salt
+        );
     }
 
     /// @dev Writes an open bring home: the away wallet is its sender, the home wallet its receiver, and its half goes
@@ -462,7 +463,7 @@ library SecondHalfLib {
         ticket.amountMax = amount;
         ticket.requestedMax = amount;
         ticket.validUntil = validUntil;
-        ticket.stopWaitingAt = validUntil + 4 * waitingTime;
+        ticket.stopWaitingAt = validUntil + MessageTypesLib.WAITING_TIMES_FOR_LATE_MESSAGES * waitingTime;
         ticket.fromChainKey = chainKey;
         ticket.toChainKey = _chainKeyOf(_homeEnvelopeOf(homeWallet));
         ticket.fromKey = WalletKeyLib.canonicalKey(awayWallet);
@@ -610,7 +611,7 @@ library SecondHalfLib {
     {
         return TransferContextLib.settlement(
             ticket.fromChainKey,
-            _kindOf(ticket),
+            _kindOf(ticket, toIdentity),
             ticket.fromIdentity,
             toIdentity,
             WalletKeyLib.walletId(ticket.fromWallet),
@@ -620,10 +621,12 @@ library SecondHalfLib {
         );
     }
 
-    /// @dev A home wallet's move out is a `DELEGATION`, any other move a `CROSS_CHAIN`.
-    function _kindOf(ITickets.Ticket storage ticket) private view returns (uint8) {
+    /// @dev A home wallet's move out to a wallet of the same identity is a `DELEGATION`: only the location changes. Any
+    ///  other move is a `CROSS_CHAIN`, the kind the rules were asked about, so what a module limits it also counts.
+    function _kindOf(ITickets.Ticket storage ticket, address toIdentity) private view returns (uint8) {
         (bool senderAtHome,) = WalletKeyLib.isReferenceChain(ticket.fromWallet);
-        if (senderAtHome) return MovementKindLib.DELEGATION;
+        bool keepsItsOwner = ComplianceLedgerLib.isRelocation(ticket.fromIdentity, toIdentity);
+        if (senderAtHome && keepsItsOwner) return MovementKindLib.DELEGATION;
         return MovementKindLib.CROSS_CHAIN;
     }
 
@@ -763,7 +766,7 @@ library SecondHalfLib {
     /// @dev Sends the latest half for the first time inside a receipt's delivery. Below `SECOND_HALF_SEND_GAS` the
     ///  whole delivery reverts and stays deliverable. A send that fails is caught, and nothing is sent while the
     ///  sender's chain is blocked: the receipt stays applied, and the half stays owed under its own number for anyone
-    ///  to send.
+    ///  to send. A blocked chain's receipt waits and never gets here today: that check guards a caller that would not.
     function trySendInsideTheDelivery(
         ITickets.Ticket storage ticket,
         bytes32 ticketId,
@@ -883,6 +886,7 @@ library SecondHalfLib {
         return ITREXRegistry(address(IToken(token).identityRegistry()));
     }
 
+    /// @dev The key of the chain a wallet is on, read off its envelope.
     function _chainKeyOf(bytes memory wallet) private pure returns (bytes32) {
         (bytes2 chainType, bytes memory chainReference,) = WalletKeyLib.parse(wallet);
         return MessageTypesLib.chainKey(chainType, chainReference);

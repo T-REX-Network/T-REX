@@ -175,6 +175,7 @@ library EventsLib {
     // Tickets Events
     /// @notice The two validity windows were set: for tickets on the ticket route, and on the receipt route.
     event ValidityWindowsSet(uint64 onTicketRoute, uint64 onReceiptRoute);
+    /// @notice The waiting time of `chainKey`, in seconds, was set.
     event WaitingTimeSet(bytes32 indexed chainKey, uint64 duration);
     /// @notice The measured times of the away chain `chainKey` were set.
     event MeasuredTimesSet(bytes32 indexed chainKey, ITickets.MeasuredTimes times);
@@ -207,6 +208,11 @@ library EventsLib {
     event ReceiptUnknown(bytes32 indexed halfKey, bytes32 indexed chainKey);
     /// @notice The ask mined again took the money on hold with no ticket under `ticketId`.
     event HoldTaken(bytes32 indexed ticketId);
+    /// @notice The cancel of the money on hold with no ticket under `ticketId` started. Its first half is owed: anyone
+    ///         sends it with `sendSecondHalf`.
+    event HoldCancelStarted(bytes32 indexed ticketId);
+    /// @notice The uncounted credit of the away wallet `walletKey` is `amount` from now on.
+    event UncountedCreditSet(bytes32 indexed walletKey, uint256 amount);
     /// @notice The cancel of the money on hold under `ticketId` burned `missing` less than it holds: that rest stays
     ///         on hold under the sender until carried credit comes back to the receiver, or a human acts.
     event CancelHoldShort(bytes32 indexed ticketId, uint256 missing);
@@ -244,6 +250,9 @@ library EventsLib {
         uint256 amountMax,
         uint64 deadline
     );
+    /// @notice The approver opened `ticketId` for at most `amountMax`. Nothing is sent yet: anyone makes the first send
+    ///         with `sendTicket`.
+    event TicketApproved(bytes32 indexed ticketId, uint256 amountMax);
     /// @notice Emitted when a validation awaiting approval is refused, or left unanswered past its deadline, and
     ///         its reservation released.
     event ValidationApprovalRefused(bytes32 indexed ticketId);

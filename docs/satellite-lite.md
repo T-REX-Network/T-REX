@@ -19,8 +19,10 @@ reference chain against it.
 Every message carries the envelope version 2 (`MessageTypesLib.VERSION`); a message of any other version is refused,
 on both sides.
 
-The ticket id is built from the whole request: `keccak256(abi.encode(kind, fromKey, toKey, spenderKey, amountMin,
-requestedMax, salt))`, where the keys are `keccak256` of the canonical envelopes, `spenderKey` is zero when there is
+The ticket id is built from the whole request. Its first four bytes are those of the sender's chain key, and the
+other 28 are the first 28 of `keccak256(abi.encode(kind, fromKey, toKey, spenderKey, amountMin, requestedMax,
+salt))`: `bytes32(bytes4(fromChainKey)) | (requestHash >> 32)`. So home refuses a receipt under an id of another chain,
+with or without a record of the ask. The keys are `keccak256` of the canonical envelopes, `spenderKey` is zero when there is
 no spender, and `kind` is 0 for a move and 1 for a bring home. The same ask mined in any block gets the same id. The ask block hash,
 `keccak256(abi.encode(block.number, blockhash(block.number - 1), amountMax, validUntil))` read in the block that
 issued the ticket, names the copy: two copies of one ask mined in two blocks share the id and differ in it.
@@ -218,8 +220,9 @@ that chain. Three things can happen to an issuance after the Lite acted on it, a
   hold under the sender, with no destination (`ReceiptWithoutTicket`), and no chain is blocked; when the Lite moved
   the tokens to a wallet on its own chain, that wallet gets uncounted credit (the token's `uncountedCreditOf`): tokens it holds
   that home does not count for it yet and that it cannot ask to move. The request sent again with the same terms and
-  `salt` takes the same id; the body carries the `salt`, so an agent can send it on the requester's behalf from the
-  Lite's copy. That ask takes the money on hold when the held receipt names the ask's wallets
+  `salt` takes the same id; the body carries the `salt`. Only the holder's identity may send it once the money is on
+  hold (`NotAuthorizedForWallet`): anyone else, an agent included, knows of that money from the Lite alone. That means
+  a holder who does not ask again gets the tokens back at the cancel, and whoever received them loses them. That ask takes the money on hold when the held receipt names the ask's wallets
   (`HeldReceiptBreaksItsTerms` otherwise); no approval module may be bound. A move to another chain is then decided as
   a first-half receipt is; a move inside one away chain is applied when the receiver may take it now, and its hold is
   cancelled otherwise. A held receipt that breaks the ask's terms or the per-ticket cap is still taken as it happened
@@ -418,8 +421,10 @@ another key than the identity manager's, with an AccessManager execution delay l
 read, and cancel it if it is false, before it runs.
 
 Threat model, stated plainly. A trusted gateway, or the registered peer behind it, can stop its own chain's inbound
-with one bad receipt, and a receipt can do little more: it is applied as it happened on its own chain, bounded by
-`requestedMax` and the per-ticket cap on older terms, and a receipt for an id the token never issued is put on hold
+with one bad receipt. A receipt that answers a ticket is applied as it happened on its own chain, in full, and is not
+bounded by `requestedMax` or by the per-ticket cap: one that breaks its terms blocks its chain only after it is
+applied. So one false receipt can move the whole away balance of a sender who has a ticket open on that chain, once
+each time the chain is open. A receipt for an id the token never issued is put on hold
 under its sender, blocks nobody, and is cancelled after four waiting times if nobody takes it. Nothing a message says stops the whole token. The remedy against a peer abusing its chain is to
 distrust its gateway.
 
@@ -468,7 +473,8 @@ The residues OpenZeppelin's model accepts, which no rule here removes:
 - **The same-chain cap residue (S4b).** After a home reorg deeper than the ticket route's depth, a move inside one
   away chain can pass a compliance cap, bounded by what the dropped tickets carried.
 - **A hostile away token or ticket bridge on its own chain (S8).** It can pass a cap on its own chain by up to the
-  per-ticket cap per ticket without a block; above that, the receipt blocks its chain.
+  per-ticket cap per ticket without a block; above that, the receipt blocks its chain, but it is applied first, up to
+  the sender's whole away balance.
 - **Reorg exposure across a window boundary (S12).** What a reorg deeper than the ticket route's depth can expose
   stays within the per-window cap, and reaches twice the per-window cap when the reorg spans the end of one window
   and the start of the next.

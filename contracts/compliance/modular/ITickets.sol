@@ -203,7 +203,7 @@ interface ITickets {
         /// opens it, or cancels it; past `validUntil`, `cancelTickets` cancels it.
         WaitingForApproval,
         /// Written, reserved and sent: waiting for its receipt. Or opened by the approver and not sent yet: anyone
-        /// sends it with `sendTicket`, at any time; `cancelTickets` cancels it only once an ask went unanswered, or,
+        /// sends it with `sendTicket`, see there until when; `cancelTickets` cancels it only once an ask went unanswered, or,
         /// for a home `from`, which never has an ask, past `validUntil`.
         Open,
         /// Its reservation released: refused by the approver, or cancelled once its receipt was overdue. A late
@@ -446,17 +446,18 @@ interface ITickets {
     /// validity window of the route it travels, see {setValidityWindows}.
     ///
     /// The id is built from the whole request, see {TicketLib-ticketIdOf}: the kind, both wallets, the spender, the
-    /// asked minimum and maximum, and the salt. Never from this chain's ordering or clock: the same request lands
+    /// asked minimum and maximum, and the salt; it starts with the first four bytes of `from`'s chain key, so home
+    /// refuses another chain's receipt under it. Never from this chain's ordering or clock: the same request lands
     /// under the same id in whatever block and whatever order, so a ticket sent before this chain's finality keeps
     /// its id through a reorg. The requester chooses the salt; a salt reused for the same request is refused, which
     /// also refuses a replayed request instead of reserving twice. A request a reorg dropped is sent again with the
-    /// same terms and salt, by the requester or by an agent reading the salt off the body the away token holds: it
-    /// issues the same id, and the away token's receipt, delivered again, is applied on older terms, see
+    /// same terms and salt: it issues the same id, and the away token's receipt, delivered again, is applied on older terms, see
     /// {IReceiptHandler-receiveReceipt}.
     ///
     /// When a receipt for this id came first and its money is on hold with no ticket, the ask takes it, right after
-    /// the id is built and the caller checked: the move the away token made is finished, and none of the requirements
-    /// below on limits, windows, balances or amounts is asked. A move inside one away chain is then applied when the
+    /// the id is built and the caller checked. Only the holder's identity may take it, otherwise
+    /// `NotAuthorizedForWallet`: anyone else knows of that money from the away token alone. The move the away
+    /// token made is finished, and none of the requirements below on limits, windows, balances or amounts is asked. A move inside one away chain is then applied when the
     /// receiver is verified and the rules allow it now, and its hold is cancelled otherwise, see {cancelHold}; a move
     /// out of the away chain is decided as a first-half receipt is. The take is refused while an approval module is
     /// bound (`TicketAlreadyWritten`), while the token is paused, the sender's chain blocked or a hostile change runs
@@ -488,6 +489,8 @@ interface ITickets {
     ///   `TooManyOpenTickets` or `AskLimitReached`. A take of money on hold is an ask too: it is refused over the asks
     ///   in the window (`AskLimitReached`) and counted there, but not as an open ticket.
     /// - `from` bound to an identity (revoked included) and `to` eligible; otherwise `UnverifiedWallet`.
+    /// - A home `from` asked for by another address than that wallet: `to` linked to the same identity; otherwise
+    ///   `WalletsNotLinked`. Moving a holder's home tokens to somebody else is a forced transfer.
     /// - `requestedMax` at least the smallest amount, and at most `from`'s free balance: its away balance less what
     ///   is reserved, or a home wallet's unfrozen balance; otherwise `BelowMinimumAmount` or `RequestAboveBalance`.
     /// - A non-empty final range with a positive maximum; otherwise `EmptyValidationRange` or `ZeroValue`.
@@ -510,8 +513,9 @@ interface ITickets {
     ///
     /// While an `APPROVAL` module is bound, nothing is issued or sent yet: the ticket is recorded and
     /// reserved as `WaitingForApproval`, `TicketWaitingForApproval` is emitted, the module is told, and
-    /// `answerApproval` decides. `validUntil` is the deadline for the answer only: anyone may make the first send at
-    /// any time after it, see {sendTicket}, and `validUntil` stays the away token's deadline once the ticket is sent.
+    /// `answerApproval` decides. `validUntil` is the deadline for the answer, and for the first send of a home wallet's
+    /// move out. The first send of an away wallet's ticket has none of its own, see {sendTicket}: `validUntil` stays
+    /// the away token's deadline once the ticket is sent.
     /// @param from ERC-7930 interoperable address of the sender.
     /// @param to ERC-7930 interoperable address of the recipient.
     /// @param requestedMin Inclusive lower bound the caller proposes.
@@ -547,7 +551,7 @@ interface ITickets {
     /// - `approvedMax` zero or inside `[amountMin, amountMax]`; otherwise reverts with
     ///   `EmptyValidationRange(amountMin, amountMax)`, the range an answer must fall in.
     ///
-    /// Emits nothing on an approval (`TicketWritten` comes with the first send), or `ValidationApprovalRefused`.
+    /// Emits `TicketApproved` (`TicketWritten` comes with the first send), or `ValidationApprovalRefused`.
     /// @param ticketId The ticket awaiting approval.
     /// @param approvedMax The largest amount approved; zero, a refusal.
     function answerApproval(bytes32 ticketId, uint256 approvedMax) external;
@@ -734,7 +738,8 @@ interface ITickets {
     /// the ticket was asked with; otherwise reverts with `ValidationBodyMismatch`.
     ///
     /// The first send of a ticket the approver opened, toward the chain its first message goes to, read from the
-    /// record: the sender's, or the receiver's for a home `from`. At any time: the token not paused and that chain
+    /// record: the sender's, or the receiver's for a home `from`. At any time for an away `from`; for a home `from`,
+    /// which home itself executes, before `validUntil`, otherwise `ValidationExpired`. The token not paused and that chain
     /// open as at a request (`TokenPaused`, `AwayChainBlocked`, `HostileChangeNotOver`, `WaitingTimeNotSet`), and a
     /// receiver's other away chain not blocked (`AwayChainBlocked`): its route and peer were checked at the ask, and the
     /// ticket goes to the sender's chain; no receipt waiting for the ticket, otherwise `ApplyWaitingReceiptFirst`. Emits `TicketWritten`, as `askToMove`
@@ -870,7 +875,7 @@ interface ITickets {
     /// - At or after `stopWaitingAt`; otherwise reverts with `CancelNotDue`.
     /// - No later hold carrying its credit; otherwise reverts with `LaterHoldStillCarries`.
     ///
-    /// Emits nothing: the half's `SecondHalfSent` follows from `sendSecondHalf`.
+    /// Emits `HoldCancelStarted`: the half's `SecondHalfSent` follows from `sendSecondHalf`.
     /// @param ticketId The id the money on hold is kept under.
     function cancelHold(bytes32 ticketId) external;
 

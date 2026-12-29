@@ -194,6 +194,7 @@ abstract contract TREXMessaging is ITREXMessaging, ERC7786Recipient {
         TREXMessagingLib.setTrustedGatewayRegistry(registry);
     }
 
+    /// @dev See {ITREXMessaging-setReceiptRoute}. Callers gate it.
     function _setReceiptRoute(
         bytes2 chainType,
         bytes calldata chainReference,
@@ -204,14 +205,17 @@ abstract contract TREXMessaging is ITREXMessaging, ERC7786Recipient {
         TREXMessagingLib.setReceiptRoute(chainType, chainReference, bridge, awayChainSelector, awayReceiptBridge);
     }
 
+    /// @dev See {ITREXMessaging-closeReceiptRoute}. Callers gate it.
     function _closeReceiptRoute(bytes32 chainKey) internal {
         TREXMessagingLib.closeReceiptRoute(chainKey);
     }
 
+    /// @dev See {ITREXMessaging-setTicketRoute}. Callers gate it.
     function _setTicketRoute(bytes2 chainType, bytes calldata chainReference, address bridge) internal {
         TREXMessagingLib.setTicketRoute(chainType, chainReference, bridge);
     }
 
+    /// @dev See {ITREXMessaging-setPeer}. Callers gate it.
     function _setPeer(bytes32 chainKey, bytes calldata peer, bool replacesAHostilePeer) internal {
         TREXMessagingLib.setPeer(chainKey, peer, replacesAHostilePeer);
     }

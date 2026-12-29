@@ -11,6 +11,7 @@ import { MessageTypesLib } from "contracts/libraries/MessageTypesLib.sol";
 import { WalletKeyLib } from "contracts/libraries/WalletKeyLib.sol";
 
 import { HoldsSuiteTest } from "test/integration/helpers/HoldsSuiteTest.sol";
+import { TokenLedgerHarness } from "test/integration/helpers/TokenLedgerHarness.sol";
 import { Utils } from "test/unit/helpers/Utils.sol";
 
 /// @dev A receipt no ticket home sent answers: an id home has no record of, after a home reorg dropped the ask, or a
@@ -99,7 +100,7 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
     }
 
     function test_receiveReceipt_blocksTheChain_whenAReceiptWithNoTicketNamesASenderOnAnotherAwayChain() public {
-        bytes32 inventedId = keccak256("an id the optimism away token invents");
+        bytes32 inventedId = _unknownIdOf(optimism, "an id the optimism away token invents");
         MessageTypesLib.ReceiptMessage memory receipt = _receiptWithNoTicket(inventedId, aliceSat, bobSat, FOUR);
         uint256 index = _awayTokenSends(optimismGateway, optimismLite, receipt);
 
@@ -121,7 +122,7 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
     /// @notice A sender that names no wallet is on no chain: the receipt is refused and the chain that sent it is
     ///         blocked, the delivery does not revert.
     function test_receiveReceipt_blocksTheChain_whenAReceiptWithNoTicketNamesNoSender() public {
-        bytes32 inventedId = keccak256("an id with an empty sender");
+        bytes32 inventedId = _unknownIdOf(optimism, "an id with an empty sender");
         bytes memory noSender = "";
         MessageTypesLib.ReceiptMessage memory receipt = _receiptWithNoTicket(inventedId, noSender, bobSat, FOUR);
         uint256 index = _awayTokenSends(optimismGateway, optimismLite, receipt);
@@ -139,7 +140,7 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
     /// @notice A sender written with a trailing byte is not the wallet of the chain that sent it, even when the
     ///         wallet it starts with is: refused, and the chain blocked.
     function test_receiveReceipt_blocksTheChain_whenAReceiptWithNoTicketNamesASenderWithATrailingByte() public {
-        bytes32 inventedId = keccak256("an id with a padded sender");
+        bytes32 inventedId = _unknownIdOf(polygon, "an id with a padded sender");
         bytes memory paddedSender = bytes.concat(aliceSat, hex"00");
         MessageTypesLib.ReceiptMessage memory receipt = _receiptWithNoTicket(inventedId, paddedSender, bobSat, FOUR);
         uint256 index = _awayTokenSends(polygonGateway, polygonLite, receipt);
@@ -159,14 +160,14 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
     ///         sent it is blocked, the delivery does not revert.
     function test_receiveReceipt_blocksTheChain_whenAReceiptWithNoTicketNamesAReceiverWithATrailingByte() public {
         _assertAMalformedReceiverIsRefused(
-            keccak256("an id with a padded receiver"), bytes.concat(bobSat, hex"00"), FOUR
+            _unknownIdOf(polygon, "an id with a padded receiver"), bytes.concat(bobSat, hex"00"), FOUR
         );
     }
 
     /// @notice The same for a zero receipt: it would otherwise end the id, and it reverted the delivery instead.
     function test_receiveReceipt_blocksTheChain_whenAZeroReceiptWithNoTicketNamesAReceiverWithATrailingByte() public {
         _assertAMalformedReceiverIsRefused(
-            keccak256("a zero receipt with a padded receiver"), bytes.concat(bobSat, hex"00"), 0
+            _unknownIdOf(polygon, "a zero receipt with a padded receiver"), bytes.concat(bobSat, hex"00"), 0
         );
     }
 
@@ -174,19 +175,23 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
     ///         blocked, never a delivery that reverts on the receiver's chain.
     function test_receiveReceipt_blocksTheChain_whenAReceiptWithNoTicketNamesAReceiverWithNoChainReference() public {
         bytes memory noChainReference = InteroperableAddress.formatV1(OTHER_CHAIN_TYPE, "", hex"aa");
-        _assertAMalformedReceiverIsRefused(keccak256("an id with a receiver on no chain"), noChainReference, FOUR);
+        _assertAMalformedReceiverIsRefused(
+            _unknownIdOf(polygon, "an id with a receiver on no chain"), noChainReference, FOUR
+        );
     }
 
     /// @notice A receiver on another kind of chain with no address names no wallet either.
     function test_receiveReceipt_blocksTheChain_whenAReceiptWithNoTicketNamesAReceiverWithNoAddress() public {
         bytes memory noAddress = InteroperableAddress.formatV1(OTHER_CHAIN_TYPE, hex"01", "");
-        _assertAMalformedReceiverIsRefused(keccak256("an id with a receiver of no address"), noAddress, FOUR);
+        _assertAMalformedReceiverIsRefused(
+            _unknownIdOf(polygon, "an id with a receiver of no address"), noAddress, FOUR
+        );
     }
 
     /// @notice A sender on another kind of chain with no chain reference is on no chain: refused and the chain that
     ///         sent it blocked, the delivery does not revert.
     function test_receiveReceipt_blocksTheChain_whenAReceiptWithNoTicketNamesASenderWithNoChainReference() public {
-        bytes32 inventedId = keccak256("an id with a sender on no chain");
+        bytes32 inventedId = _unknownIdOf(polygon, "an id with a sender on no chain");
         bytes memory noChainReference = InteroperableAddress.formatV1(OTHER_CHAIN_TYPE, "", hex"aa");
         MessageTypesLib.ReceiptMessage memory receipt = _receiptWithNoTicket(inventedId, noChainReference, bobSat, FOUR);
         uint256 index = _awayTokenSends(polygonGateway, polygonLite, receipt);
@@ -447,49 +452,36 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
         assertFalse(boundCompliance.isAwayChainBlocked(polygon), "an honest chain is not blocked");
     }
 
-    /// @notice A hostile optimism parks a receipt under the id of Alice's polygon ask before it is mined, from a wallet
-    ///         that holds nothing. Polygon's honest receipt for that ticket is applied, and polygon is not blocked.
-    function test_receiveReceipt_appliesTheTicketsReceipt_whenAnotherChainParkedOneUnderItsId() public {
-        (bytes32 ticketId,) = _parkAReceiptFromOptimismThenAskOnPolygon();
-        _relayAll(polygonGateway);
-        vm.prank(aliceOnPolygon.addr);
-        polygonLite.execute(ticketId, FOUR);
-        _relayAll(polygonGateway);
-
-        _assertStatus(ticketId, ITickets.TicketStatus.Done, "polygon's receipt ends the ticket");
-        assertFalse(boundCompliance.isAwayChainBlocked(polygon), "polygon did nothing wrong");
-        _assertHomeAgreesWithPolygon();
+    /// @notice A reorg dropped Alice's polygon ask, so its id is public and home has no record of it. A hostile
+    ///         optimism reports that id for a wallet that holds nothing: refused at once, never kept waiting. Polygon's
+    ///         honest receipt is then booked and Alice's ask takes her move.
+    function test_receiveReceipt_blocksOnlyTheLyingChain_whenItUsesAnotherChainsId_andItsSenderHoldsNothing() public {
+        _assertOptimismCannotUseADroppedPolygonId();
     }
 
-    /// @notice The parked receipt is judged before its sender's balance is read: anyone clears it, and it blocks the
-    ///         chain that sent it.
-    function test_applyWaitingReceipt_blocksTheChainThatParkedIt_whenItsSenderHoldsNothing() public {
-        (bytes32 ticketId, MessageTypesLib.ReceiptMessage memory parked) = _parkAReceiptFromOptimismThenAskOnPolygon();
-        bytes32 halfKey = MessageTypesLib.halfKeyOf(ticketId, 0);
+    /// @notice The same when the wallet optimism names holds the amount: its receipt is not booked under polygon's id.
+    function test_receiveReceipt_blocksOnlyTheLyingChain_whenItUsesAnotherChainsId_andItsSenderHoldsTheAmount() public {
+        vm.startPrank(agent);
+        token.mint(bob, 1);
+        TokenLedgerHarness(address(token)).ledgerMoveOut(bob, bobOptimismSat, 1);
+        vm.stopPrank();
 
-        vm.expectEmit(true, true, false, true, address(boundCompliance));
-        emit EventsLib.ReceiptRefused(
-            ticketId, optimism, parked.amount, parked.askBlockHash, ITickets.ReceiptRefusal.WrongChain
-        );
-        boundCompliance.applyWaitingReceipt(halfKey, parked);
+        _assertOptimismCannotUseADroppedPolygonId();
 
-        assertEq(boundCompliance.waitingReceiptOf(halfKey).bodyHash, bytes32(0), "it no longer waits");
-        assertTrue(boundCompliance.isAwayChainBlocked(optimism), "the chain that parked it is blocked");
-        assertFalse(boundCompliance.isAwayChainBlocked(polygon), "polygon is not");
+        assertEq(token.awayBalanceOf(bobOptimismSat), 1, "the wallet optimism named keeps its token");
     }
 
-    /// @notice The parked receipt answers nothing for the ticket, so it does not hold its cancel.
-    function test_cancelTickets_cancels_whileAnotherChainsReceiptIsParkedUnderTheId() public {
-        (bytes32 ticketId,) = _parkAReceiptFromOptimismThenAskOnPolygon();
-        vm.warp(uint256(boundCompliance.ticketOf(ticketId).validUntil) + POLYGON_WINDOW);
-        boundCompliance.sendTicket(ticketId, bobSat, "");
-        vm.warp(block.timestamp + POLYGON_WINDOW);
+    /// @notice An agent knows of money on hold with no ticket from the away token alone, so it gives that money no
+    ///         destination: only the holder's identity takes it.
+    function test_askToMove_reverts_when_anAgentTakesMoneyOnHold() public {
+        (bytes32 ticketId, bytes32 salt, uint256 receiptIndex) = _droppedAsk(aliceOnPolygon, aliceSat, bobSat, FOUR);
+        polygonGateway.relay(receiptIndex);
 
-        bytes32[] memory ticketIds = new bytes32[](1);
-        ticketIds[0] = ticketId;
-        boundCompliance.cancelTickets(ticketIds);
+        vm.prank(agent);
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.NotAuthorizedForWallet.selector, agent, aliceSat));
+        boundCompliance.askToMove(aliceSat, bobSat, FOUR, FOUR, "", salt);
 
-        _assertStatus(ticketId, ITickets.TicketStatus.Cancelled, "cancelled");
+        _assertStatus(ticketId, ITickets.TicketStatus.OnHold, "the money waits for alice or for its cancel");
     }
 
     /// @notice Taking the earlier hold makes the carried part the later sender's own money, so the later hold names
@@ -518,6 +510,68 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
 
         assertEq(token.balanceOf(bob), 0, "bob is minted nothing at home");
         assertEq(token.onHoldOf(bobsId), FOUR, "the money stays on hold for its cancel");
+    }
+
+    /// @notice The held receipt names Alice's wallet and another receiver than her ask: her ask must not send the money
+    ///         to a wallet the away token never gave it to.
+    function test_askToMove_reverts_when_theHeldReceiptNamesAnotherReceiver() public {
+        bytes32 salt = _salt();
+        bytes32 ticketId = _ticketId(aliceSat, bobSat, "", FOUR, FOUR, salt);
+        MessageTypesLib.ReceiptMessage memory toCharlie = _receiptWithNoTicket(ticketId, aliceSat, charlieSat, FOUR);
+        polygonGateway.relay(_awayTokenSends(polygonGateway, polygonLite, toCharlie));
+
+        vm.prank(address(aliceIdentity));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.HeldReceiptBreaksItsTerms.selector, ticketId));
+        boundCompliance.askToMove(aliceSat, bobSat, FOUR, FOUR, "", salt);
+
+        assertEq(token.onHoldOf(ticketId), FOUR, "the money stays on hold for its cancel");
+    }
+
+    /// @notice A receipt naming Alice's wallet waits under Bob's id, then Bob's ask is mined. The away token sends the
+    ///         same receipt again: it is judged against Bob's ticket now, refused, and no longer waits.
+    function test_receiveReceipt_refusesAWaitingReceiptSentAgain_onceTheTicketNamesOtherWallets() public {
+        vm.startPrank(agent);
+        token.mint(bob, FOUR);
+        TokenLedgerHarness(address(token)).ledgerMoveOut(bob, bobSat, FOUR);
+        vm.stopPrank();
+        bytes32 salt = _salt();
+        bytes32 bobsId = _ticketId(bobSat, bobHome, "", FOUR, FOUR, salt);
+        MessageTypesLib.ReceiptMessage memory aliceAsSender = _receiptWithNoTicket(bobsId, aliceSat, bobHome, FOUR);
+        _pauseTheToken();
+        polygonGateway.relay(_awayTokenSends(polygonGateway, polygonLite, aliceAsSender));
+        vm.prank(agent);
+        token.unpause();
+        _askAgainAs(address(bobIdentity), bobSat, bobHome, FOUR, salt);
+        uint256 repeatIndex = _awayTokenSends(polygonGateway, polygonLite, aliceAsSender);
+
+        vm.expectEmit(true, true, false, true, address(boundCompliance));
+        emit EventsLib.ReceiptRefused(
+            bobsId, polygon, FOUR, aliceAsSender.askBlockHash, ITickets.ReceiptRefusal.WrongWallets
+        );
+        polygonGateway.relay(repeatIndex);
+
+        assertTrue(boundCompliance.isAwayChainBlocked(polygon), "the chain that sent it is blocked");
+        bytes32 halfKey = MessageTypesLib.halfKeyOf(bobsId, 0);
+        assertEq(boundCompliance.waitingReceiptOf(halfKey).bodyHash, bytes32(0), "it no longer waits");
+        assertEq(token.awayBalanceOf(aliceSat), ALICE_AWAY_BALANCE, "alice keeps her away balance");
+    }
+
+    /// @notice A receipt with no ticket waits; the away token then reports another amount for the same id. The second
+    ///         one is refused and the first still waits.
+    function test_receiveReceipt_refusesAnotherBody_whileAReceiptWithNoTicketWaits() public {
+        (bytes32 ticketId,, uint256 receiptIndex) = _droppedAsk(aliceOnPolygon, aliceSat, bobSat, FOUR);
+        _pauseTheToken();
+        polygonGateway.relay(receiptIndex);
+        MessageTypesLib.ReceiptMessage memory another = _receiptWithNoTicket(ticketId, aliceSat, bobSat, TWO);
+        uint256 anotherIndex = _awayTokenSends(polygonGateway, polygonLite, another);
+
+        vm.expectEmit(true, true, false, true, address(boundCompliance));
+        emit EventsLib.ReceiptRefused(ticketId, polygon, TWO, another.askBlockHash, ITickets.ReceiptRefusal.AnotherBody);
+        polygonGateway.relay(anotherIndex);
+
+        bytes32 halfKey = MessageTypesLib.halfKeyOf(ticketId, 0);
+        assertEq(boundCompliance.waitingReceiptOf(halfKey).amount, FOUR, "the first receipt still waits");
+        assertTrue(boundCompliance.isAwayChainBlocked(polygon), "polygon told two stories");
     }
 
     /// @notice A receipt naming Alice's wallet waits under Bob's request id while the token is stopped; Bob's ask is
@@ -677,6 +731,64 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
         assertEq(token.awayBalanceOf(aliceSat), ALICE_AWAY_BALANCE);
         assertEq(token.awayBalanceOf(bobSat), 0);
         _assertHomeAgreesWithPolygon();
+    }
+
+    /// @notice The rules refuse the receiver, and the held receipt also passes the per-ticket cap: the hold is
+    ///         cancelled, and the chain that made the move is blocked all the same.
+    function test_askToMove_cancelsTheHoldAndBlocksTheChain_whenTheReceiverIsRefusedAndTheCapIsPassed() public {
+        uint256 perTicketCap = 1;
+        vm.prank(deployer);
+        boundCompliance.setTicketLimits(polygon, perTicketCap, perTicketCap);
+        vm.warp(block.timestamp + 1 days + 4 * POLYGON_WINDOW); // the former cap is out of use
+        (bytes32 ticketId, bytes32 salt, uint256 receiptIndex) = _droppedAsk(aliceOnPolygon, aliceSat, bobSat, TWO);
+        polygonGateway.relay(receiptIndex);
+        rules.setAllow(false);
+
+        _askAgain(aliceSat, bobSat, TWO, salt);
+
+        _assertStatus(ticketId, ITickets.TicketStatus.OnHold, "its bring home is out");
+        assertEq(boundCompliance.ticketOf(ticketId).half, 1, "the cancel's first half left");
+        assertTrue(boundCompliance.isAwayChainBlocked(polygon), "the chain that made the move is blocked");
+    }
+
+    /// @notice The rules refuse Bob when Alice asks again, but Bob's own dropped move spent what he got from her. Last
+    ///         in, first out: her hold is not cancelled before his.
+    function test_askToMove_reverts_when_theReceiverIsRefusedAndALaterHoldCarriesTheCredit() public {
+        (bytes32 aliceId, bytes32 bobId) = _bookTwoRelatedDroppedAsks();
+        rules.setAllow(false);
+
+        vm.prank(address(aliceIdentity));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.LaterHoldStillCarries.selector, aliceId, bobId));
+        boundCompliance.askToMove(aliceSat, bobSat, TWO, TWO, "", _lastAliceSalt);
+    }
+
+    /// @notice Alice's cancel started but its bring home did not leave yet when Bob's dropped spend is booked: the
+    ///         bring home waits for Bob's hold to be over, since the credit it would take is his now.
+    function test_sendSecondHalf_reverts_when_aLaterHoldTookTheCreditSinceTheCancelStarted() public {
+        (bytes32 aliceId, uint256 bobsReceiptIndex) = _bookAliceAndLetBobSpend(TWO);
+        bytes32 bobId = _receiptAt(polygonGateway, bobsReceiptIndex).ticketId;
+        vm.warp(boundCompliance.ticketOf(aliceId).stopWaitingAt);
+        vm.expectEmit(true, false, false, true, address(boundCompliance));
+        emit EventsLib.HoldCancelStarted(aliceId);
+        boundCompliance.cancelHold(aliceId);
+        polygonLite.resendReceipt(uint8(MessageTypesLib.Message.TICKET), bobId);
+        _relayAll(polygonGateway);
+        assertEq(boundCompliance.ticketOf(aliceId).carriedBy, bobId, "bob's hold carries alice's credit");
+
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.LaterHoldStillCarries.selector, aliceId, bobId));
+        boundCompliance.sendSecondHalf(aliceId, bobSat);
+    }
+
+    function test_sendSecondHalf_reverts_when_theIdIsUnknown() public {
+        bytes32 unknownId = _unknownIdOf(polygon, "never booked");
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.UnknownTicket.selector, unknownId));
+        boundCompliance.sendSecondHalf(unknownId, bobSat);
+    }
+
+    function test_sendTicket_reverts_when_theIdIsUnknown() public {
+        bytes32 unknownId = _unknownIdOf(polygon, "never asked");
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.UnknownTicket.selector, unknownId));
+        boundCompliance.sendTicket(unknownId, bobSat, "");
     }
 
     /// @notice A move out of the away chain with no ticket: the take sends its second half inside the ask.
@@ -1263,7 +1375,7 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
     ///         refuses it before the compliance sees it, and nothing is booked.
     function test_cancelHold_recordsNothing_whenTheFormerPeerSendsAnInventedId() public {
         _replacePolygonPeerAsHostile();
-        bytes32 inventedId = keccak256("an id the replaced peer invents");
+        bytes32 inventedId = _unknownIdOf(polygon, "an id the replaced peer invents");
         uint256 index =
             _awayTokenSends(polygonGateway, polygonLite, _receiptWithNoTicket(inventedId, aliceSat, bobSat, FOUR));
 
@@ -1283,7 +1395,7 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
     /* ----- Receipts with no ticket, edge cases ----- */
 
     function test_receiveReceipt_announcesAndBlocksNobody_whenASecondHalfNamesAnUnknownId() public {
-        bytes32 unknownId = keccak256("a second half of nothing");
+        bytes32 unknownId = _unknownIdOf(polygon, "a second half of nothing");
         MessageTypesLib.ReceiptMessage memory receipt = _receiptWithNoTicket(unknownId, "", bobSat, FOUR);
         receipt.half = 1;
         bytes32 halfKey = MessageTypesLib.halfKeyOf(unknownId, 1);
@@ -1307,7 +1419,7 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
     /// @notice The answer mark is not a refusal reason: an expired answer that moved something, with no ticket, is
     ///         booked on hold like any receipt with no ticket and blocks nobody.
     function test_receiveReceipt_booksOnHold_whenAnExpiredAnswerWithNoTicketMovedSomething() public {
-        bytes32 unknownId = keccak256("expired yet moved");
+        bytes32 unknownId = _unknownIdOf(polygon, "expired yet moved");
         MessageTypesLib.ReceiptMessage memory receipt = _receiptWithNoTicket(unknownId, aliceSat, bobSat, FOUR);
         receipt.answer = MessageTypesLib.ReceiptAnswer.Expired;
 
@@ -1342,7 +1454,7 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
     /// @notice Only a zero answer moves nothing: a receipt from a wallet to itself is booked like any other, on hold
     ///         under the sender with the same wallet's uncounted credit.
     function test_receiveReceipt_booksOnHold_whenTheReceiptMovedTokensToTheSameWallet() public {
-        bytes32 unknownId = keccak256("from a wallet to itself");
+        bytes32 unknownId = _unknownIdOf(polygon, "from a wallet to itself");
         MessageTypesLib.ReceiptMessage memory receipt = _receiptWithNoTicket(unknownId, aliceSat, aliceSat, FOUR);
 
         uint256 index = _awayTokenSends(polygonGateway, polygonLite, receipt);
@@ -1358,7 +1470,7 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
     }
 
     function test_applyWaitingReceipt_reverts_when_theSenderCannotCoverAReceiptWithNoTicket() public {
-        bytes32 unknownId = keccak256("more than alice holds");
+        bytes32 unknownId = _unknownIdOf(polygon, "more than alice holds");
         uint256 aboveTheBalance = ALICE_AWAY_BALANCE + 1;
         MessageTypesLib.ReceiptMessage memory receipt =
             _receiptWithNoTicket(unknownId, aliceSat, bobSat, aboveTheBalance);
@@ -1380,7 +1492,7 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
         public
     {
         bytes memory strangerSat = InteroperableAddress.formatEvmV1(POLYGON, makeAddr("strangerOnPolygon"));
-        bytes32 unknownId = keccak256("from a wallet nobody linked");
+        bytes32 unknownId = _unknownIdOf(polygon, "from a wallet nobody linked");
         MessageTypesLib.ReceiptMessage memory receipt = _receiptWithNoTicket(unknownId, strangerSat, bobSat, FOUR);
         polygonGateway.relay(_awayTokenSends(polygonGateway, polygonLite, receipt));
         bytes32 halfKey = MessageTypesLib.halfKeyOf(unknownId, 0);
@@ -1408,6 +1520,8 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
         polygonGateway.relay(receiptIndex);
         _unblockPolygon();
 
+        vm.expectEmit(true, false, false, true, address(token));
+        emit EventsLib.UncountedCreditSet(WalletKeyLib.canonicalKey(bobSat), FOUR);
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptWithoutTicket(ticketId, polygon, aliceSat, bobSat, FOUR);
         boundCompliance.applyWaitingReceipt(MessageTypesLib.halfKeyOf(ticketId, 0), receipt);
@@ -1511,22 +1625,28 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
         _relayAll(polygonGateway);
     }
 
-    /// @dev Gives every identity `asksPerWindow` asks per day, the other limits out of reach, from a new window: the
-    ///  set up's move out of Alice's home wallet was an ask of her identity.
-    /// @dev Optimism sends a receipt under the id Alice's next polygon ask will take, from a wallet that holds nothing,
-    ///  so it waits; the ask is then mined.
-    function _parkAReceiptFromOptimismThenAskOnPolygon()
-        private
-        returns (bytes32 ticketId, MessageTypesLib.ReceiptMessage memory parked)
-    {
-        bytes32 salt = _salt();
-        ticketId = _ticketId(aliceSat, bobSat, "", FOUR, FOUR, salt);
-        parked = _receiptWithNoTicket(ticketId, bobOptimismSat, bobSat, 1);
-        optimismGateway.relay(_awayTokenSends(optimismGateway, optimismLite, parked));
-        assertTrue(boundCompliance.waitingReceiptOf(ticketId).bodyHash != bytes32(0), "it waits");
+    /// @dev Polygon executed Alice's ask, a reorg dropped it, and optimism reports the same id first, from Bob's wallet
+    ///  there. Optimism is refused and blocked; polygon's receipt is booked, and Alice's ask takes it.
+    function _assertOptimismCannotUseADroppedPolygonId() private {
+        (bytes32 ticketId, bytes32 salt, uint256 receiptIndex) = _droppedAsk(aliceOnPolygon, aliceSat, bobSat, FOUR);
+        MessageTypesLib.ReceiptMessage memory lie = _receiptWithNoTicket(ticketId, bobOptimismSat, bobSat, 1);
+        uint256 lieIndex = _awayTokenSends(optimismGateway, optimismLite, lie);
+
+        vm.expectEmit(true, true, false, true, address(boundCompliance));
+        emit EventsLib.ReceiptRefused(ticketId, optimism, 1, lie.askBlockHash, ITickets.ReceiptRefusal.WrongChain);
+        optimismGateway.relay(lieIndex);
+        assertEq(boundCompliance.waitingReceiptOf(ticketId).bodyHash, bytes32(0), "nothing waits under the id");
+        assertTrue(boundCompliance.isAwayChainBlocked(optimism), "the chain that lied is blocked");
+
+        polygonGateway.relay(receiptIndex);
+        assertFalse(boundCompliance.isAwayChainBlocked(polygon), "polygon did nothing wrong");
         _askAgain(aliceSat, bobSat, FOUR, salt);
+        _assertStatus(ticketId, ITickets.TicketStatus.Done, "alice's ask takes her move");
+        assertEq(token.awayBalanceOf(bobSat), FOUR);
     }
 
+    /// @dev Gives every identity `asksPerWindow` asks per day, the other limits out of reach, from a new window: the
+    ///  set up's move out of Alice's home wallet was an ask of her identity.
     function _setAsksPerWindow(uint32 asksPerWindow) private {
         ITickets.AskLimits memory limits = ITickets.AskLimits({
             openTicketsPerIdentity: 100, asksPerIdentityPerWindow: asksPerWindow, askWindow: 1 days, smallestAmount: 1

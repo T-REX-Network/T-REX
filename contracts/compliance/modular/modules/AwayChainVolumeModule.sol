@@ -250,6 +250,7 @@ contract AwayChainVolumeModule is AbstractModuleUpgradeable, AccessManagedOwnabl
         return block.timestamp >= windowEnd;
     }
 
+    /// @dev This module's storage namespace. Assembly, since Solidity cannot point a storage reference at a slot.
     function _getAwayChainVolumeStorage() private pure returns (AwayChainVolumeStorage storage store) {
         assembly ("memory-safe") {
             store.slot := _AWAY_CHAIN_VOLUME_STORAGE_LOCATION

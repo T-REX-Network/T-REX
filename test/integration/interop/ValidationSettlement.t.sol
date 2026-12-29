@@ -364,7 +364,7 @@ contract ValidationSettlementTest is InteropSuiteTest {
     /// @notice A receipt for an id home has no record of is put on hold under its sender with no destination, and
     ///         blocks nobody.
     function test_receiveReceipt_booksOnHold_andBlocksNobody_whenTheIdWasNeverIssued() public {
-        bytes32 unknown = bytes32(uint256(999));
+        bytes32 unknown = _unknownIdOf(polygon, "never issued");
         uint256 index =
             _liteSettles(polygonGateway, token, _settlementUnder(unknown, aliceSat, bobSat, 95, keccak256("body")));
 

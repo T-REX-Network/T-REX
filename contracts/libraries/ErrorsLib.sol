@@ -103,7 +103,7 @@ library ErrorsLib {
     /// @dev The bridged position on the wallet is smaller than the amount to move out of it.
     error InsufficientBridgedBalance(bytes wallet, uint256 balance, uint256 needed);
     /// @dev A bring home moves location, never ownership: the home wallet and the away wallet must resolve to one
-    ///  identity, and that identity must exist.
+    ///  identity, and that identity must exist. So must the wallets of an ask an agent makes for a home wallet.
     error WalletsNotLinked(address nativeWallet, bytes wallet);
     /// @dev The away wallet already has a bring home open; one at a time.
     error BringHomeAlreadyOpen(bytes32 walletKey, bytes32 ticketId);
@@ -233,7 +233,8 @@ library ErrorsLib {
     error WaitingTimeNotSet(bytes32 chainKey);
     /// @dev The balance cap, the modules or the clamp left no amount to authorize.
     error EmptyValidationRange(uint256 min, uint256 max);
-    /// @dev The caller is neither the identity `from` is linked to nor authorised by the AccessManager.
+    /// @dev The caller is neither the identity `from` is linked to nor authorised by the AccessManager. For money on
+    ///  hold an ask takes, only that identity will do.
     error NotAuthorizedForWallet(address caller, bytes wallet);
     /// @dev `from` has no identity, or `to` is not eligible for new activity.
     error UnverifiedWallet(bytes wallet);
@@ -245,7 +246,8 @@ library ErrorsLib {
     error NotTheApprovalModule(address caller);
     /// @dev A ticket can be sent again while it is stored `Open`; `status` is the `TicketStatus` found instead.
     error ValidationNotResendable(bytes32 ticketId, uint8 status);
-    /// @dev The approver answered at or after `validUntil`, past which no away token may execute.
+    /// @dev The approver answered, or a home wallet's move out was first sent, at or after `deadline`: the ticket's
+    ///  valid until, past which nobody may execute it.
     error ValidationExpired(bytes32 ticketId, uint64 deadline);
     /// @dev The supplied `to` or `spender` is not the one the ticket was asked with: the ticket recorded under this
     ///  id keeps the key of the first and the second itself.
@@ -312,6 +314,8 @@ library ErrorsLib {
     error RequestAboveBalance(bytes wallet, uint256 free, uint256 requestedMax);
     // Interop Errors
     error NonCanonicalInteroperableAddress(bytes envelope);
+    /// @dev A human or a bad receipt blocked `chainKey`: nothing is asked, sent or applied for it until it is
+    ///  unblocked.
     error AwayChainBlocked(bytes32 chainKey);
     /// @dev The route or peer of `chainKey` changed less than four waiting times ago: a change now would drop the
     ///  former pair while receipts sent on it may still be on their way. Allowed from `allowedAt`.
@@ -320,7 +324,9 @@ library ErrorsLib {
     error HostileChangeNotOver(bytes32 chainKey, uint64 endsAt);
     error ChainNotOpen(bytes32 chainKey);
     error ChainNotRegistered(bytes32 chainKey);
+    /// @dev `gateway` is not the receipt route of `chainKey` as set now.
     error BridgeNotOnRoute(address gateway, bytes32 chainKey);
+    /// @dev The trusted gateway registry does not list `gateway`, or no longer does.
     error BridgeNotTrusted(address gateway);
     /// @dev `bridge` is not trusted at depth zero, the only bridge a receipt route may use.
     error NotAReceiptBridge(address bridge);

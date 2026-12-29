@@ -369,18 +369,33 @@ contract ApprovalTicketsTest is InteropSuiteTest {
         assertEq(uint8(messageType), uint8(MessageTypesLib.Message.MOVE_OUT));
     }
 
-    /// @notice A home wallet's move out the approver opened has no deadline for its first send: until someone cancels
-    ///         it, the first send past its valid until still burns it onto hold and sends the move out.
-    function test_sendTicket_movesOutAnApprovedHomeWallet_afterItsValidUntil() public {
+    /// @notice Home itself executes a home wallet's move out, so home refuses it from its valid until, as an away
+    ///         token refuses a ticket: nothing burns on rules that old, and anyone may cancel it.
+    function test_sendTicket_reverts_when_anApprovedHomeWalletsMoveOutReachedItsValidUntil() public {
         uint256 homeAmount = 100;
         bytes32 ticketId = _askFromAliceHome(homeAmount);
         _approve(ticketId, homeAmount);
         uint64 validUntil = boundCompliance.ticketOf(ticketId).validUntil;
-        vm.warp(validUntil + POLYGON_WINDOW);
+        vm.warp(validUntil);
+
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ValidationExpired.selector, ticketId, validUntil));
+        boundCompliance.sendTicket(ticketId, bobSat, "");
+
         assertEq(token.balanceOf(alice), homeAmount, "nothing was burned");
+        boundCompliance.cancelTickets(_ids(ticketId));
+        assertEq(uint8(boundCompliance.statusOf(ticketId)), uint8(ITickets.TicketStatus.Cancelled));
+    }
+
+    /// @notice One second before its valid until, the approved move out still burns onto hold.
+    function test_sendTicket_movesOutAnApprovedHomeWallet_untilItsValidUntil() public {
+        uint256 homeAmount = 100;
+        bytes32 ticketId = _askFromAliceHome(homeAmount);
+        _approve(ticketId, homeAmount);
+        vm.warp(boundCompliance.ticketOf(ticketId).validUntil - 1);
 
         boundCompliance.sendTicket(ticketId, bobSat, "");
-        assertEq(token.onHoldOf(ticketId), homeAmount, "burned onto hold at the first send");
+
+        assertEq(token.onHoldOf(ticketId), homeAmount, "burned onto hold");
     }
 
     /// @notice The home wallet's tokens are burned at the first send, not reserved at the ask: a holder that spent
@@ -565,6 +580,8 @@ contract ApprovalTicketsTest is InteropSuiteTest {
     function _approve(bytes32 ticketId, uint256 amountMax) private {
         vm.prank(backend);
         module.approveValidation(address(boundCompliance), ticketId, amountMax);
+        vm.expectEmit(true, false, false, true, address(boundCompliance));
+        emit EventsLib.TicketApproved(ticketId, amountMax);
         module.finalize(address(boundCompliance), ticketId);
     }
 

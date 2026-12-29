@@ -196,16 +196,20 @@ abstract contract Tickets is ITickets, ComplianceLedger {
         emit EventsLib.AsksPausedSet(chainKey, paused);
     }
 
+    /// @dev See {ITickets-setAskLimits}. Callers gate it.
     function _setAskLimits(AskLimits calldata limits) internal {
         _validationStorage().askLimits = limits;
         emit EventsLib.AskLimitsSet(limits);
     }
 
+    /// @dev See {ITickets-setAskLimitOf}. Callers gate it.
     function _setAskLimitOf(address identity, uint32 asksPerWindow) internal {
         _validationStorage().askLimitOverrides[identity] = asksPerWindow;
         emit EventsLib.AskLimitOfSet(identity, asksPerWindow);
     }
 
+    /// @dev See {ITickets-setTicketLimits}. The per-ticket cap goes through {TicketLib}, which keeps the former one for
+    ///  the tickets still out under it. Callers gate it.
     function _setTicketLimits(bytes32 chainKey, uint256 perTicketCap, uint256 perWindowCap) internal {
         TicketLib.setPerTicketCap(chainKey, perTicketCap);
         _validationStorage().ticketLimits[chainKey].perWindowCap = perWindowCap;
@@ -220,6 +224,7 @@ abstract contract Tickets is ITickets, ComplianceLedger {
     /// @dev The AccessManager of this compliance.
     function _authority() internal view virtual returns (address);
 
+    /// @dev The tickets' storage, shared with the libraries.
     function _validationStorage() internal pure returns (TicketLib.ValidationStorage storage) {
         return TicketLib.layout();
     }

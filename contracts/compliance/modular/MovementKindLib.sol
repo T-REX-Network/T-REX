@@ -86,11 +86,11 @@ library MovementKindLib {
     /// A lost wallet's balance moved to a new wallet of the same investor by an agent: recovery refuses an
     /// identity that does not own the lost wallet.
     uint8 internal constant RECOVERY = 5;
-    /// A move out of an away wallet under a ticket: the ticket's issuance while `isIssuance` is set, the move once it
-    /// is done otherwise, told once.
+    /// A move between chains, or inside one away chain: the ticket's issuance while `isIssuance` is set, the move once
+    /// it is done otherwise, told once. A home wallet's move out to another identity is one too.
     uint8 internal constant CROSS_CHAIN = 6;
-    /// A home wallet's move out to an away wallet, burned at home and minted on the away chain by its second half.
-    /// The receiver may be another identity: the rules were asked at the ask. Told once, when the move is done.
+    /// A home wallet's move out to an away wallet of the same identity, burned at home and minted on the away chain by
+    /// its second half: only the location changes. Told once, when the move is done.
     uint8 internal constant DELEGATION = 7;
     /// A bring home: an away position brought back onto a home wallet of the same identity, answered by the away
     /// token's receipt. `fromWallet` and `toWallet` are both the home wallet the credit landed on: the position keeps

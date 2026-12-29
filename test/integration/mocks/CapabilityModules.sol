@@ -392,6 +392,37 @@ contract LockedSenderModule is RecordingModule {
 
 }
 
+/// @dev A lockup: an identity always keeps a locked amount. What it may send is its position less what it already
+///      promised out and less that locked amount.
+contract LockedAmountModule is RecordingModule {
+
+    /// What each identity must keep. Keyed by compliance, as every module setting is.
+    mapping(address compliance => mapping(address identity => uint256 amount)) public lockedAmountOf;
+
+    function setLockedAmount(address identity, uint256 amount) external onlyComplianceCall {
+        lockedAmountOf[msg.sender][identity] = amount;
+    }
+
+    function checkTransfer(TransferContext calldata ctx) external view override returns (uint256) {
+        if (ctx.fromIdentity == address(0) || ctx.fromIdentity == ctx.toIdentity) return type(uint256).max;
+        IComplianceLedger ledger = IComplianceLedger(ctx.compliance);
+        uint256 position = ledger.positionOf(ctx.fromIdentity);
+        uint256 notFree = ledger.pendingOutOf(ctx.fromIdentity) + lockedAmountOf[ctx.compliance][ctx.fromIdentity];
+        if (notFree >= position) return 0;
+        return position - notFree;
+    }
+
+    function moduleTypes() external pure returns (ModuleType[] memory types) {
+        types = new ModuleType[](1);
+        types[0] = ModuleType.TRANSFER_CHECK;
+    }
+
+    function name() external pure override returns (string memory) {
+        return "LockedAmountModule";
+    }
+
+}
+
 contract CappedRecipientModule is RecordingModule {
 
     /// Zero means no cap.

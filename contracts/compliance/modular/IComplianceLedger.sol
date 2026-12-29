@@ -94,8 +94,8 @@ interface IComplianceLedger {
     /// @param identity the ONCHAINID to look up
     function pendingInOf(address identity) external view returns (uint256);
 
-    /// @dev Sum of `amountMax` over the tickets out of `identity` that have not ended. What a floor on holdings must
-    ///  subtract from the position.
+    /// @dev Sum of `amountMax` over the tickets out of `identity` that have not ended, and of the money on hold going
+    ///  forward from it, which its position still counts. What a floor on holdings must subtract from the position.
     /// @param identity the ONCHAINID to look up
     function pendingOutOf(address identity) external view returns (uint256);
 

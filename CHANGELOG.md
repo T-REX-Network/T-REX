@@ -15,11 +15,13 @@ All notable changes to this project will be documented in this file.
     refused on both sides. Away tokens never talk to each other: a move between two away chains is a ticket to the
     sender's chain, the money on hold at home, then a `MOVE_OUT` to the receiver, or back to the sender when the
     rules refuse the receiver. A ticket id is built from the whole request, its kind included, with a spender key of
-    zero when the move names no spender, so the same ask mined again after a home reorg keeps its id; the `TICKET`
+    zero when the move names no spender, and starts with the first four bytes of the sender's chain key: the same ask
+    mined again after a home reorg keeps its id, and home refuses another chain's receipt under it; the `TICKET`
     carries the `kind` (0, a move) so the away token hashes it; the ask block hash names which
     copy the away token executed. `docs/satellite-lite.md` is the away token's contract.
   - *New functions.* On the compliance: `askToMove`, `sendTicket` (the first send of an approved
-    ticket at any time, a resend before valid until, or an ask for the receipt, three at most),
+    ticket, at any time or, for a home wallet's move out, before its valid until; a resend before valid until, or an
+    ask for the receipt, three at most),
     `cancelTickets`, `sendSecondHalf`, `bringHome`, `cancelHold`, `closeByHand`, `applyWaitingReceipt`,
     `refuseWaitingReceipt`, `blockAwayChain`, `unblockAwayChain`, `setValidityWindows`, `setWaitingTime`,
     `setMeasuredTimes`, `setAskLimits`, `setAskLimitOf`, `setAsksPaused`, `setTicketLimits`, `receiveReceipt`, and
@@ -214,10 +216,17 @@ All notable changes to this project will be documented in this file.
   - *Docs and the away token the tests run against.* `docs/satellite-lite.md` names the `AnotherValidUntil` refusal
     (a still open answer on home's own ask block hash echoing another valid until: nothing applied, its chain
     blocked) and why home need not know a receipt's away bridge. `docs/compliance-modules.md` states `DELEGATION`
-    as told at Done with both identities, the position moving when they differ, and a bring home whose funded home
+    as told at Done for a home wallet's move out to its own identity, a move out to another identity being told as
+    the `CROSS_CHAIN` the rules were asked about, and a bring home whose funded home
     wallet the ledger counts under another identity as sent back to the away wallet, not refused. The test
     `SatelliteLiteMock` has two receivers, an away ticket bridge and an away receipt bridge, takes a `MOVE_OUT` or a
     `BRING_HOME` only from the receipt bridge and sends every receipt through it; its constructor takes both.
+
+  - *Who may ask, and what is announced.* An agent moves a home wallet's tokens only to a wallet of the same identity,
+    otherwise `WalletsNotLinked`: giving them to somebody else is a forced transfer. Only the holder's identity takes
+    money on hold with no ticket by asking again, otherwise `NotAuthorizedForWallet`. Money on hold going forward to
+    another identity is reserved against the sender's identity too, so a rule on the sender counts it. New events:
+    `HoldCancelStarted`, `TicketApproved` and, on the token, `UncountedCreditSet`.
 
 ### Added
 

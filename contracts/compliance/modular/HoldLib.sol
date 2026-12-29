@@ -216,7 +216,8 @@ library HoldLib {
 
     /// @dev See {ITickets-askToMove}: the ask mined again takes the money on hold under its id. The held receipt must
     ///  name the ask's wallets. One that breaks the terms of the ask or the away chain's per-ticket cap is still
-    ///  taken, and blocks its chain, as a receipt on older terms does. A move inside one away chain is applied when the receiver may take it now and its hold is cancelled otherwise; a move out of
+    ///  taken, and blocks its chain, as a receipt on older terms does. A move inside
+    ///  one away chain is applied when the receiver may take it now and its hold is cancelled otherwise; a move out of
     ///  the away chain is decided as a first-half receipt is, see {SecondHalfLib-takeTheHold}.
     /// @param token the token the compliance is bound to
     function take(
@@ -307,6 +308,8 @@ library HoldLib {
         require(block.timestamp >= ticket.stopWaitingAt, ErrorsLib.CancelNotDue(ticketId, ticket.stopWaitingAt));
         bytes32 laterHoldId = ticket.carriedBy;
         require(laterHoldId == bytes32(0), ErrorsLib.LaterHoldStillCarries(ticketId, laterHoldId));
+
+        emit EventsLib.HoldCancelStarted(ticketId);
 
         // Tokens that stayed on the away chain are brought home from the receiver first; tokens that left it go back
         // to the sender.
@@ -436,7 +439,7 @@ library HoldLib {
         ticket.amountMax = receipt.seenMax;
         ticket.seenValidUntil = receipt.seenValidUntil;
         ticket.askBlockHash = receipt.askBlockHash;
-        ticket.stopWaitingAt = uint64(block.timestamp) + 4 * waitingTime;
+        ticket.stopWaitingAt = uint64(block.timestamp) + MessageTypesLib.WAITING_TIMES_FOR_LATE_MESSAGES * waitingTime;
     }
 
     /// @dev The sender spent `carried` more than its away balance: that much of its uncounted credit, which the latest
@@ -722,7 +725,8 @@ library HoldLib {
     /// @dev Money on hold whose tokens left their away chain goes back to its sender, whose chain is the closed one:
     ///  the money is minted to the sender's identity contract, see {SecondHalfLib-closeHalfByHand}. Last in, first
     ///  out: never while a later hold carries this one's credit, and the earlier move this one carries from is
-    ///  applied first, so it never returns money the earlier hold still counts.
+    ///  applied first, so it never returns money the earlier hold still counts. Money that left its away chain gives no
+    ///  credit today, so no later hold carries it: that check guards against a change of {bookWithoutTicket}.
     function _closeTheReturnByHand(
         ITickets.Ticket storage ticket,
         bytes32 ticketId,
@@ -760,7 +764,8 @@ library HoldLib {
     ///  that part back to the sender, on the closed chain too, is out or owed. Once that chain's clock is past its
     ///  valid until, or when it never left, it cannot mint there, so only what burned is minted to the sender's
     ///  identity contract, see {_mintWhatBurnedToTheSender}. The earlier move this one carries from is applied first,
-    ///  as for any return.
+    ///  as for any return. No later hold can carry from a hold whose return started, see {_creditToCarry}: that check
+    ///  guards against a change of it.
     function _closeTheReturnOfWhatBurnedByHand(
         ITickets.Ticket storage ticket,
         bytes32 ticketId,
@@ -889,7 +894,8 @@ library HoldLib {
 
     /// @dev The move inside the closed chain, as far as the receiver still holds its tokens there as uncounted credit:
     ///  that credit becomes the receiver's away balance out of this hold and the positions move. What the receiver no
-    ///  longer holds stays on hold, short, as a cancel that burned less would leave it. The trackers are told by the
+    ///  longer holds stays on hold, short, as a cancel that burned less would leave it: the credit covers every hold
+    ///  that gave it today, so this only keeps a shortfall from reverting the close. The trackers are told by the
     ///  caller, once every hold is settled.
     /// @return move the move applied, as the trackers are told it; an amount of zero applied nothing
     function _applyWhatTheReceiverHolds(
@@ -954,6 +960,7 @@ library HoldLib {
         return ITREXRegistry(address(IToken(token).identityRegistry()));
     }
 
+    /// @dev The key of the chain a wallet is on, read off its envelope.
     function _chainKeyOf(bytes calldata wallet) private pure returns (bytes32) {
         (bytes2 chainType, bytes memory chainReference,) = WalletKeyLib.parse(wallet);
         return MessageTypesLib.chainKey(chainType, chainReference);

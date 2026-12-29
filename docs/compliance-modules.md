@@ -12,8 +12,8 @@ numbers itself, from the hooks the token already calls, and modules read them in
 | View on the compliance | What it means |
 |---|---|
 | `positionOf(identity)` | what the identity owns in total: free, frozen, away and on hold, over every linked wallet |
-| `pendingInOf(identity)` | what open cross-chain tickets promise to it |
-| `pendingOutOf(identity)` | what open cross-chain tickets promise out of it |
+| `pendingInOf(identity)` | what open cross-chain tickets promise to it, and the money on hold on its way to it |
+| `pendingOutOf(identity)` | what open cross-chain tickets promise out of it, and the money on hold on its way from it to someone else, which `positionOf` still counts |
 | `onHoldForwardOf(chainKey)` | money that left that away chain toward a receiver on another chain and is on hold, not done yet |
 | `reservedFromOf(chainKey)` | what the tickets open on that away chain reserve, at their maximum |
 | `ownerOf(wallet)` | the identity the ledger credited a native wallet to |
@@ -108,11 +108,11 @@ a forced transfer always moves the position between identities, and a recovery d
 belongs to another identity, so a holder count or a per-identity tracker records both. No rule is ever
 asked about those two, so a `TRANSFER_CHECK` module only ever sees `TRANSFER`, `MINT` and `CROSS_CHAIN`.
 
-`DELEGATION` is a home wallet's move out to an away wallet, told once when the move is done, with the real
-`fromWallet` and `toWallet` and both identities. The rules were asked at the ask, as a `CROSS_CHAIN`, and the
-position moves between the identities when they differ; when they are the same, only the location changes. A tracker
-of the investor's own activity reads both identities to tell a move to their own away wallet from one to someone
-else's; a holder count records a change of ownership when the identities differ.
+`DELEGATION` is a home wallet's move out to an away wallet of the same identity, told once when the move is done,
+with the real `fromWallet` and `toWallet`. Only the location changes, so no position moves, and a tracker of the
+investor's own activity leaves it out. A home wallet's move out to another identity is a `CROSS_CHAIN`, the kind the
+rules were asked about at the ask: what a module limits there, it also counts when the move is done. `data` names the
+chain the move left, for a module that needs to know the tokens left home.
 
 `RECALL` is the way back, an agent's bring home answered by the away token's receipt: the inverse of a `DELEGATION`,
 so a module that debited the out-leg has the in-leg to credit. `fromWallet` and `toWallet` are both the home wallet
@@ -183,13 +183,14 @@ range by every rule and reserving it, but records the validation as
 reorg short of finality could otherwise drop the approver's answer after the away token executed the ticket. The
 request's `validUntil`, the receipt route's validity window from now, is the deadline for the answer and the
 satellite's deadline: the time spent waiting comes out of the time to execute, so the rules are never older than one
-validity window when the satellite executes. The first send has no deadline of its own. The approvers' answer time is not measured on
+validity window when the satellite executes. The first send of an away wallet's ticket has no deadline of its own; a home
+wallet's move out must be sent before its valid until, since home itself executes it (`ValidationExpired`). The approvers' answer time is not measured on
 chain: the receipt route's validity window is sized off chain to cover it.
 
 Only the module answers, with `answerApproval(bytes32 ticketId, approvedMax)`, before the deadline. An approval
 lowers the maximum when the answer is lower, releases the difference and opens the ticket; no rule runs again,
 since every rule ran and the room was reserved at the request. Nothing is sent by the answer: anyone makes the
-first send with `sendTicket(ticketId, to, spender)`, at any time, and that send checks the token
+first send with `sendTicket(ticketId, to, spender)`, and that send checks the token
 and the chain again, as either may have been stopped while the request waited, and a receiver's other away chain
 only for a block. A zero answer is a refusal,
 which releases the reservation and ends the validation `Cancelled`; any other answer must lie inside

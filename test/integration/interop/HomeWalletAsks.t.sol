@@ -5,12 +5,14 @@ import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 
 import { ITickets } from "contracts/compliance/modular/ITickets.sol";
+import { MovementKindLib } from "contracts/compliance/modular/MovementKindLib.sol";
 import { AsyncApprovalModule } from "contracts/compliance/modular/modules/AsyncApprovalModule.sol";
 import { ModuleProxy } from "contracts/compliance/modular/modules/ModuleProxy.sol";
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 import { EventsLib } from "contracts/libraries/EventsLib.sol";
 
 import { SecondHalvesSuiteTest } from "test/integration/helpers/SecondHalvesSuiteTest.sol";
+import { TrackerOnlyModule } from "test/integration/mocks/CapabilityModules.sol";
 
 /// @dev A home wallet asks with `askToMove` like any wallet: its tokens burn at home onto hold and its move out leaves
 ///      in the ask, and every ask counts in its identity's limits.
@@ -54,6 +56,47 @@ contract HomeWalletAsksTest is SecondHalvesSuiteTest {
         assertEq(ledger.positionOf(address(bobIdentity)), MOVED);
         assertEq(ledger.pendingInOf(address(bobIdentity)), 0);
         _assertTotalOwned();
+    }
+
+    /// @notice Tokens that go to somebody else are told as the `CROSS_CHAIN` the rules were asked about, so a module
+    ///         that limits what an investor sends also counts them.
+    function test_receiveReceipt_tellsAMoveOutToAnotherIdentityAsACrossChain() public {
+        TrackerOnlyModule tracker = _bindTracker();
+        vm.prank(alice);
+        bytes32 id = boundCompliance.askToMove(aliceHome, bobOnB, MOVED, MOVED, "", _salt());
+
+        _deliver(optimismGateway, _minted(id, 1, bobOnB, MOVED));
+
+        (,,,,,,, uint8 kind,,,) = tracker.lastContext();
+        assertEq(kind, MovementKindLib.CROSS_CHAIN);
+    }
+
+    /// @notice Asking for a home wallet burns its tokens, so an agent may only move them to a wallet of the same
+    ///         identity. Giving them to Bob is a forced transfer, which the agent's role alone does not allow.
+    function test_askToMove_reverts_when_anAgentMovesAHomeWalletsTokensToAnotherIdentity() public {
+        vm.prank(agent);
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.WalletsNotLinked.selector, alice, bobOnB));
+        boundCompliance.askToMove(aliceHome, bobOnB, MOVED, MOVED, "", _salt());
+
+        assertEq(token.balanceOf(alice), MINTED - ALICE_ON_A, "nothing burned");
+    }
+
+    /// @notice Alice may send 100 and keeps the rest locked. Her first ask burns those 100 onto hold; while they go to
+    ///         Bob they still count against her, so a second ask finds nothing free. The receipt ends both counts.
+    function test_askToMove_reverts_when_theMoneyOnHoldAlreadyUsedWhatTheLockupLeavesFree() public {
+        uint256 locked = MINTED - MOVED;
+        _bindLockedAmount(address(aliceIdentity), locked);
+        vm.prank(alice);
+        bytes32 id = boundCompliance.askToMove(aliceHome, bobOnB, MOVED, MOVED, "", _salt());
+        assertEq(ledger.pendingOutOf(address(aliceIdentity)), MOVED, "still promised out of Alice");
+
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.EmptyValidationRange.selector, MOVED, 0));
+        boundCompliance.askToMove(aliceHome, bobOnB, MOVED, MOVED, "", _salt());
+
+        _deliver(optimismGateway, _minted(id, 1, bobOnB, MOVED));
+        assertEq(ledger.pendingOutOf(address(aliceIdentity)), 0, "released once Bob has them");
+        assertEq(ledger.positionOf(address(aliceIdentity)), locked, "Alice keeps what is locked");
     }
 
     function test_askToMove_reverts_when_aStrangerAsksForAHomeWalletEvenToItsOwnAwayWallet() public {

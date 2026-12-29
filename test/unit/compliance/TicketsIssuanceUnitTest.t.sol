@@ -655,9 +655,9 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         bytes32 toKey = WalletKeyLib.canonicalKey(nativeAlice);
         bytes32 noSpender = bytes32(0);
 
-        bytes32 moveId = TicketLib.ticketIdOf(ITickets.TicketKind.MOVE, fromKey, toKey, noSpender, 0, 50, salt);
+        bytes32 moveId = TicketLib.ticketIdOf(polygon, ITickets.TicketKind.MOVE, fromKey, toKey, noSpender, 0, 50, salt);
         bytes32 bringHomeId =
-            TicketLib.ticketIdOf(ITickets.TicketKind.BRING_HOME, fromKey, toKey, noSpender, 0, 50, salt);
+            TicketLib.ticketIdOf(polygon, ITickets.TicketKind.BRING_HOME, fromKey, toKey, noSpender, 0, 50, salt);
 
         assertTrue(moveId != bringHomeId, "the kind is in the id");
     }
@@ -669,7 +669,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         uint256 requestedMin = 10;
         uint256 requestedMax = 40;
         bytes32 noSpender = bytes32(0);
-        bytes32 expected = keccak256(
+        bytes32 requestHash = keccak256(
             abi.encode(
                 ITickets.TicketKind.MOVE,
                 WalletKeyLib.canonicalKey(fromSat),
@@ -684,7 +684,8 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         vm.prank(aliceIdentity);
         bytes32 ticketId = mc.askToMove(fromSat, toSat, requestedMin, requestedMax, "", salt);
 
-        assertEq(ticketId, expected, "the id names no spender with a zero key");
+        bytes32 expected = bytes32(bytes4(polygon)) | (requestHash >> 32);
+        assertEq(ticketId, expected, "the sender's chain, then the request with a zero spender key");
     }
 
     function test_requestTransferValidation_Success_WhenIdsFollowTheSaltAndNeverRepeat() public configured {

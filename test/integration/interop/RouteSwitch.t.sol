@@ -65,9 +65,9 @@ contract RouteSwitchTest is InteropSuiteTest {
 
     bytes32 satellite = polygon;
 
-    bytes32 inFlight = bytes32(uint256(1));
-    bytes32 issuedAfterSwitch = bytes32(uint256(2));
-    bytes32 neverDispatched = bytes32(uint256(99));
+    bytes32 inFlight = _unknownIdOf(polygon, "in flight");
+    bytes32 issuedAfterSwitch = _unknownIdOf(polygon, "issued after the switch");
+    bytes32 neverDispatched = _unknownIdOf(polygon, "never dispatched");
     uint256 amount = 100;
 
     bytes validationBody = abi.encode("validation");

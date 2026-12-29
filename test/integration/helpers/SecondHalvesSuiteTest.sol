@@ -10,7 +10,7 @@ import { ModuleProxy } from "contracts/compliance/modular/modules/ModuleProxy.so
 import { MessageTypesLib } from "contracts/libraries/MessageTypesLib.sol";
 
 import { InteropSuiteTest } from "test/integration/helpers/InteropSuiteTest.sol";
-import { RecordingModule, TrackerOnlyModule } from "test/integration/mocks/CapabilityModules.sol";
+import { LockedAmountModule, RecordingModule, TrackerOnlyModule } from "test/integration/mocks/CapabilityModules.sol";
 import { ERC7786GatewayMock } from "test/integration/mocks/ERC7786GatewayMock.sol";
 
 /// @dev Two open away chains, polygon (A) and optimism (B), and the receipts their away tokens send home for the
@@ -210,6 +210,17 @@ abstract contract SecondHalvesSuiteTest is InteropSuiteTest {
         settings[0] = abi.encodeCall(MaxBalancePerIdentityModule.setMaxBalance, (cap));
         vm.prank(deployer);
         boundCompliance.addAndSetModule(address(rule), settings);
+    }
+
+    /// @dev A lockup that makes `identity` always keep `amount`.
+    function _bindLockedAmount(address identity, uint256 amount) internal {
+        LockedAmountModule lockup = LockedAmountModule(
+            address(new ModuleProxy(address(new LockedAmountModule()), abi.encodeCall(RecordingModule.initialize, ())))
+        );
+        bytes[] memory settings = new bytes[](1);
+        settings[0] = abi.encodeCall(LockedAmountModule.setLockedAmount, (identity, amount));
+        vm.prank(deployer);
+        boundCompliance.addAndSetModule(address(lockup), settings);
     }
 
     function _ids(bytes32 ticketId) internal pure returns (bytes32[] memory ids) {

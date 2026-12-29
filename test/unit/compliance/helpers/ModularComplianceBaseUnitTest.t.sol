@@ -42,6 +42,7 @@ pragma solidity 0.8.30;
 import { ITickets } from "contracts/compliance/modular/ITickets.sol";
 import { ModularCompliance } from "contracts/compliance/modular/ModularCompliance.sol";
 import { TicketLib } from "contracts/compliance/modular/TicketLib.sol";
+import { MessageTypesLib } from "contracts/libraries/MessageTypesLib.sol";
 import { RolesLib } from "contracts/libraries/RolesLib.sol";
 import { WalletKeyLib } from "contracts/libraries/WalletKeyLib.sol";
 import { AccessManagerHelper } from "test/integration/helpers/AccessManagerHelper.sol";
@@ -100,7 +101,9 @@ abstract contract ModularComplianceBaseUnitTest is AccessManagerHelper {
         uint256 requestedMax,
         bytes32 salt
     ) internal pure returns (bytes32) {
+        (bytes2 chainType, bytes memory chainReference,) = WalletKeyLib.parse(from);
         return TicketLib.ticketIdOf(
+            MessageTypesLib.chainKey(chainType, chainReference),
             ITickets.TicketKind.MOVE,
             WalletKeyLib.canonicalKey(from),
             WalletKeyLib.canonicalKey(to),

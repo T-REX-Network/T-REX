@@ -249,6 +249,7 @@ library TicketLib {
         _requireCallerOwnsTheWallet(draft, from, token, authority);
 
         ticketId = ticketIdOf(
+            draft.fromChainKey,
             ITickets.TicketKind.MOVE,
             draft.fromKey,
             draft.toKey,
@@ -258,6 +259,8 @@ library TicketLib {
             salt
         );
         if (_mayTakeTheHold(ticketId)) {
+            // Only the holder gives that money a destination: anyone else knows of it from the away token alone.
+            require(msg.sender == draft.fromIdentity, ErrorsLib.NotAuthorizedForWallet(msg.sender, from));
             // A take skips the ticket rules, but it is still an ask: counted against the identity's asks per window.
             ValidationStorage storage store = layout();
             _requireWithinTheAskRate(store, draft.fromIdentity);
@@ -482,10 +485,21 @@ library TicketLib {
         ITREXRegistry registry = _registryOf(token);
         require(registry.isWalletVerified(to), ErrorsLib.UnverifiedWallet(to));
         draft.toIdentity = address(registry.resolveIdentity(to));
+        _requireAnAgentKeepsTheOwner(draft, to);
 
         _requireRequestWithinTheFreeBalance(draft, from, token);
         _capAtWhatTheRulesAllow(draft, to, spender);
         require(draft.amountMax != 0, ErrorsLib.ZeroValue());
+    }
+
+    /// @dev An ask for a home wallet is the movement itself: its tokens burn without the holder acting again. So whoever
+    ///  is not that wallet may only move them between wallets of one identity. Moving them to somebody else is a
+    ///  forced transfer.
+    function _requireAnAgentKeepsTheOwner(Draft memory draft, bytes calldata to) private view {
+        bool aHomeWallet = draft.homeWallet != address(0);
+        bool askedByAnotherAddress = aHomeWallet && msg.sender != draft.homeWallet;
+        bool keepsTheOwner = draft.toIdentity == draft.fromIdentity;
+        require(!askedByAnotherAddress || keepsTheOwner, ErrorsLib.WalletsNotLinked(draft.homeWallet, to));
     }
 
     /// @dev The asked maximum must fit in what the sending wallet can still send: an away wallet's balance less what
@@ -621,6 +635,7 @@ library TicketLib {
             ticket.amountMax = approvedMax;
         }
         ticket.status = ITickets.TicketStatus.Open;
+        emit EventsLib.TicketApproved(ticketId, approvedMax);
     }
 
     /// @dev Sends a ticket, for anyone, see {ITickets-sendTicket}: the first send of a ticket the approver opened,
@@ -640,13 +655,14 @@ library TicketLib {
         _sendAgain(ticket, ticketId, to, spender, token);
     }
 
-    /// @dev The first send of a ticket the approver opened, at any time, toward the chain its first message goes to,
+    /// @dev The first send of a ticket the approver opened, toward the chain its first message goes to,
     ///  which must be open as at a request. A receiver's other away chain must only be unblocked: its route and peer
     ///  belong to the ask, and the ticket goes to the sender's chain. Sent at or after {waitingEndsAtOf}, it is also
     ///  the first ask for the receipt, so the ticket is cancelled only once that ask went unanswered. No receipt may
     ///  wait for it: one that came before the send answers no copy home sent, and is booked on hold once it can be. A
-    ///  home wallet's move out is burned onto hold and sent instead, as at a request with no approval module; until
-    ///  then it is cancelled once past its valid until, see {ITickets-cancelTickets}.
+    ///  home wallet's move out is burned onto hold and sent instead, as at a request with no approval module, and only
+    ///  before its valid until: an away token refuses a late ticket, but here home itself is the one that executes.
+    ///  From then on it can only be cancelled, see {ITickets-cancelTickets}.
     function _sendTheApprovedTicket(
         ValidationStorage storage store,
         ITickets.Ticket storage ticket,
@@ -663,6 +679,7 @@ library TicketLib {
         _requireNoReceiptWaitsForTheTicket(store, ticketId);
 
         if (fromHome) {
+            require(block.timestamp < ticket.validUntil, ErrorsLib.ValidationExpired(ticketId, ticket.validUntil));
             SecondHalfLib.moveOutFromHome(ticketId, to, token);
             return;
         }
@@ -953,8 +970,10 @@ library TicketLib {
     /// @dev The id of a ticket: a hash of the whole request, never of the block it is mined in. The same request
     ///  gets the same id in any block, so a ticket sent before a reorg keeps its id when the ask is mined again.
     ///  `requestedMax` is the maximum as asked: home narrows `amountMax` from the state of the block, so it is left
-    ///  out. `spenderKey` is {spenderKeyOf} the spender's envelope.
+    ///  out. `spenderKey` is {spenderKeyOf} the spender's envelope. The id starts with the first four bytes of the
+    ///  sender's chain key, so home refuses another chain's receipt under it even with no record of the ask.
     function ticketIdOf(
+        bytes32 fromChainKey,
         ITickets.TicketKind kind,
         bytes32 fromKey,
         bytes32 toKey,
@@ -963,7 +982,8 @@ library TicketLib {
         uint256 requestedMax,
         bytes32 salt
     ) internal pure returns (bytes32) {
-        return keccak256(abi.encode(kind, fromKey, toKey, spenderKey, amountMin, requestedMax, salt));
+        bytes32 requestHash = keccak256(abi.encode(kind, fromKey, toKey, spenderKey, amountMin, requestedMax, salt));
+        return bytes32(bytes4(fromChainKey)) | (requestHash >> 32);
     }
 
     /// @dev The key of a spender in a ticket id: `keccak256` of its envelope, zero when there is none, so the away
@@ -980,6 +1000,7 @@ library TicketLib {
         return keccak256(abi.encode(block.number, blockhash(block.number - 1), amountMax, validUntil));
     }
 
+    /// @dev The tickets' storage namespace. Assembly, since Solidity cannot point a storage reference at a slot.
     function layout() internal pure returns (ValidationStorage storage $) {
         assembly ("memory-safe") {
             $.slot := VALIDATION_STORAGE_LOCATION
@@ -1017,7 +1038,7 @@ library TicketLib {
         stored.validUntil = draft.validUntil;
         draft.askBlockHash = askBlockHashOf(draft.amountMax, draft.validUntil);
         stored.askBlockHash = draft.askBlockHash;
-        stored.stopWaitingAt = draft.validUntil + 4 * draft.waitingTime;
+        stored.stopWaitingAt = draft.validUntil + MessageTypesLib.WAITING_TIMES_FOR_LATE_MESSAGES * draft.waitingTime;
         stored.fromChainKey = draft.fromChainKey;
         stored.toChainKey = draft.toChainKey;
         stored.fromKey = draft.fromKey;
@@ -1147,8 +1168,8 @@ library TicketLib {
         ValidationStorage storage store = layout();
         uint256 perTicketCap = store.ticketLimits[chainKey].perTicketCap;
         FormerCap storage formerCap = store.formerPerTicketCaps[chainKey];
-        uint256 formerCapEndsAt =
-            uint256(formerCap.loweredAt) + LONGEST_VALIDITY_WINDOW + 4 * uint256(store.waitingTimes[chainKey]);
+        uint256 lateMessages = MessageTypesLib.WAITING_TIMES_FOR_LATE_MESSAGES * uint256(store.waitingTimes[chainKey]);
+        uint256 formerCapEndsAt = uint256(formerCap.loweredAt) + LONGEST_VALIDITY_WINDOW + lateMessages;
         bool formerCapInUse = block.timestamp < formerCapEndsAt && formerCap.perTicketCap > perTicketCap;
         if (formerCapInUse) return formerCap.perTicketCap;
         return perTicketCap;
@@ -1159,10 +1180,10 @@ library TicketLib {
     ///  - `WaitingForApproval`, `Open`: the ask's `amountMax`, reserved in the ledger's total, against both
     ///    identities unless both wallets are one identity's, and against the sender's away wallet on the token. An
     ///    open bring home is one identity's two wallets, so it holds its amount in the total and on its away wallet;
-    ///  - `OnHold`: `moved`, reserved in the ledger's total less what it carries of an earlier hold, against the
-    ///    receiver's identity when the money goes to the receiver and the two wallets are not one identity's, and as
-    ///    on hold forward from the chain it left when it goes to the receiver. Written by {reserveTheHold} once the destination is known, since the rules
-    ///    judge the receiver between the ask's release and this write;
+    ///  - `OnHold`: `moved`, reserved in the ledger's total less what it carries of an earlier hold, against both
+    ///    identities when the money goes to the receiver and the two wallets are not one identity's, and as on hold
+    ///    forward from the chain it left when it goes to the receiver. Written by {reserveTheHold} once the
+    ///    destination is known, since the rules judge the move between the ask's release and this write;
     ///  - `Cancelled`, `Done`: nothing.
     ///  The first two rows also count as one of the sender's identity's open tickets, see {ITickets-AskLimits}.
     ///  The release is read off the two rows, so it runs exactly once and is never skipped.
@@ -1183,11 +1204,14 @@ library TicketLib {
         ComplianceLedgerLib.Ledger storage ledger = ComplianceLedgerLib.layout();
         ledger.pendingTotal += _ownOnHold(ticket);
         if (_holdGoesForward(ticket)) ledger.onHoldForward[ticket.fromChainKey] += ticket.moved;
-        if (_holdReservesForTheReceiver(ticket)) ledger.pendingIn[ticket.toIdentity] += ticket.moved;
+        if (_holdReservesForBothIdentities(ticket)) {
+            ledger.pendingOut[ticket.fromIdentity] += ticket.moved;
+            ledger.pendingIn[ticket.toIdentity] += ticket.moved;
+        }
     }
 
     /// @dev Turns money on hold back toward its sender: the `OnHold` row is written again for the new destination,
-    ///  so nothing stays kept against the receiver. The halves sent so far went to the receiver, which judges their
+    ///  so nothing stays kept against either identity. The halves sent so far went to the receiver, which judges their
     ///  late answers.
     function turnTheHoldBack(ITickets.Ticket storage ticket) internal {
         _releaseTheHold(ticket);
@@ -1201,7 +1225,10 @@ library TicketLib {
         ComplianceLedgerLib.Ledger storage ledger = ComplianceLedgerLib.layout();
         ledger.pendingTotal -= _ownOnHold(ticket);
         if (_holdGoesForward(ticket)) ledger.onHoldForward[ticket.fromChainKey] -= ticket.moved;
-        if (_holdReservesForTheReceiver(ticket)) ledger.pendingIn[ticket.toIdentity] -= ticket.moved;
+        if (_holdReservesForBothIdentities(ticket)) {
+            ledger.pendingOut[ticket.fromIdentity] -= ticket.moved;
+            ledger.pendingIn[ticket.toIdentity] -= ticket.moved;
+        }
     }
 
     /// @dev The money on hold that is the hold's own: what it carries of an earlier hold's credit stays reserved in
@@ -1217,9 +1244,10 @@ library TicketLib {
         return goesToTheReceiver && ticket.written;
     }
 
-    /// @dev Whether the money on hold is kept against the receiver's identity: it goes forward, and the two wallets
-    ///  are not one identity's.
-    function _holdReservesForTheReceiver(ITickets.Ticket storage ticket) private view returns (bool) {
+    /// @dev Whether the money on hold is reserved against both identities: it goes forward, and the two wallets are not
+    ///  one identity's. The sender's position counts it until the move is done, so without its own row a rule on the
+    ///  sender would let the same tokens be promised out again.
+    function _holdReservesForBothIdentities(ITickets.Ticket storage ticket) private view returns (bool) {
         return _holdGoesForward(ticket) && !ticket.relocation;
     }
 
@@ -1274,6 +1302,7 @@ library TicketLib {
         return ITREXRegistry(address(IToken(token).identityRegistry()));
     }
 
+    /// @dev The key of the chain a wallet is on, read off its envelope.
     function _chainKeyOf(bytes calldata wallet) private pure returns (bytes32) {
         (bytes2 chainType, bytes memory chainReference,) = WalletKeyLib.parse(wallet);
         return MessageTypesLib.chainKey(chainType, chainReference);

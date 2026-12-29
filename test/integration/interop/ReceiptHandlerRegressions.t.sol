@@ -129,7 +129,7 @@ contract ReceiptHandlerRegressionsTest is InteropSuiteTest {
     /// @notice A receipt for a ticket home has no record of, a holder's ticket a home reorg dropped, stops nobody
     ///         else: another holder still asks to move on the same away chain, and its receipt lands.
     function test_askToMove_succeeds_forAnotherHolder_afterAReceiptForAnUnknownTicket() public {
-        bytes32 droppedTicket = keccak256("alice's ticket a home reorg dropped");
+        bytes32 droppedTicket = _unknownIdOf(polygon, "alice's ticket a home reorg dropped");
         MessageTypesLib.ReceiptMessage memory unknownReceipt =
             _settlementUnder(droppedTicket, aliceSat, bobSat, 95, keccak256("the dropped copy"));
         polygonBridge.relay(_liteSends(unknownReceipt));

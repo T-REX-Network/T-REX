@@ -161,7 +161,9 @@ abstract contract InteropSuiteTest is TREXSuiteTest {
         uint256 requestedMax,
         bytes32 salt
     ) internal pure returns (bytes32) {
+        (bytes2 chainType, bytes memory chainReference,) = WalletKeyLib.parse(from);
         return TicketLib.ticketIdOf(
+            MessageTypesLib.chainKey(chainType, chainReference),
             ITickets.TicketKind.MOVE,
             WalletKeyLib.canonicalKey(from),
             WalletKeyLib.canonicalKey(to),
@@ -170,6 +172,12 @@ abstract contract InteropSuiteTest is TREXSuiteTest {
             requestedMax,
             salt
         );
+    }
+
+    /// @dev An id home never wrote that names `fromChainKey` as its sender's chain, as every id of that chain does, see
+    ///  {TicketLib-ticketIdOf}.
+    function _unknownIdOf(bytes32 fromChainKey, string memory label) internal pure returns (bytes32) {
+        return bytes32(bytes4(fromChainKey)) | (keccak256(bytes(label)) >> 32);
     }
 
     /// @dev The receipt bridge the ticket `ticketId`, the first half of its move, is pinned to; zero when it never

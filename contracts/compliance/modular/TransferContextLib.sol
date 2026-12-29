@@ -119,8 +119,8 @@ library TransferContextLib {
     }
 
     /// @dev A move between chains that is done: the amount that moved, between two away wallets or between an away
-    ///  wallet and a home wallet, executed by the spender the ticket names. `kind` is `CROSS_CHAIN` for a move out of
-    ///  an away wallet, `DELEGATION` for a home wallet's move out and `RECALL` for a bring home. `fromChainKey` is the
+    ///  wallet and a home wallet, executed by the spender the ticket names. `kind` is `DELEGATION` for a home wallet's
+    ///  move out to its own identity, `RECALL` for a bring home and `CROSS_CHAIN` for any other. `fromChainKey` is the
     ///  chain the money left, see {IModule-TransferContext}'s `data`.
     function settlement(
         bytes32 fromChainKey,
