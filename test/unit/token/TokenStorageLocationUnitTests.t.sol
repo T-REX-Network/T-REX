@@ -97,7 +97,7 @@ contract TokenStorageLocationUnitTest is TokenBaseUnitTest {
     }
 
     /// @dev The ledger fields follow `decimals` in the T-REX namespace: awayBalance at 1, totalAwayBalance
-    ///      at 2. The native balance mapping lives in OpenZeppelin's own namespace and is not touched.
+    ///      at 5. The native balance mapping lives in OpenZeppelin's own namespace and is not touched.
     function testTREXTokenStorageAwayBalance() public {
         bytes memory wallet = InteroperableAddress.formatEvmV1(8453, user1);
         bytes32 bridgedSlot = bytes32(uint256(Utils.erc7201("erc3643.storage.TREXToken")) + 1);
@@ -107,30 +107,29 @@ contract TokenStorageLocationUnitTest is TokenBaseUnitTest {
         assertEq(token.awayBalanceOf(wallet), 77, "awayBalance is not at offset 1");
     }
 
-    /// @dev The develop version's bridged total at offset 2 is no longer used; the away balances' total is appended
-    ///      at offset 12, after the develop version's last field.
+    /// @dev The away balances' total sits at offset 5, after the reservations.
     function testTREXTokenStorageTotalAwayBalance() public {
-        bytes32 totalAwayBalanceSlot = _treXSlot(12);
+        bytes32 totalAwayBalanceSlot = _treXSlot(5);
         assertEq(uint256(vm.load(address(token), totalAwayBalanceSlot)), 0);
 
         vm.store(address(token), totalAwayBalanceSlot, bytes32(uint256(55)));
-        assertEq(token.totalAwayBalance(), 55, "totalAwayBalance is not at offset 12");
+        assertEq(token.totalAwayBalance(), 55, "totalAwayBalance is not at offset 5");
         assertEq(token.totalSupply(), 55, "totalSupply does not count the away balances");
     }
 
-    /// @dev The ledger keeps `onHold` (3), `totalOnHold` (4) and `reservedForTickets` (5) at the develop
-    ///      version's offsets; the delegation and recall fields that followed are kept unused.
+    /// @dev The ledger keeps `onHold` (2), `totalOnHold` (3) and `reservedForTickets` (4) after the away
+    ///      balances.
     function testTREXTokenStorageHoldsAndReservations() public {
         bytes32 ticketId = bytes32(uint256(7));
-        vm.store(address(token), keccak256(abi.encode(ticketId, _treXSlot(3))), bytes32(uint256(11)));
-        assertEq(token.onHoldOf(ticketId), 11, "onHold is not at offset 3");
+        vm.store(address(token), keccak256(abi.encode(ticketId, _treXSlot(2))), bytes32(uint256(11)));
+        assertEq(token.onHoldOf(ticketId), 11, "onHold is not at offset 2");
 
-        vm.store(address(token), _treXSlot(4), bytes32(uint256(12)));
-        assertEq(token.totalOnHold(), 12, "totalOnHold is not at offset 4");
+        vm.store(address(token), _treXSlot(3), bytes32(uint256(12)));
+        assertEq(token.totalOnHold(), 12, "totalOnHold is not at offset 3");
 
         bytes memory wallet = InteroperableAddress.formatEvmV1(8453, user1);
-        vm.store(address(token), keccak256(abi.encode(keccak256(wallet), _treXSlot(5))), bytes32(uint256(13)));
-        assertEq(token.reservedOf(wallet), 13, "reservedForTickets is not at offset 5");
+        vm.store(address(token), keccak256(abi.encode(keccak256(wallet), _treXSlot(4))), bytes32(uint256(13)));
+        assertEq(token.reservedOf(wallet), 13, "reservedForTickets is not at offset 4");
     }
 
     function _treXSlot(uint256 offset) private pure returns (bytes32) {

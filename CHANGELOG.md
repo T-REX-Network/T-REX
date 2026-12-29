@@ -171,30 +171,20 @@ All notable changes to this project will be documented in this file.
     half reverts unless 550,000 gas is left for that send (449,545 gas at most measured with the test bridge), so a
     receipt route needs a delivery gas limit of at least about 1,250,000 gas; measure it again with the production
     bridge.
-  - *Storage: every namespace keeps develop's slots and appends.* No field of the develop version moves:
-    `erc3643.storage.TransferValidation` (the compliance) keeps `defaultValidityWindow`, `reconciliationWindows`,
-    `issuancePaused`, `issuedValidations` (develop's `validations`), `awaitedTerms`, `parkedLegs` and `reportedLegs`
-    in slots 0 to 6, unused, and appends from slot 7 `validityWindows`, `waitingTimes`, `tickets` (the
-    `ITickets.Ticket` records, at slot 9), `waitingReceipts`, `receiptHashes`, `ticketLimits`, `blockedAwayChains`,
-    `measuredTimes`, `latestStopWaitingAt`, `asksPaused`, `askLimits`, `askLimitOverrides`, `identityAsks`,
-    `openBringHome`, `uncountedCreditFrom`, `ticketRouteVolumes`, `asksPausedOn` and `formerPerTicketCaps` (the
-    per-ticket cap each away chain had before it was lowered, and when).
-    `erc3643.storage.TREXMessaging` (the token) keeps every field at its slot and appends the new ones: `routes`
-    is read as `receiptRoutes` and `fastRoutes` as `ticketRoutes`, `pinnedRoutes`, `pinnedPeers` and
-    `inboundPaused` stay in slots 5 to 7 unused, and `pins` (one pin per half: its bridge, its peer's key, then
-    the peer itself), `awayReceiptBridges`,
-    `formerReceiptRoutes` and `hostileChangedAt` follow from slot 9.
-    `erc3643.storage.TREXToken` (the token) keeps `decimals` at slot 0, `bridgedBalance` as `awayBalance` at slot 1,
-    `inTransit` as `onHold` at slot 3 (now keyed by ticket id), `totalInTransit` as `totalOnHold` at slot 4 and
-    `reservedForValidations` as `reservedForTickets` at slot 5; `totalBridged` at slot 2 and `recalls`,
-    `lastRecallId`, `openRecall`, `settledProofs`, `lastDelegationId` and `delegations` at slots 6 to 11 stay unused;
-    `totalAwayBalance` (away balances only) is appended at slot 12 and `uncountedCredit`, each away wallet's
-    uncounted credit, at slot 13. Nothing reads the unused fields, so a develop proxy is upgraded only with no
-    validation, parked leg, recall or delegation open; an upgraded token starts with `totalAwayBalance` at zero and
-    needs it filled with develop's `totalBridged` less `totalInTransit` (no migration is written).
+  - *Storage: four namespaces change shape, with no migration.* No v5 proxy is deployed, so the fields the design no
+    longer uses are gone instead of kept: a proxy of an earlier v5 commit cannot be upgraded to this version, deploy a
+    new suite. The compliance's `erc3643.storage.TransferValidation` is replaced by `erc3643.storage.Tickets`, at
+    another slot, which starts with `validityWindows`, `waitingTimes` and `tickets` (the `ITickets.Ticket` records).
+    `erc3643.storage.TREXMessaging` (the token) reads `routes` as `receiptRoutes` and `fastRoutes` as `ticketRoutes`,
+    loses `pinnedRoutes`, `pinnedPeers` and `inboundPaused`, and gains `pins` (one pin per half: its bridge, its peer's
+    key, then the peer itself), `awayReceiptBridges`, `formerReceiptRoutes` and `hostileChangedAt`.
+    `erc3643.storage.TREXToken` (the token) reads `bridgedBalance` as `awayBalance`, `inTransit` as `onHold` (keyed by
+    ticket id), `totalInTransit` as `totalOnHold` and `reservedForValidations` as `reservedForTickets`, loses
+    `totalBridged`, `recalls`, `lastRecallId`, `openRecall`, `settledProofs`, `lastDelegationId` and `delegations`, and
+    gains `totalAwayBalance` (away balances only) and `uncountedCredit`, each away wallet's uncounted credit.
     The new
-    `erc3643.storage.AwayChainVolumeModule` belongs to a new module. `erc3643.storage.ComplianceLedger` keeps its
-    fields and appends `onHoldForward` and `reservedFrom` at its end; `IComplianceLedger` gains `onHoldForwardOf`
+    `erc3643.storage.AwayChainVolumeModule` belongs to a new module. `erc3643.storage.ComplianceLedger` loses its
+    unused gap field and gains `onHoldForward` and `reservedFrom` at its end; `IComplianceLedger` gains `onHoldForwardOf`
     and `reservedFromOf`, so its interface id changes. `TREXCompliance`, `TREXEligibility`, `TREXIdentityRegistryStorage`, `TREXAccessManager` and the other modules' namespaces are
     unchanged.
   - *Fixes to money on hold, receipts and wallets.* A short cancel that resumes once carried credit comes back
@@ -1207,8 +1197,7 @@ All notable changes to this project will be documented in this file.
     totalSupply` always holds and a debit the position cannot cover reverts. Removed: `positionGap`,
     `fixPosition` and its AccessManager row, the events `PositionUnresolved`, `PositionUnderflow` and
     `PositionFixed`, the errors `InsufficientPosition` and `FromAndToAreTheSame`. The ledger's `gap` field
-    becomes `__deprecatedGap`, so `ownerOf` keeps its slot in `erc3643.storage.ComplianceLedger` and a
-    deployed compliance proxy can be upgraded.
+    is gone from `erc3643.storage.ComplianceLedger`.
   - Nothing repairs a position any more. A debit that reverts means the invariant is broken, and the agent's
     calls on that identity revert with it; the fix is a compliance implementation upgrade.
   - `canTransfer` no longer refuses a recipient with no identity itself, since the token's `isVerified`

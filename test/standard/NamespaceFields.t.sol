@@ -194,34 +194,19 @@ contract NamespaceFieldsTest is Test {
 
         ledgerStorage.decimals = 18;
         ledgerStorage.awayBalance[KEY] = 11;
-        ledgerStorage.totalBridged = 12;
         ledgerStorage.onHold[bytes32(NUMBER)] = 13;
         ledgerStorage.totalOnHold = 14;
         ledgerStorage.reservedForTickets[KEY] = 15;
-        ledgerStorage.recalls[NUMBER] = bytes32(uint256(17));
-        ledgerStorage.lastRecallId = 18;
-        ledgerStorage.openRecall[KEY] = 19;
-        ledgerStorage.settledProofs[NUMBER] = bytes32(uint256(20));
-        ledgerStorage.lastDelegationId = 21;
-        ledgerStorage.delegations[NUMBER] = bytes32(uint256(22));
         ledgerStorage.totalAwayBalance = 23;
         ledgerStorage.uncountedCredit[KEY] = 16;
 
-        // The develop version's fields keep their slots, and the new fields are appended after them.
         assertEq(_word(_field(base, 0)), 18, "decimals");
         assertEq(_word(_entry(_field(base, 1), KEY)), 11, "awayBalance");
-        assertEq(_word(_field(base, 2)), 12, "totalBridged, no longer used");
-        assertEq(_word(_entry(_field(base, 3), bytes32(NUMBER))), 13, "onHold");
-        assertEq(_word(_field(base, 4)), 14, "totalOnHold, the former totalOnHold");
-        assertEq(_word(_entry(_field(base, 5), KEY)), 15, "reservedForTickets");
-        assertEq(_word(_entry(_field(base, 6), bytes32(NUMBER))), 17, "recalls, no longer used");
-        assertEq(_word(_field(base, 7)), 18, "lastRecallId, no longer used");
-        assertEq(_word(_entry(_field(base, 8), KEY)), 19, "openRecall, no longer used");
-        assertEq(_word(_entry(_field(base, 9), bytes32(NUMBER))), 20, "settledProofs, no longer used");
-        assertEq(_word(_field(base, 10)), 21, "lastDelegationId, no longer used");
-        assertEq(_word(_entry(_field(base, 11), bytes32(NUMBER))), 22, "delegations, no longer used");
-        assertEq(_word(_field(base, 12)), 23, "totalAwayBalance");
-        assertEq(_word(_entry(_field(base, 13), KEY)), 16, "uncountedCredit");
+        assertEq(_word(_entry(_field(base, 2), bytes32(NUMBER))), 13, "onHold");
+        assertEq(_word(_field(base, 3)), 14, "totalOnHold");
+        assertEq(_word(_entry(_field(base, 4), KEY)), 15, "reservedForTickets");
+        assertEq(_word(_field(base, 5)), 23, "totalAwayBalance");
+        assertEq(_word(_entry(_field(base, 6), KEY)), 16, "uncountedCredit");
     }
 
     function test_TREXMessaging() public {
@@ -237,9 +222,6 @@ contract NamespaceFieldsTest is Test {
         messagingStorage.received[ALICE][KEY] = true;
         messagingStorage.chains[KEY].chainType = 0xabcd;
         messagingStorage.chains[KEY].chainReference = hex"02";
-        messagingStorage.pinnedRoutes[bytes32(NUMBER)][KEY] = address(0xe);
-        messagingStorage.pinnedPeers[bytes32(NUMBER)][KEY] = bytes32(uint256(0xf));
-        messagingStorage.inboundPaused[KEY] = true;
         messagingStorage.pins[KEY].bridge = address(0x3);
         messagingStorage.pins[KEY].peerKey = bytes32(uint256(0x4));
         messagingStorage.pins[KEY].peer = hex"0b";
@@ -259,23 +241,19 @@ contract NamespaceFieldsTest is Test {
         bytes32 chain = _entry(_field(base, 4), KEY);
         assertEq(_word(_field(chain, 0)), 0xabcd, "chains.chainType");
         assertEq(_slot(_field(chain, 1)), _shortBytes(0x02), "chains.chainReference");
-        // The develop version's fields keep their slots, and the new fields are appended after them.
-        assertEq(_word(_entry(_entry(_field(base, 5), bytes32(NUMBER)), KEY)), 0xe, "pinnedRoutes");
-        assertEq(_word(_entry(_entry(_field(base, 6), bytes32(NUMBER)), KEY)), 0xf, "pinnedPeers");
-        assertEq(_word(_entry(_field(base, 7), KEY)), 1, "inboundPaused");
-        assertEq(_word(_entry(_field(base, 8), KEY)), 0x5, "ticketRoutes, the former fastRoutes");
-        bytes32 pin = _entry(_field(base, 9), KEY);
+        assertEq(_word(_entry(_field(base, 5), KEY)), 0x5, "ticketRoutes");
+        bytes32 pin = _entry(_field(base, 6), KEY);
         assertEq(_word(_field(pin, 0)), 0x3, "pins.bridge");
         assertEq(_word(_field(pin, 1)), 0x4, "pins.peerKey");
         assertEq(_slot(_field(pin, 2)), _shortBytes(0x0b), "pins.peer");
-        bytes32 awaySide = _entry(_entry(_field(base, 10), KEY), _key(ALICE));
+        bytes32 awaySide = _entry(_entry(_field(base, 7), KEY), _key(ALICE));
         assertEq(_word(_field(awaySide, 0)), 0x6, "awayReceiptBridges.chainSelector");
         assertEq(_slot(_field(awaySide, 1)), _shortBytes(0x07), "awayReceiptBridges.bridge");
-        bytes32 former = _entry(_field(base, 11), KEY);
+        bytes32 former = _entry(_field(base, 8), KEY);
         // bridge fills bytes 0 to 19, changedAt bytes 20 to 27.
         assertEq(_word(_field(former, 0)), 0x8 | (0x9 << 160), "formerReceiptRoutes.bridge and changedAt");
         assertEq(_slot(_field(former, 1)), _shortBytes(0x0a), "formerReceiptRoutes.peer");
-        assertEq(_word(_entry(_field(base, 12), KEY)), 0xd, "hostileChangedAt");
+        assertEq(_word(_entry(_field(base, 9), KEY)), 0xd, "hostileChangedAt");
     }
 
     function test_TREXAccessManager() public {
@@ -343,26 +321,19 @@ contract NamespaceFieldsTest is Test {
         assertEq(_word(_entry(_field(base, 0), _key(ALICE))), 11, "position");
         assertEq(_word(_entry(_field(base, 1), _key(ALICE))), 12, "pendingIn");
         assertEq(_word(_entry(_field(base, 2), _key(ALICE))), 13, "pendingOut");
-        assertEq(_word(_entry(_field(base, 4), _key(ALICE))), uint256(uint160(BOB)), "ownerOf");
-        assertEq(_word(_field(base, 5)), 14, "pendingTotal");
-        assertEq(_word(_entry(_field(base, 6), KEY)), 15, "onHoldForward");
-        assertEq(_word(_entry(_field(base, 7), KEY)), 16, "reservedFrom");
+        assertEq(_word(_entry(_field(base, 3), _key(ALICE))), uint256(uint160(BOB)), "ownerOf");
+        assertEq(_word(_field(base, 4)), 14, "pendingTotal");
+        assertEq(_word(_entry(_field(base, 5), KEY)), 15, "onHoldForward");
+        assertEq(_word(_entry(_field(base, 6), KEY)), 16, "reservedFrom");
     }
 
-    function test_TransferTicket() public {
-        bytes32 base = Utils.erc7201("erc3643.storage.TransferValidation");
+    function test_Tickets() public {
+        bytes32 base = Utils.erc7201("erc3643.storage.Tickets");
         TicketLib.TicketStorage storage ticketStorage;
         assembly ("memory-safe") {
             ticketStorage.slot := base
         }
 
-        ticketStorage.defaultValidityWindow = 1;
-        ticketStorage.reconciliationWindows[KEY] = 2;
-        ticketStorage.issuancePaused[KEY] = true;
-        ticketStorage.issuedValidations[KEY] = bytes32(uint256(4));
-        ticketStorage.awaitedTerms[KEY] = bytes32(uint256(5));
-        ticketStorage.parkedLegs[KEY] = bytes32(uint256(6));
-        ticketStorage.reportedLegs[KEY] = true;
         ticketStorage.validityWindows = ITickets.ValidityWindows({ onTicketRoute: 10, onReceiptRoute: 11 });
         ticketStorage.waitingTimes[KEY] = 12;
         _writeTicket(ticketStorage.tickets[bytes32(NUMBER)]);
@@ -392,46 +363,38 @@ contract NamespaceFieldsTest is Test {
         ticketStorage.asksPausedOn[KEY] = true;
         ticketStorage.formerPerTicketCaps[KEY] = TicketLib.FormerCap({ perTicketCap: 38, loweredAt: 39 });
 
-        // The develop version's fields keep their slots, and the new fields are appended after them.
-        assertEq(_word(_field(base, 0)), 1, "defaultValidityWindow, no longer used");
-        assertEq(_word(_entry(_field(base, 1), KEY)), 2, "reconciliationWindows, no longer used");
-        assertEq(_word(_entry(_field(base, 2), KEY)), 1, "issuancePaused, no longer used");
-        assertEq(_word(_entry(_field(base, 3), KEY)), 4, "issuedValidations, no longer used");
-        assertEq(_word(_entry(_field(base, 4), KEY)), 5, "awaitedTerms, no longer used");
-        assertEq(_word(_entry(_field(base, 5), KEY)), 6, "parkedLegs, no longer used");
-        assertEq(_word(_entry(_field(base, 6), KEY)), 1, "reportedLegs, no longer used");
         // Two uint64 fill bytes 0 to 15 of one slot.
-        assertEq(_word(_field(base, 7)), 10 | (11 << 64), "validityWindows");
-        assertEq(_word(_entry(_field(base, 8), KEY)), 12, "waitingTimes");
-        _assertTicket(_entry(_field(base, 9), bytes32(NUMBER)));
+        assertEq(_word(_field(base, 0)), 10 | (11 << 64), "validityWindows");
+        assertEq(_word(_entry(_field(base, 1), KEY)), 12, "waitingTimes");
+        _assertTicket(_entry(_field(base, 2), bytes32(NUMBER)));
 
-        bytes32 waitingSlot = _entry(_field(base, 10), KEY);
+        bytes32 waitingSlot = _entry(_field(base, 3), KEY);
         assertEq(_word(_field(waitingSlot, 0)), 31, "waitingReceipts.bodyHash");
         assertEq(_word(_field(waitingSlot, 1)), 32, "waitingReceipts.chainKey");
         assertEq(_word(_field(waitingSlot, 2)), uint256(uint160(ALICE)), "waitingReceipts.deliveredBy");
         assertEq(_word(_field(waitingSlot, 3)), 39, "waitingReceipts.peerKey");
         assertEq(_word(_field(waitingSlot, 4)), 40, "waitingReceipts.amount");
         assertEq(_word(_field(waitingSlot, 5)), 41, "waitingReceipts.arrivedAt");
-        assertEq(_word(_entry(_field(base, 11), KEY)), 35, "receiptHashes");
-        bytes32 limits = _entry(_field(base, 12), KEY);
+        assertEq(_word(_entry(_field(base, 4), KEY)), 35, "receiptHashes");
+        bytes32 limits = _entry(_field(base, 5), KEY);
         assertEq(_word(_field(limits, 0)), 36, "ticketLimits.perTicketCap");
         assertEq(_word(_field(limits, 1)), 37, "ticketLimits.perWindowCap");
-        assertEq(_word(_entry(_field(base, 13), KEY)), 1, "blockedAwayChains");
-        bytes32 times = _entry(_field(base, 14), KEY);
+        assertEq(_word(_entry(_field(base, 6), KEY)), 1, "blockedAwayChains");
+        bytes32 times = _entry(_field(base, 7), KEY);
         assertEq(_word(_field(times, 0)), 3 | (5 << 64) | (6 << 128), "measuredTimes");
         // latestStopWaitingAt fills bytes 0 to 7, asksPaused byte 8.
-        assertEq(_word(_field(base, 15)), 44 | (1 << 64), "latestStopWaitingAt and asksPaused");
-        assertEq(_word(_field(base, 16)), 45 | (46 << 32) | (47 << 64), "askLimits, the three counts");
-        assertEq(_word(_field(base, 17)), 48, "askLimits.smallestAmount");
-        assertEq(_word(_entry(_field(base, 18), _key(ALICE))), 49, "askLimitOverrides");
-        assertEq(_word(_entry(_field(base, 19), _key(ALICE))), 50 | (51 << 32) | (52 << 64), "identityAsks");
-        assertEq(_word(_entry(_field(base, 20), KEY)), 53, "openBringHome");
-        assertEq(_word(_entry(_field(base, 21), KEY)), 55, "uncountedCreditFrom");
-        bytes32 volume = _entry(_field(base, 22), KEY);
+        assertEq(_word(_field(base, 8)), 44 | (1 << 64), "latestStopWaitingAt and asksPaused");
+        assertEq(_word(_field(base, 9)), 45 | (46 << 32) | (47 << 64), "askLimits, the three counts");
+        assertEq(_word(_field(base, 10)), 48, "askLimits.smallestAmount");
+        assertEq(_word(_entry(_field(base, 11), _key(ALICE))), 49, "askLimitOverrides");
+        assertEq(_word(_entry(_field(base, 12), _key(ALICE))), 50 | (51 << 32) | (52 << 64), "identityAsks");
+        assertEq(_word(_entry(_field(base, 13), KEY)), 53, "openBringHome");
+        assertEq(_word(_entry(_field(base, 14), KEY)), 55, "uncountedCreditFrom");
+        bytes32 volume = _entry(_field(base, 15), KEY);
         assertEq(_word(_field(volume, 0)), 56, "ticketRouteVolumes.windowStart");
         assertEq(_word(_field(volume, 1)), 57, "ticketRouteVolumes.amount");
-        assertEq(_word(_entry(_field(base, 23), KEY)), 1, "asksPausedOn");
-        bytes32 formerCap = _entry(_field(base, 24), KEY);
+        assertEq(_word(_entry(_field(base, 16), KEY)), 1, "asksPausedOn");
+        bytes32 formerCap = _entry(_field(base, 17), KEY);
         assertEq(_word(_field(formerCap, 0)), 38, "formerPerTicketCaps.perTicketCap");
         assertEq(_word(_field(formerCap, 1)), 39, "formerPerTicketCaps.loweredAt");
     }

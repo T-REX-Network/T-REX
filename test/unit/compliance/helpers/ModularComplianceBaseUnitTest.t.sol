@@ -115,7 +115,7 @@ abstract contract ModularComplianceBaseUnitTest is AccessManagerHelper {
     }
 
     /// @dev The issued ask block hash of `id`, read straight off the compliance's storage so that building a leg
-    ///  makes no call and consumes neither a prank nor an expected emit. `tickets` is the namespace's fourth
+    ///  makes no call and consumes neither a prank nor an expected emit. `tickets` is the namespace's third
     ///  field and `askBlockHash` the record's first.
     function _issuedAskBlockHash(bytes32 id) internal view returns (bytes32) {
         return vm.load(address(mc), _ticketSlot(id));
@@ -129,11 +129,11 @@ abstract contract ModularComplianceBaseUnitTest is AccessManagerHelper {
         validUntil = uint64(uint256(vm.load(address(mc), bytes32(uint256(recordSlot) + 3))));
     }
 
-    /// @dev The first slot of the record of `id`: `tickets` is the namespace's tenth field, after the develop
-    ///  version's seven kept unused, the validity windows and the waiting times.
+    /// @dev The first slot of the record of `id`: `tickets` is the namespace's third field, after the validity
+    ///  windows and the waiting times.
     function _ticketSlot(bytes32 id) private pure returns (bytes32) {
-        bytes32 base = 0x518dcda4927033bd42da8dd6047b92b4a950cebbc5bdd8461a5e9bb9c0545400;
-        return keccak256(abi.encode(id, uint256(base) + 9));
+        bytes32 base = 0x80943493bbde4896761d4d5e7135b52c400e1b6ab8364b201399f8019ba12800;
+        return keccak256(abi.encode(id, uint256(base) + 2));
     }
 
     /// @dev The request sent with the last salt was refused: nothing was recorded under its id.

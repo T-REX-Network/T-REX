@@ -191,7 +191,7 @@ contract TicketsSettingsUnitTest is ModularComplianceBaseUnitTest {
 
     // ==== .supportsInterface and storage Tests ====
 
-    function test_supportsInterface_Success_WhenQueriedForITransferValidation() public view {
+    function test_supportsInterface_Success_WhenQueriedForITickets() public view {
         assertTrue(mc.supportsInterface(type(ITickets).interfaceId));
     }
 
@@ -204,14 +204,13 @@ contract TicketsSettingsUnitTest is ModularComplianceBaseUnitTest {
 
     /// @notice The namespace sits where its derivation says, apart from the compliance's own storage.
     function test_storageLocation_Success_WhenDerivedFromTheNamespace() public {
-        bytes32 slot = keccak256(abi.encode(uint256(keccak256("erc3643.storage.TransferValidation")) - 1))
-            & ~bytes32(uint256(0xff));
+        bytes32 slot =
+            keccak256(abi.encode(uint256(keccak256("erc3643.storage.Tickets")) - 1)) & ~bytes32(uint256(0xff));
 
         mc.setValidityWindows(15 minutes, 25 minutes);
 
-        // The validity windows follow the develop version's seven fields, kept unused.
-        bytes32 validityWindowsSlot = bytes32(uint256(slot) + 7);
-        assertEq(uint256(vm.load(address(mc), validityWindowsSlot)), 15 minutes | (25 minutes << 64));
+        // The validity windows are the namespace's first field.
+        assertEq(uint256(vm.load(address(mc), slot)), 15 minutes | (25 minutes << 64));
     }
 
     function test_views_Success_WhenNothingWasIssued() public view {

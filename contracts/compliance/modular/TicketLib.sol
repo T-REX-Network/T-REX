@@ -87,31 +87,15 @@ import { IModule } from "./modules/IModule.sol";
  * answer of an approval; the ask for the receipt; and the table of what each ticket state keeps reserved, {moveTo}.
  *
  * That is storage writes and ABI encoding the compliance would otherwise carry, and it is what kept it over
- * EIP-170. The compliance reaches it by DELEGATECALL, so the storage is its own namespaces at the slots they
- * always had, the token and the modules see the compliance as their caller, and every event is the
- * compliance's. What happens once an away token executed, or never did, is {ReceiptLib}.
+ * EIP-170. The compliance reaches it by DELEGATECALL, so the storage is its own namespaces, the token and the
+ * modules see the compliance as their caller, and every event is the compliance's. What happens once an away token executed, or never did, is {ReceiptLib}.
  */
 library TicketLib {
 
     using EnumerableSet for EnumerableSet.AddressSet;
 
-    /// @custom:storage-location erc7201:erc3643.storage.TransferValidation
+    /// @custom:storage-location erc7201:erc3643.storage.Tickets
     struct TicketStorage {
-        /// No longer used, as the six fields after it: kept so the fields after them keep the slots an upgraded
-        /// compliance already has. The develop version's validity window.
-        uint64 defaultValidityWindow;
-        /// No longer used: the develop version's reconciliation windows.
-        mapping(bytes32 chainKey => uint64 window) reconciliationWindows;
-        /// No longer used: the develop version's issuance pause per chain.
-        mapping(bytes32 chainKey => bool paused) issuancePaused;
-        /// No longer used: the develop version's validations, whose shape the tickets do not share.
-        mapping(bytes32 validationId => bytes32 retired) issuedValidations;
-        /// No longer used: the develop version's terms of a validation awaiting approval.
-        mapping(bytes32 validationId => bytes32 retired) awaitedTerms;
-        /// No longer used: the develop version's parked legs.
-        mapping(bytes32 validationId => bytes32 retired) parkedLegs;
-        /// No longer used: the develop version's consumed deliveries.
-        mapping(bytes32 deliveryKey => bool consumed) reportedLegs;
         /// Added to the ask's timestamp to compute `validUntil`, per the route the ticket travels. Zero blocks asks.
         ITickets.ValidityWindows validityWindows;
         /// The waiting time of each away chain. Zero blocks asks from that chain.
@@ -191,9 +175,9 @@ library TicketLib {
     ///  A product bound, not a sizing result: one day until the owner gives another.
     uint64 internal constant LONGEST_VALIDITY_WINDOW = 1 days;
 
-    // keccak256(abi.encode(uint256(keccak256("erc3643.storage.TransferValidation")) - 1)) & ~bytes32(uint256(0xff));
-    bytes32 private constant VALIDATION_STORAGE_LOCATION =
-        0x518dcda4927033bd42da8dd6047b92b4a950cebbc5bdd8461a5e9bb9c0545400;
+    // keccak256(abi.encode(uint256(keccak256("erc3643.storage.Tickets")) - 1)) & ~bytes32(uint256(0xff));
+    bytes32 private constant TICKET_STORAGE_LOCATION =
+        0x80943493bbde4896761d4d5e7135b52c400e1b6ab8364b201399f8019ba12800;
 
     /// @dev What issuance works out before the first write, in memory so the flow stays one function.
     struct Draft {
@@ -1003,7 +987,7 @@ library TicketLib {
     /// @dev The tickets' storage namespace. Assembly, since Solidity cannot point a storage reference at a slot.
     function layout() internal pure returns (TicketStorage storage $) {
         assembly ("memory-safe") {
-            $.slot := VALIDATION_STORAGE_LOCATION
+            $.slot := TICKET_STORAGE_LOCATION
         }
     }
 

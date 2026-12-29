@@ -1004,7 +1004,7 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
     /// @dev The ledger's reserved total, read from its `erc3643.storage.ComplianceLedger` namespace: it has no view.
     function _reservedTotal() private view returns (uint256) {
         bytes32 base = Utils.erc7201("erc3643.storage.ComplianceLedger");
-        uint256 pendingTotalField = 5;
+        uint256 pendingTotalField = 4;
         return uint256(vm.load(address(boundCompliance), bytes32(uint256(base) + pendingTotalField)));
     }
 
