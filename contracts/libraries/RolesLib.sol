@@ -81,7 +81,8 @@ library RolesLib {
         SUITE_ADMIN,
         IRS_BINDER,
         IRS_WRITER,
-        COMPLIANCE_MANAGER
+        COMPLIANCE_MANAGER,
+        AWAY_CHAIN_ATTESTER
     }
 
     // ---- Platform roles: factory, implementation authority and identity factory governance ----

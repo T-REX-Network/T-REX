@@ -136,7 +136,8 @@ All notable changes to this project will be documented in this file.
     sender itself, asks too) and brings home (`bringHome`). The agent pauser blocks and unblocks an away chain and
     refuses a waiting receipt. The compliance manager sets the validity windows, waiting times, measured times, ask
     limits, the pause of asks and the ticket caps. The identity manager sets and closes routes and sets peers on the
-    token, a hostile peer's replacement included, and closes by hand on the compliance. The interop manager trusts and
+    token, a hostile peer's replacement included. A new role, `AWAY_CHAIN_ATTESTER` (appointed by `SUITE_ADMIN`, last in
+    `RolesLib.Role`), closes by hand on the compliance: grant it with an execution delay. The interop manager trusts and
     distrusts bridges.
     Asking for a receipt, cancelling a ticket, sending a second half again, cancelling money on hold and applying a
     waiting receipt are open to anyone. `VALIDATION_KEEPER` is deleted from `RolesLib.Role` and from the access

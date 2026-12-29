@@ -593,7 +593,7 @@ contract TREXAccessManagerUnitTest is Test {
         _assertRow(target, compliance, ITickets.blockAwayChain.selector, domainId, RolesLib.Role.AGENT_PAUSER);
         _assertRow(target, compliance, ITickets.unblockAwayChain.selector, domainId, RolesLib.Role.AGENT_PAUSER);
         _assertRow(target, compliance, ITickets.refuseWaitingReceipt.selector, domainId, RolesLib.Role.AGENT_PAUSER);
-        _assertRow(target, compliance, ITickets.closeByHand.selector, domainId, RolesLib.Role.IDENTITY_MANAGER);
+        _assertRow(target, compliance, ITickets.closeByHand.selector, domainId, RolesLib.Role.AWAY_CHAIN_ATTESTER);
         // Who hands out which role
         _assertAdmin(target, domainId, RolesLib.Role.AGENT, RolesLib.Role.AGENT_ADMIN);
         _assertAdmin(target, domainId, RolesLib.Role.AGENT_MINTER, RolesLib.Role.AGENT_ADMIN);
@@ -607,6 +607,7 @@ contract TREXAccessManagerUnitTest is Test {
         _assertAdmin(target, domainId, RolesLib.Role.TOKEN_MANAGER, RolesLib.Role.SUITE_ADMIN);
         _assertAdmin(target, domainId, RolesLib.Role.IDENTITY_MANAGER, RolesLib.Role.SUITE_ADMIN);
         _assertAdmin(target, domainId, RolesLib.Role.COMPLIANCE_MANAGER, RolesLib.Role.SUITE_ADMIN);
+        _assertAdmin(target, domainId, RolesLib.Role.AWAY_CHAIN_ATTESTER, RolesLib.Role.SUITE_ADMIN);
         assertEq(target.getRoleAdmin(RolesLib.forDomain(domainId, RolesLib.Role.OWNER)), ADMIN_ROLE);
         assertEq(target.getRoleAdmin(RolesLib.forDomain(domainId, RolesLib.Role.SUITE_ADMIN)), ADMIN_ROLE);
         assertEq(target.getRoleAdmin(RolesLib.forDomain(domainId, RolesLib.Role.AGENT_ADMIN)), ADMIN_ROLE);

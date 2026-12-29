@@ -268,6 +268,7 @@ abstract contract AccessManagerHelper is Test {
     function _grantManagerRoles(address account) internal {
         suiteManager.grantRole(_role(RolesLib.Role.TOKEN_MANAGER), account, NO_EXECUTION_DELAY);
         suiteManager.grantRole(_role(RolesLib.Role.IDENTITY_MANAGER), account, NO_EXECUTION_DELAY);
+        suiteManager.grantRole(_role(RolesLib.Role.AWAY_CHAIN_ATTESTER), account, NO_EXECUTION_DELAY);
         _grantComplianceManagerRole(account);
     }
 

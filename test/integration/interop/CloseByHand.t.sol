@@ -2,12 +2,14 @@
 pragma solidity 0.8.30;
 
 import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
+import { IAccessManager } from "@openzeppelin/contracts/access/manager/IAccessManager.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 
 import { ITickets } from "contracts/compliance/modular/ITickets.sol";
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 import { EventsLib } from "contracts/libraries/EventsLib.sol";
 import { MessageTypesLib } from "contracts/libraries/MessageTypesLib.sol";
+import { RolesLib } from "contracts/libraries/RolesLib.sol";
 import { WalletKeyLib } from "contracts/libraries/WalletKeyLib.sol";
 
 import { HoldsSuiteTest } from "test/integration/helpers/HoldsSuiteTest.sol";
@@ -927,6 +929,43 @@ contract CloseByHandTest is HoldsSuiteTest {
         vm.prank(stranger);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, stranger));
         boundCompliance.closeByHand(ticketId, bobSat, _reading(uint64(block.timestamp)));
+    }
+
+    /// @notice The key that closes routes does not attest what a closed chain stored.
+    function test_closeByHand_reverts_when_theCallerOnlyClosesRoutes() public {
+        address routeCloser = makeAddr("routeCloser");
+        suiteManager.grantRole(_role(RolesLib.Role.IDENTITY_MANAGER), routeCloser, NO_EXECUTION_DELAY);
+        bytes32 ticketId = _requestValidation(address(aliceIdentity), aliceSat, bobSat, FOUR, FOUR);
+        vm.startPrank(routeCloser);
+        token.closeReceiptRoute(polygon);
+
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, routeCloser));
+        boundCompliance.closeByHand(ticketId, bobSat, _reading(uint64(block.timestamp)));
+        vm.stopPrank();
+    }
+
+    /// @notice With an execution delay on the grant, a close by hand is scheduled first and runs only once the delay has
+    ///         passed: the team has that time to check the read.
+    function test_closeByHand_waitsForTheExecutionDelay_whenTheRoleIsGrantedWithOne() public {
+        address closer = makeAddr("closer");
+        uint32 executionDelay = 1 hours;
+        suiteManager.grantRole(_role(RolesLib.Role.AWAY_CHAIN_ATTESTER), closer, executionDelay);
+        bytes32 ticketId = _requestValidation(address(aliceIdentity), aliceSat, bobSat, FOUR, FOUR);
+        _closeEvmChain(token, POLYGON);
+        uint64 awayClockTime = boundCompliance.ticketOf(ticketId).validUntil + 1 days;
+        bytes memory close = abi.encodeCall(ITickets.closeByHand, (ticketId, bobSat, _reading(awayClockTime)));
+        bytes32 operationId = suiteManager.hashOperation(closer, address(boundCompliance), close);
+
+        vm.startPrank(closer);
+        suiteManager.schedule(address(boundCompliance), close, 0);
+        vm.expectRevert(abi.encodeWithSelector(IAccessManager.AccessManagerNotReady.selector, operationId));
+        suiteManager.execute(address(boundCompliance), close);
+
+        vm.warp(block.timestamp + executionDelay);
+        suiteManager.execute(address(boundCompliance), close);
+        vm.stopPrank();
+
+        assertEq(uint8(boundCompliance.statusOf(ticketId)), uint8(ITickets.TicketStatus.Cancelled));
     }
 
     /// @notice Close by hand minted the money back at home. The honest answer that the half expired then lands late: it

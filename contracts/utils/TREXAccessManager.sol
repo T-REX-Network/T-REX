@@ -400,9 +400,10 @@ contract TREXAccessManager is AccessManagerUpgradeable {
         _setTargetFunctionRole(compliance, ITickets.refuseWaitingReceipt.selector, pauserRole);
 
         // Closing by hand what waits on an away chain whose receipt route is closed, from a read of that chain the
-        // caller attests: the role that closes a dead chain's route on the token.
-        uint64 identityManagerRole = RolesLib.forDomain(domainId, RolesLib.Role.IDENTITY_MANAGER);
-        _setTargetFunctionRole(compliance, ITickets.closeByHand.selector, identityManagerRole);
+        // caller attests. Its own role: whoever attests the read is not the one who closes the route, and the grant
+        // can carry an execution delay that holds back nothing else.
+        uint64 awayChainAttesterRole = RolesLib.forDomain(domainId, RolesLib.Role.AWAY_CHAIN_ATTESTER);
+        _setTargetFunctionRole(compliance, ITickets.closeByHand.selector, awayChainAttesterRole);
     }
 
     /// @dev Who hands out which role. The key that appoints never acts: `AGENT_ADMIN` and `SUITE_ADMIN` open
@@ -426,6 +427,7 @@ contract TREXAccessManager is AccessManagerUpgradeable {
         _setRoleAdmin(RolesLib.forDomain(domainId, RolesLib.Role.TOKEN_MANAGER), suiteAdminRole);
         _setRoleAdmin(RolesLib.forDomain(domainId, RolesLib.Role.IDENTITY_MANAGER), suiteAdminRole);
         _setRoleAdmin(RolesLib.forDomain(domainId, RolesLib.Role.COMPLIANCE_MANAGER), suiteAdminRole);
+        _setRoleAdmin(RolesLib.forDomain(domainId, RolesLib.Role.AWAY_CHAIN_ATTESTER), suiteAdminRole);
     }
 
     function _getDomainStorage() private pure returns (DomainStorage storage domainStorage) {

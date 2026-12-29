@@ -412,6 +412,11 @@ that chain (`closeByHand`, see "When a half is never answered"): an open move is
 blocked, everything else once the block is lifted. A distrusted gateway alone does not close a route: no ticket of
 that chain is cancelled then, and only `closeReceiptRoute` opens close by hand.
 
+Close by hand has its own role, `AWAY_CHAIN_ATTESTER`: its holder attests what a final block of the closed chain says,
+so it must not be the one who closes the route. Nobody holds it at setup. The day a chain dies, the issuer grants it to
+another key than the identity manager's, with an AccessManager execution delay long enough for the team to check the
+read, and cancel it if it is false, before it runs.
+
 Threat model, stated plainly. A trusted gateway, or the registered peer behind it, can stop its own chain's inbound
 with one bad receipt, and a receipt can do little more: it is applied as it happened on its own chain, bounded by
 `requestedMax` and the per-ticket cap on older terms, and a receipt for an id the token never issued is put on hold
@@ -426,7 +431,7 @@ distrust its gateway.
 | block an away chain, `blockAwayChain` on the compliance | applying one chain's receipts (they wait at home); move outs, bring homes, new tickets and asks for receipts toward it; cancels of its tickets on home's clock, and every close by hand on it but an open move's | the pauser; the compliance itself on a bad receipt from that chain or a receipt that breaks its terms | the pauser, `unblockAwayChain` |
 | asks paused, `setAsksPaused(chainKey, true)` on the compliance | new asks that involve that chain, as the sender's or the receiver's; zero pauses every new ask; receipts, asks for receipts and cancels go on (`AsksPaused`) | the compliance manager | the compliance manager, `setAsksPaused(chainKey, false)` |
 | hostile peer replaced, `setPeer(chainKey, peer, true)` | asks, ticket sends, asks for receipts and cancels for one away chain, for four of its waiting times (`HostileChangeNotOver`); receipts still land, halves and bring homes still go out | the identity manager | nobody: it ends by itself at `hostileChangeEndsAt` |
-| receipt route close, `closeReceiptRoute` | every send toward one chain and every message from it, a receipt of a half already sent included (`ChainNotOpen`); they stay deliverable and land once a route is set again; no ticket toward that chain is cancelled on home's clock meanwhile: the identity manager closes it by hand, `closeByHand` on the compliance, from a read of that chain's stored receipt and clock in one final block | the identity manager | the identity manager, `setReceiptRoute` with a receipt bridge |
+| receipt route close, `closeReceiptRoute` | every send toward one chain and every message from it, a receipt of a half already sent included (`ChainNotOpen`); they stay deliverable and land once a route is set again; no ticket toward that chain is cancelled on home's clock meanwhile: the `AWAY_CHAIN_ATTESTER` closes it by hand, `closeByHand` on the compliance, from a read of that chain's stored receipt and clock in one final block | the identity manager | the identity manager, `setReceiptRoute` with a receipt bridge |
 | bridge distrust, `setTrustedGateway(bridge, false, 0)` on `TrustedGatewayRegistry` | every message through that bridge, pinned or not, for every token; no ticket whose receipt route it is is cancelled on home's clock meanwhile: the route is closed, then the ticket is closed by hand from a read of its chain | the registry's interop manager | never: a distrusted bridge is never trusted again, so the receipt route is set to a new receipt bridge |
 
 Before lifting the token pause or the block of a chain, the operator refuses the receipts that waited and should
