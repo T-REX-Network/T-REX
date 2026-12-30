@@ -401,7 +401,7 @@ Removing a receipt bridge that is already removed changes nothing and emits `Rec
 
 ## What the home chain does with a Lite that breaks a rule
 
-| Broken rule | Reference-chain reaction |
+| Broken rule | What the home chain does |
 |---|---|
 | 3, 7: another receipt for a half that already has one, applied or waiting | `ReceiptRefused` (`AnotherBody`), consumed, nothing applied, the compliance blocks that away chain (`blockAwayChain`) |
 | the receipt home holds for a half, delivered again byte for byte (a bridge redelivery, or the Lite resending its receipt) | `ReceiptDuplicate`, consumed, nothing applied, nothing blocked; a chain blocked over the first delivery and reopened stays open |

@@ -341,9 +341,7 @@ contract CrossChainFaultsInvariants is DelegationRecallInvariants {
 
         assertFalse(reorgMissedTheFinalState);
         assertEq(
-            token.awayBalanceOf(satellites[0]),
-            STARTING_AWAY_BALANCE,
-            "the reference chain no longer counts the move out"
+            token.awayBalanceOf(satellites[0]), STARTING_AWAY_BALANCE, "the home chain no longer counts the move out"
         );
         assertEq(lite.balanceOf(satellites[0]), STARTING_AWAY_BALANCE + 100, "the satellite still holds it");
         vm.expectRevert();
@@ -365,7 +363,7 @@ contract CrossChainFaultsInvariants is DelegationRecallInvariants {
         _reorg();
 
         assertFalse(reorgMissedTheFinalState);
-        assertEq(token.balanceOf(bob), bobBalance, "the reorg went back: what the reference chain did since is gone");
+        assertEq(token.balanceOf(bob), bobBalance, "the reorg went back: what the home chain did since is gone");
         assertEq(
             lite.balanceOf(satellites[0]), STARTING_AWAY_BALANCE + 100, "replayed on the satellite after the reorg"
         );
@@ -378,7 +376,7 @@ contract CrossChainFaultsInvariants is DelegationRecallInvariants {
         invariant_MF2_noSatelliteHoldsWhatTheHomeChainDoesNotCount();
     }
 
-    /// @notice A reference-chain receipt in the reorged window is undone, and the message can be delivered again.
+    /// @notice A receipt home took in the reorged window is undone, and the message can be delivered again.
     function test_aReceiptReceivedInTheReorgedWindowIsDeliveredAgain() public {
         this.moveOut(0, 100);
         this.finalize();

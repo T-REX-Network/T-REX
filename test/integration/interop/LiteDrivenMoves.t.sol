@@ -51,7 +51,7 @@ import { InteropSuiteTest } from "test/integration/helpers/InteropSuiteTest.sol"
 import { ERC7786GatewayMock } from "test/integration/mocks/ERC7786GatewayMock.sol";
 import { SatelliteLiteMock } from "test/integration/mocks/SatelliteLiteMock.sol";
 
-/// @dev The reference chain run against Lites that follow `docs/satellite-lite.md`: every inbound message is produced
+/// @dev The home chain run against Lites that follow `docs/satellite-lite.md`: every inbound message is produced
 ///      by a Lite acting on what the token sent it, never hand-built. Each receipt bridge mock carries both directions
 ///      of one chain and is the token's receipt bridge there; each Lite is the token's registered peer. Polygon's Lite
 ///      also has an away ticket bridge, which the token takes as its ticket bridge only where a test sets it.
