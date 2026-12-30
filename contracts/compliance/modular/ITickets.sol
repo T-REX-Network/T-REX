@@ -173,7 +173,8 @@ interface ITickets {
     enum ReceiptRefusal {
         /// A second, different body under one half, applied or waiting.
         AnotherBody,
-        /// It comes from a chain that is not the one the half or the ticket went to, or its sender is not on it.
+        /// It comes from a chain that is not the one the half or the ticket went to, or its sender is not on it, or it
+        /// is a first half whose id is another chain's.
         WrongChain,
         /// It names wallets that are not the ticket's or the second half's, or a receiver that is not a wallet.
         WrongWallets,
