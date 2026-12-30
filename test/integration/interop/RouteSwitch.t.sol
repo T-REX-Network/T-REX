@@ -49,7 +49,7 @@ import { MessageTypesLib } from "contracts/libraries/MessageTypesLib.sol";
 import { InteropSuiteTest } from "test/integration/helpers/InteropSuiteTest.sol";
 import { ERC7786GatewayMock } from "test/integration/mocks/ERC7786GatewayMock.sol";
 
-/// @dev Each half is pinned to the receipt route and the peer it left through. An issuer changing an away chain's
+/// @dev Each half is pinned to the receipt bridge and the peer it left through. An issuer changing an away chain's
 ///      receipt bridge sends new tickets through the new one; a receipt for a half already in flight is taken from
 ///      its pinned pair or from the current one, so the change never strands it.
 ///      The tickets here are sent by the token alone, never written by the compliance, so every receipt that passes
@@ -91,7 +91,7 @@ contract RouteSwitchTest is InteropSuiteTest {
 
     function _dispatch(bytes32 ticketId) private {
         vm.prank(compliance);
-        token.sendOnTicketRoute(satellite, ticketId, ticketBody);
+        token.sendOnTicketBridge(satellite, ticketId, ticketBody);
     }
 
     function _receiptFrom(ERC7786GatewayMock gateway, bytes32 ticketId) private returns (uint256) {
@@ -124,7 +124,7 @@ contract RouteSwitchTest is InteropSuiteTest {
     /* ----- The old leg ----- */
 
     function testTheSwitchIsInPlace() public view {
-        assertEq(token.receiptRouteFor(satellite), address(newGateway));
+        assertEq(token.receiptBridgeFor(satellite), address(newGateway));
         assertEq(_pinnedBridgeOf(inFlight), address(oldGateway));
     }
 

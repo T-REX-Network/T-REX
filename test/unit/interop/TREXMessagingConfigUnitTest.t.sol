@@ -130,12 +130,12 @@ contract TREXMessagingConfigUnitTest is TokenBaseUnitTest {
         vm.expectEmit(true, false, false, true, address(token));
         emit EventsLib.ChainRegistered(evmChain, evmType, evmRef);
         vm.expectEmit(true, true, false, true, address(token));
-        emit EventsLib.ReceiptRouteSet(evmChain, trustedGateway, awayChainSelector, awayReceiptBridge);
+        emit EventsLib.ReceiptBridgeSet(evmChain, trustedGateway, awayChainSelector, awayReceiptBridge);
 
         vm.prank(identityManager);
-        token.setReceiptRoute(evmType, evmRef, trustedGateway, awayChainSelector, awayReceiptBridge);
+        token.setReceiptBridge(evmType, evmRef, trustedGateway, awayChainSelector, awayReceiptBridge);
 
-        assertEq(token.receiptRouteFor(evmChain), trustedGateway);
+        assertEq(token.receiptBridgeFor(evmChain), trustedGateway);
         assertTrue(token.isChainOpen(evmChain));
 
         (bytes2 chainType, bytes memory chainReference) = token.chainOf(evmChain);
@@ -145,10 +145,10 @@ contract TREXMessagingConfigUnitTest is TokenBaseUnitTest {
 
     function testChainIsRegisteredOnce() public {
         vm.startPrank(identityManager);
-        token.setReceiptRoute(evmType, evmRef, trustedGateway, awayChainSelector, awayReceiptBridge);
+        token.setReceiptBridge(evmType, evmRef, trustedGateway, awayChainSelector, awayReceiptBridge);
 
         vm.recordLogs();
-        token.setReceiptRoute(evmType, evmRef, trustedGateway, awayChainSelector, awayReceiptBridge);
+        token.setReceiptBridge(evmType, evmRef, trustedGateway, awayChainSelector, awayReceiptBridge);
         vm.stopPrank();
 
         Vm.Log[] memory logs = vm.getRecordedLogs();
@@ -160,72 +160,72 @@ contract TREXMessagingConfigUnitTest is TokenBaseUnitTest {
     function testSetRouteRevertsOnAnEmptyChainReference() public {
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.InvalidChainReference.selector, evmType, bytes("")));
         vm.prank(identityManager);
-        token.setReceiptRoute(evmType, "", trustedGateway, awayChainSelector, awayReceiptBridge);
+        token.setReceiptBridge(evmType, "", trustedGateway, awayChainSelector, awayReceiptBridge);
     }
 
     /// @dev A gateway derives the chain from a minimal big-endian id; a padded one would never match it.
     function testSetRouteRevertsOnAPaddedEvmChainReference() public {
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.InvalidChainReference.selector, evmType, hex"0089"));
         vm.prank(identityManager);
-        token.setReceiptRoute(evmType, hex"0089", trustedGateway, awayChainSelector, awayReceiptBridge);
+        token.setReceiptBridge(evmType, hex"0089", trustedGateway, awayChainSelector, awayReceiptBridge);
     }
 
     /// @dev Only EVM references are minimal by construction; another chain type may start with a zero.
     function testNonEvmChainReferenceMayStartWithZero() public {
         vm.prank(identityManager);
-        token.setReceiptRoute(nonEvmType, hex"0001", trustedGateway, awayChainSelector, awayReceiptBridge);
+        token.setReceiptBridge(nonEvmType, hex"0001", trustedGateway, awayChainSelector, awayReceiptBridge);
 
-        assertEq(token.receiptRouteFor(MessageTypesLib.chainKey(nonEvmType, hex"0001")), trustedGateway);
+        assertEq(token.receiptBridgeFor(MessageTypesLib.chainKey(nonEvmType, hex"0001")), trustedGateway);
     }
 
     function testSetRouteRevertsOnUntrustedGateway() public {
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.NotAReceiptBridge.selector, untrustedGateway));
         vm.prank(identityManager);
-        token.setReceiptRoute(evmType, evmRef, untrustedGateway, awayChainSelector, awayReceiptBridge);
+        token.setReceiptBridge(evmType, evmRef, untrustedGateway, awayChainSelector, awayReceiptBridge);
     }
 
-    function test_setReceiptRoute_RevertWhen_TheBridgeIsZero() public {
+    function test_setReceiptBridge_RevertWhen_TheBridgeIsZero() public {
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.NotAReceiptBridge.selector, address(0)));
         vm.prank(identityManager);
-        token.setReceiptRoute(evmType, evmRef, address(0), awayChainSelector, awayReceiptBridge);
+        token.setReceiptBridge(evmType, evmRef, address(0), awayChainSelector, awayReceiptBridge);
     }
 
-    function test_closeReceiptRoute_closesTheAwayChain() public {
+    function test_removeReceiptBridge_closesTheAwayChain() public {
         vm.prank(identityManager);
-        token.setReceiptRoute(evmType, evmRef, trustedGateway, awayChainSelector, awayReceiptBridge);
+        token.setReceiptBridge(evmType, evmRef, trustedGateway, awayChainSelector, awayReceiptBridge);
 
         vm.expectEmit(true, false, false, true, address(token));
-        emit EventsLib.ReceiptRouteClosed(evmChain);
+        emit EventsLib.ReceiptBridgeRemoved(evmChain);
         vm.prank(identityManager);
-        token.closeReceiptRoute(evmChain);
+        token.removeReceiptBridge(evmChain);
 
-        assertEq(token.receiptRouteFor(evmChain), address(0));
+        assertEq(token.receiptBridgeFor(evmChain), address(0));
         assertFalse(token.isChainOpen(evmChain));
     }
 
-    function test_closeReceiptRoute_closesAgain_whenTheRouteIsAlreadyClosed() public {
+    function test_removeReceiptBridge_closesAgain_whenTheRouteIsAlreadyClosed() public {
         vm.startPrank(identityManager);
-        token.setReceiptRoute(evmType, evmRef, trustedGateway, awayChainSelector, awayReceiptBridge);
-        token.closeReceiptRoute(evmChain);
+        token.setReceiptBridge(evmType, evmRef, trustedGateway, awayChainSelector, awayReceiptBridge);
+        token.removeReceiptBridge(evmChain);
 
         vm.expectEmit(true, false, false, true, address(token));
-        emit EventsLib.ReceiptRouteClosed(evmChain);
-        token.closeReceiptRoute(evmChain);
+        emit EventsLib.ReceiptBridgeRemoved(evmChain);
+        token.removeReceiptBridge(evmChain);
         vm.stopPrank();
 
-        assertEq(token.receiptRouteFor(evmChain), address(0), "the route stays closed");
+        assertEq(token.receiptBridgeFor(evmChain), address(0), "the route stays closed");
     }
 
-    function test_closeReceiptRoute_RevertWhen_TheCallerHasNoRole() public {
+    function test_removeReceiptBridge_RevertWhen_TheCallerHasNoRole() public {
         vm.prank(identityManager);
-        token.setReceiptRoute(evmType, evmRef, trustedGateway, awayChainSelector, awayReceiptBridge);
+        token.setReceiptBridge(evmType, evmRef, trustedGateway, awayChainSelector, awayReceiptBridge);
 
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, agent));
         vm.prank(agent);
-        token.closeReceiptRoute(evmChain);
+        token.removeReceiptBridge(evmChain);
     }
 
-    function test_setReceiptRoute_RevertWhen_TheReceiverPolicyAllowsLessThanFullFinality() public {
+    function test_setReceiptBridge_RevertWhen_TheReceiverPolicyAllowsLessThanFullFinality() public {
         bytes4 depthThree = 0x00000003;
         ERC7786GatewayMock fastPolicyBridge = new ERC7786GatewayMock(0x89);
         fastPolicyBridge.setReceivingPolicy(awayChainSelector, awayReceiptBridge, depthThree);
@@ -234,26 +234,26 @@ contract TREXMessagingConfigUnitTest is TokenBaseUnitTest {
 
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.WrongFinality.selector, address(fastPolicyBridge), evmChain));
         vm.prank(identityManager);
-        token.setReceiptRoute(evmType, evmRef, address(fastPolicyBridge), awayChainSelector, awayReceiptBridge);
+        token.setReceiptBridge(evmType, evmRef, address(fastPolicyBridge), awayChainSelector, awayReceiptBridge);
     }
 
     function testSetRouteRevertsWhenNotIdentityManager() public {
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, agent));
         vm.prank(agent);
-        token.setReceiptRoute(evmType, evmRef, trustedGateway, awayChainSelector, awayReceiptBridge);
+        token.setReceiptBridge(evmType, evmRef, trustedGateway, awayChainSelector, awayReceiptBridge);
     }
 
     /// @dev The emergency lever: removal severs the route with no call on the token.
     function testRemovingTheGatewayClosesEveryRouteThroughIt() public {
         vm.prank(identityManager);
-        token.setReceiptRoute(evmType, evmRef, trustedGateway, awayChainSelector, awayReceiptBridge);
+        token.setReceiptBridge(evmType, evmRef, trustedGateway, awayChainSelector, awayReceiptBridge);
         assertTrue(token.isChainOpen(evmChain));
 
         vm.prank(interopManager);
         registry.setTrustedGateway(trustedGateway, false, 0);
 
         assertFalse(token.isChainOpen(evmChain));
-        assertEq(token.receiptRouteFor(evmChain), trustedGateway, "the route is stored, it is trust that went away");
+        assertEq(token.receiptBridgeFor(evmChain), trustedGateway, "the route is stored, it is trust that went away");
     }
 
     /* ----- Peers ----- */
@@ -261,7 +261,7 @@ contract TREXMessagingConfigUnitTest is TokenBaseUnitTest {
     /// @dev On the away chain, not on the home chain: the Lite lives at the token's address over there.
     function testPeerDefaultsToTheTokensOwnAddressOnThatChain() public {
         vm.prank(identityManager);
-        token.setReceiptRoute(evmType, evmRef, trustedGateway, awayChainSelector, awayReceiptBridge);
+        token.setReceiptBridge(evmType, evmRef, trustedGateway, awayChainSelector, awayReceiptBridge);
 
         assertEq(token.peerFor(evmChain), InteroperableAddress.formatEvmV1(0x89, address(token)));
         assertEq(
@@ -277,7 +277,7 @@ contract TREXMessagingConfigUnitTest is TokenBaseUnitTest {
 
     function testNonEvmChainHasNoDefaultPeer() public {
         vm.prank(identityManager);
-        token.setReceiptRoute(nonEvmType, nonEvmRef, trustedGateway, awayChainSelector, awayReceiptBridge);
+        token.setReceiptBridge(nonEvmType, nonEvmRef, trustedGateway, awayChainSelector, awayReceiptBridge);
 
         assertEq(token.peerFor(nonEvmChain), "");
         assertFalse(token.isChainOpen(nonEvmChain), "routed, but nowhere to send to");
@@ -331,7 +331,7 @@ contract TREXMessagingConfigUnitTest is TokenBaseUnitTest {
 
     function testEmptyPeerRestoresTheDefault() public {
         vm.startPrank(identityManager);
-        token.setReceiptRoute(evmType, evmRef, trustedGateway, awayChainSelector, awayReceiptBridge);
+        token.setReceiptBridge(evmType, evmRef, trustedGateway, awayChainSelector, awayReceiptBridge);
 
         bytes memory explicitPeer = InteroperableAddress.formatEvmV1(0x89, makeAddr("OtherLite"));
         token.setPeer(evmChain, explicitPeer, false);
@@ -378,7 +378,7 @@ contract TREXMessagingConfigUnitTest is TokenBaseUnitTest {
         uint256 supplyBefore = token.totalSupply();
 
         vm.startPrank(identityManager);
-        token.setReceiptRoute(evmType, evmRef, trustedGateway, awayChainSelector, awayReceiptBridge);
+        token.setReceiptBridge(evmType, evmRef, trustedGateway, awayChainSelector, awayReceiptBridge);
         token.setPeer(nonEvmChain, nonEvmPeer, false);
         vm.stopPrank();
 

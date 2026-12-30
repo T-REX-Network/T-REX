@@ -62,8 +62,8 @@ pragma solidity 0.8.30;
 interface ITrustedGatewayRegistry {
 
     /// @dev Trusts a reviewed bridge at the depth, in blocks, it really waits for before it relays, or distrusts it.
-    /// Zero is full finality: a token takes its receipt route, and every money message and receipt, only from a
-    /// trusted bridge at depth zero. A ticket rides the ticket route at that bridge's own depth, which the token does
+    /// Zero is full finality: a token takes its receipt bridge, and every money message and receipt, only from a
+    /// trusted bridge at depth zero. A ticket rides the ticket bridge at that bridge's own depth, which the token does
     /// not check. A provider with no depth setting is recorded at the depth it really has.
     ///
     /// A receipt bridge's receiving policy is immutable at full finality for every source, so a token never needs to

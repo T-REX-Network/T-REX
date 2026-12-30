@@ -479,9 +479,9 @@ contract TREXAccessManagerUnitTest is Test {
         _assertRow(target, token, IERC3643.setOnchainID.selector, domainId, RolesLib.Role.IDENTITY_MANAGER);
         _assertRow(target, token, IERC3643.setIdentityRegistry.selector, domainId, RolesLib.Role.IDENTITY_MANAGER);
         _assertRow(target, token, IERC3643.setCompliance.selector, domainId, RolesLib.Role.IDENTITY_MANAGER);
-        _assertRow(target, token, ITREXMessaging.setReceiptRoute.selector, domainId, RolesLib.Role.IDENTITY_MANAGER);
-        _assertRow(target, token, ITREXMessaging.closeReceiptRoute.selector, domainId, RolesLib.Role.IDENTITY_MANAGER);
-        _assertRow(target, token, ITREXMessaging.setTicketRoute.selector, domainId, RolesLib.Role.IDENTITY_MANAGER);
+        _assertRow(target, token, ITREXMessaging.setReceiptBridge.selector, domainId, RolesLib.Role.IDENTITY_MANAGER);
+        _assertRow(target, token, ITREXMessaging.removeReceiptBridge.selector, domainId, RolesLib.Role.IDENTITY_MANAGER);
+        _assertRow(target, token, ITREXMessaging.setTicketBridge.selector, domainId, RolesLib.Role.IDENTITY_MANAGER);
         _assertRow(target, token, ITREXMessaging.setPeer.selector, domainId, RolesLib.Role.IDENTITY_MANAGER);
         _assertRow(target, token, IERC3643.mint.selector, domainId, RolesLib.Role.AGENT_MINTER);
         _assertRow(target, token, IERC3643.batchMint.selector, domainId, RolesLib.Role.AGENT_MINTER);

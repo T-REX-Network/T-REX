@@ -57,12 +57,12 @@ contract TREXMessagingAbiUnitTest is Test {
     function test_events_MatchTheLibraryDefinitions() public pure {
         assertEq(ITREXMessaging.TrustedGatewayRegistrySet.selector, EventsLib.TrustedGatewayRegistrySet.selector);
         assertEq(ITREXMessaging.ChainRegistered.selector, EventsLib.ChainRegistered.selector);
-        assertEq(ITREXMessaging.ReceiptRouteSet.selector, EventsLib.ReceiptRouteSet.selector);
-        assertEq(ITREXMessaging.ReceiptRouteClosed.selector, EventsLib.ReceiptRouteClosed.selector);
+        assertEq(ITREXMessaging.ReceiptBridgeSet.selector, EventsLib.ReceiptBridgeSet.selector);
+        assertEq(ITREXMessaging.ReceiptBridgeRemoved.selector, EventsLib.ReceiptBridgeRemoved.selector);
         assertEq(ITREXMessaging.PeerSet.selector, EventsLib.PeerSet.selector);
         assertEq(ITREXMessaging.HalfPinned.selector, EventsLib.HalfPinned.selector);
         assertEq(ITREXMessaging.ProtocolMessageSent.selector, EventsLib.ProtocolMessageSent.selector);
-        assertEq(ITREXMessaging.TicketRouteSet.selector, EventsLib.TicketRouteSet.selector);
+        assertEq(ITREXMessaging.TicketBridgeSet.selector, EventsLib.TicketBridgeSet.selector);
     }
 
     function test_errors_MatchTheLibraryDefinitions() public pure {

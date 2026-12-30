@@ -58,7 +58,7 @@ contract TicketsCancelUnitTest is ModularComplianceBaseUnitTest {
     uint256 internal constant POLYGON = 137;
     uint256 internal constant OPTIMISM = 10;
     uint64 internal constant TICKET_ROUTE_WINDOW = 15 minutes;
-    /// @dev Every ticket here travels the receipt route: the mocked token has no ticket bridge.
+    /// @dev Every ticket here travels the receipt bridge: the mocked token has no ticket bridge.
     uint64 internal constant VALIDITY_WINDOW = 25 minutes;
     uint64 internal constant POLYGON_WINDOW = 95 minutes;
     uint64 internal constant OPTIMISM_WINDOW = 100 minutes;
@@ -99,9 +99,9 @@ contract TicketsCancelUnitTest is ModularComplianceBaseUnitTest {
         // arithmetic for those few selectors; `vm.mockCall` still wins for everything mocked explicitly.
         vm.etch(token, address(new TokenReservationStub()).code);
         TokenReservationStub(token).setAwayBalance(fromSat, BRIDGED_BALANCE);
-        // Both away chains have their receipt route open on the token, so a ticket toward them may be cancelled.
-        TokenReservationStub(token).openReceiptRoute(polygon, makeAddr("polygonReceiptBridge"));
-        TokenReservationStub(token).openReceiptRoute(optimism, makeAddr("optimismReceiptBridge"));
+        // Both away chains have their receipt bridge open on the token, so a ticket toward them may be cancelled.
+        TokenReservationStub(token).openReceiptBridge(polygon, makeAddr("polygonReceiptBridge"));
+        TokenReservationStub(token).openReceiptBridge(optimism, makeAddr("optimismReceiptBridge"));
         _bind(fromSat, aliceIdentity);
         _bind(toSat, bobIdentity);
 

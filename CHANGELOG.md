@@ -27,64 +27,65 @@ All notable changes to this project will be documented in this file.
     `setMeasuredTimes`, `setAskLimits`, `setAskLimitOf`, `setNewTicketsPaused`, `setTicketLimits`, `receiveReceipt`, and
     the views `ticketOf`, `waitingReceiptOf`, `isAwayChainBlocked`, `validityWindows`,
     `waitingTimeOf`, `measuredTimesOf`, `askLimits`, `askLimitOf`, `areNewTicketsPaused`, `ticketLimitsOf`. On the token:
-    `setReceiptRoute`, `closeReceiptRoute`, `setTicketRoute`, `sendOnTicketRoute`,
-    `sendOnReceiptRoute`, `checkReceiptOrigin`, `putOnHold`, `burnOntoHold`, `finishMove`, `reserveForTicket`,
+    `setReceiptBridge`, `removeReceiptBridge`, `setTicketBridge`, `sendOnTicketBridge`,
+    `sendOnReceiptBridge`, `checkReceiptOrigin`, `putOnHold`, `burnOntoHold`, `finishMove`, `reserveForTicket`,
     `releaseFromTicket`, `setUncountedCredit`, and the views `awayBalanceOf`, `totalAwayBalance`, `onHoldOf`,
     `totalOnHold`, `uncountedCreditOf` (by wallet key),
-    `receiptRouteFor`, `ticketRouteFor`, `pinOf`, `hostileChangeEndsAt`. `totalSupply` is the native supply plus
+    `receiptBridgeFor`, `ticketBridgeFor`, `pinOf`, `hostileChangeEndsAt`. `totalSupply` is the native supply plus
     `totalAwayBalance` (away balances only) plus `totalOnHold`. On `TrustedGatewayRegistry`:
     `depthOf`, which never reverts (an unknown bridge reads zero, so a caller asks `isTrusted` first), and
     `setTrustedGateway(bridge, trusted, depth)` takes the depth the bridge waits for. Zero is full finality: a token
-    takes its receipt route, and every money message and receipt, only from a trusted bridge at depth zero. A ticket
-    rides the ticket route at that bridge's own depth, which the token does not check. A depth may be set again and
+    takes its receipt bridge, and every money message and receipt, only from a trusted bridge at depth zero. A ticket
+    rides the ticket bridge at that bridge's own depth, which the token does not check. A depth may be set again and
     is read on every use, and a distrusted bridge is never trusted again. A receipt bridge's receiving policy is
-    immutable at full finality for every source, so home never needs to know which away bridge sent a receipt. Every money message, and every ticket on the receipt route,
-    reads the receipt bridge's own `requestedFinality()` (`IRequestedFinality`) and reverts `WrongFinality` unless it
-    is full finality; a receiving policy that admits less than full finality reverts `WrongFinality` too.
-    `setReceiptRoute(chainType, chainReference, bridge, awayChainSelector, awayReceiptBridge)` records the away
-    side the bridge's receiving policy is asked about, per away chain and bridge. `answerApproval` and `statusOf`
-    stay, on `ITickets`. On the compliance's ledger: `onHoldForwardOf(chainKey)` and `reservedFromOf(chainKey)`.
+    immutable at full finality for every source, so home never needs to know which away bridge sent a receipt. Every
+    money message, and every ticket on the receipt bridge, reads the receipt bridge's own `requestedFinality()`
+    (`IRequestedFinality`) and reverts `WrongFinality` unless it is full finality; a receiving policy that admits less
+    than full finality reverts `WrongFinality` too. `setReceiptBridge(chainType, chainReference, bridge,
+    awayChainSelector, awayReceiptBridge)` records the away side the bridge's receiving policy is asked about, per away
+    chain and bridge. `answerApproval` and `statusOf` stay, on `ITickets`. On the compliance's ledger:
+    `onHoldForwardOf(chainKey)` and `reservedFromOf(chainKey)`.
   - *Changed functions, and the rules of the new ones.* `setPeer(chainKey, peer, replacesAHostilePeer)` takes a
     third parameter. A planned change (`false`) keeps the former pair for four waiting times of the away chain; a
     second planned change of the route or the peer inside that window would drop the former pair, so
-    `setReceiptRoute` and `setPeer` refuse it with `RouteChangedTooRecently(chainKey, allowedAt)`. Moving to a new
+    `setReceiptBridge` and `setPeer` refuse it with `RouteChangedTooRecently(chainKey, allowedAt)`. Moving to a new
     bridge and a new away token is therefore two planned changes, four waiting times apart. The same bridge or the
-    same peer set again is no change: it is never refused and keeps the former pair (`setReceiptRoute` still writes
-    the bridge's away side). A closed route is set again at once, and the pair open at the close is dropped. A hostile replacement
-    (`true`) keeps no former pair and freezes asks, ticket sends, asks for
+    same peer set again is no change: it is never refused and keeps the former pair (`setReceiptBridge` still writes
+    the bridge's away side). A removed bridge is set again at once, and the pair open at the close is dropped. A hostile
+    replacement (`true`) keeps no former pair and freezes asks, ticket sends, asks for
     receipts and cancels for that chain for four waiting times (`hostileChangeEndsAt`); receipts land, halves and
     bring homes go out, and every close by hand but the cancel of an open move or of one waiting for approval runs.
     After either change, a half that is not a ticket goes again only to the peer it was pinned to, through its pinned
     bridge for as long as the half is owed and that bridge is a receipt bridge, then through the current route while
     that peer is still the chain's (`PeerChanged` otherwise).
-    `closeReceiptRoute` on a closed route emits again. `cancelHold(ticketId)` only starts the cancel; `sendSecondHalf(ticketId, wallet)` sends every
-    half of it, the first one included, and the cancel's `BRING_HOME` goes out even when the receiver's uncounted
-    credit is zero. The `Ticket` that `ticketOf` returns ends with `cancelReturnsToTheSender`, the cancel's stage:
-    a wallet that moved to itself is both the wallet the bring home burns and the one the return mints to. `closeByHand` mints money on hold with no ticket whose tokens left the closed chain to the
-    sender's identity contract, after the carried part of an earlier hold. For money on hold with no ticket that moved
-    inside the closed chain, once its cancel's bring home burned some of it and the `MOVE_OUT` of that part back to
-    the sender is past its valid until on that chain's clock, or never left, `closeByHand` mints only what burned to
-    the sender's identity contract and keeps the rest on hold, short. A late zero answer (`Expired`) to a `MOVE_OUT`
-    back to the sender that close by hand already returned is applied and changes nothing, once the route is set
-    again: it blocks no chain and owes no new half. `closeByHand` reads only an away chain: a
-    home wallet's ticket reads home, which has no receipt route, and reverts `ReceiptRouteNotClosed`; it ends through
-    `cancelTickets` at its valid until. With no stored receipt in the read, a receipt
-    waiting at home on the closed route no longer holds `closeByHand` (no `ApplyWaitingReceiptFirst` there): the away
-    chain's own clock decides. `askToMove` is refused while asks are
-    paused on the sender's or the receiver's chain (`setNewTicketsPaused(chainKey, ...)` covers both), checks that the chain
-    its first message goes to is open at the ask, also when an approval module is bound (`ChainNotOpen`), needs a
-    receiver's other away chain unblocked, under no hostile change, with a waiting time and open (`WaitingTimeNotSet`,
-    `ChainNotOpen`; the first send of an approved ticket, a resend or an ask for the receipt needs that chain only
-    unblocked, so it still goes out once that chain's route closed or its peer was replaced as hostile),
-    counts a take of money on hold in the identity's asks per window (`AskLimitReached`), and refuses a spender on a
-    home sender with `SpenderNotAllowed(spender, from, to, value)`, declared on `ITickets`. `cancelTickets` refuses a
-    ticket waiting for approval while a receipt for it waits and can be applied (`ApplyWaitingReceiptFirst`), and
-    cancels a home wallet's move the approver opened and nobody sent once past its valid until, as a ticket waiting
-    for approval: it has no ask, and a holder that spent or froze the tokens left it unsendable.
-    A bring home's burn receipt above the away wallet's away balance waits (`ReceiptWaiting`), as a ticket's receipt
-    does, instead of reverting its delivery; anyone applies it with `applyWaitingReceipt` once the balance covers it.
-    Unbinding the compliance from its token reverts `StillWaitingForTickets` while the reserved total is above zero, as
-    before, and also before `latestStopWaitingAt`, the latest `stopWaitingAt` of any ticket.
+    `removeReceiptBridge` on a chain with no receipt bridge emits again. `cancelHold(ticketId)` only starts the cancel;
+    `sendSecondHalf(ticketId, wallet)` sends every half of it, the first one included, and the cancel's `BRING_HOME`
+    goes out even when the receiver's uncounted credit is zero. The `Ticket` that `ticketOf` returns ends with
+    `cancelReturnsToTheSender`, the cancel's stage: a wallet that moved to itself is both the wallet the bring home
+    burns and the one the return mints to. `closeByHand` mints money on hold with no ticket whose tokens left the closed
+    chain to the sender's identity contract, after the carried part of an earlier hold. For money on hold with no ticket
+    that moved inside the closed chain, once its cancel's bring home burned some of it and the `MOVE_OUT` of that part
+    back to the sender is past its valid until on that chain's clock, or never left, `closeByHand` mints only what
+    burned to the sender's identity contract and keeps the rest on hold, short. A late zero answer (`Expired`) to a
+    `MOVE_OUT` back to the sender that close by hand already returned is applied and changes nothing, once the route is
+    set again: it blocks no chain and owes no new half. `closeByHand` reads only an away chain: a home wallet's ticket
+    reads home, which has no receipt bridge, and reverts `ReceiptBridgeNotRemoved`; it ends through `cancelTickets` at
+    its valid until. With no stored receipt in the read, a receipt waiting at home on the removed bridge no longer holds
+    `closeByHand` (no `ApplyWaitingReceiptFirst` there): the away chain's own clock decides. `askToMove` is refused
+    while asks are paused on the sender's or the receiver's chain (`setNewTicketsPaused(chainKey, ...)` covers both),
+    checks that the chain its first message goes to is open at the ask, also when an approval module is bound
+    (`ChainNotOpen`), needs a receiver's other away chain unblocked, under no hostile change, with a waiting time and
+    open (`WaitingTimeNotSet`, `ChainNotOpen`; the first send of an approved ticket, a resend or an ask for the receipt
+    needs that chain only unblocked, so it still goes out once that chain's receipt bridge was removed or its peer was
+    replaced as hostile), counts a take of money on hold in the identity's asks per window (`AskLimitReached`), and
+    refuses a spender on a home sender with `SpenderNotAllowed(spender, from, to, value)`, declared on `ITickets`.
+    `cancelTickets` refuses a ticket waiting for approval while a receipt for it waits and can be applied
+    (`ApplyWaitingReceiptFirst`), and cancels a home wallet's move the approver opened and nobody sent once past its
+    valid until, as a ticket waiting for approval: it has no ask, and a holder that spent or froze the tokens left it
+    unsendable. A bring home's burn receipt above the away wallet's away balance waits (`ReceiptWaiting`), as a ticket's
+    receipt does, instead of reverting its delivery; anyone applies it with `applyWaitingReceipt` once the balance
+    covers it. Unbinding the compliance from its token reverts `StillWaitingForTickets` while the reserved total is
+    above zero, as before, and also before `latestStopWaitingAt`, the latest `stopWaitingAt` of any ticket.
   - *Interfaces.* `ITransferValidation` is replaced by `ITickets` (the `TransferValidation` contract by `Tickets`),
     and `ISettlementHandler.handleSettlement` by `IReceiptHandler.receiveReceipt(originChainKey, bridge,
     senderPeerKey, receipt)`. New: `IReceivingPolicy` (`getCCVsAndFinalityConfig`, a bridge's receiving policy) and
@@ -98,7 +99,7 @@ All notable changes to this project will be documented in this file.
     `ReceiptWithoutTicket`, `WaitingReceiptApplied`, `WaitingReceiptRefused`, `SecondHalfSent`,
     `SecondHalfNotSent`, `HalfPinned`, `HoldTaken`, `CancelHoldShort`, `ClosedByHand`, `MoveBreachedRule`,
     `AwayChainBlockSet`, `NewTicketsPausedSet`, `AskLimitsSet`, `AskLimitOfSet`, `TicketLimitsSet`, `ValidityWindowsSet`,
-    `WaitingTimeSet`, `MeasuredTimesSet`, `ReceiptRouteSet`, `ReceiptRouteClosed`, `TicketRouteSet`,
+    `WaitingTimeSet`, `MeasuredTimesSet`, `ReceiptBridgeSet`, `ReceiptBridgeRemoved`, `TicketBridgeSet`,
     `VolumeLimitSet`. Changed: `TrustedGatewaySet(bridge, trusted,
     depth)`. Deleted: `TransferValidationIssued`, `TransferValidationAwaitingApproval`, `ValidationResent`,
     `ValidationDiscarded`, `ValidationResolved`, `ValidationSettled`, `ValidationLegConfirmed`, `ValidationOrphaned`,
@@ -112,7 +113,7 @@ All notable changes to this project will be documented in this file.
     `BridgeDistrusted`, `BridgeNotOnRoute`, `BridgeNotTrusted`, `BringHomeAlreadyOpen`, `CancelNotDue`,
     `HeldReceiptBreaksItsTerms`, `HostileChangeNotOver`, `LaterHoldStillCarries`, `NoAsksLeft`, `NoNewHalfLeft`,
     `NoWaitingReceipt`, `NotACrossChainMove`, `NotAReceiptBridge`, `NotAnAwayChain`,
-    `NotEnoughGasForTheSecondHalf`, `NotWaitingForApproval`, `ReceiptRouteNotClosed`, `RequestAboveBalance`,
+    `NotEnoughGasForTheSecondHalf`, `NotWaitingForApproval`, `ReceiptBridgeNotRemoved`, `RequestAboveBalance`,
     `RouteChangedTooRecently`, `SecondHalfNotOwed`, `SendNotDue`,
     `TicketAlreadyWritten`, `TicketNotCancellable`, `TooManyOpenTickets`, `UnknownTicket`, `ValidityWindowOutOfRange(duration,
     mustBeAtMost)`, `WaitingTimeNotSet`, `WaitingTimeTooShort`, `WrongFinality(bridge, chainKey)`. Deleted:
@@ -147,10 +148,10 @@ All notable changes to this project will be documented in this file.
   - *Roles.* The agent asks to move any wallet's tokens (`askToMove`; the identity linked to the sender, or a home
     sender itself, asks too) and brings home (`bringHome`). The agent pauser blocks and unblocks an away chain and
     refuses a waiting receipt. The compliance manager sets the validity windows, waiting times, measured times, ask
-    limits, the pause of new tickets and the ticket caps. The identity manager sets and closes routes and sets peers on the
-    token, a hostile peer's replacement included. A new role, `AWAY_CHAIN_ATTESTER` (appointed by `SUITE_ADMIN`, last in
-    `RolesLib.Role`), closes by hand on the compliance: grant it with an execution delay. The interop manager trusts and
-    distrusts bridges.
+    limits, the pause of new tickets and the ticket caps. The identity manager sets and removes bridges and sets peers
+    on the token, a hostile peer's replacement included. A new role, `AWAY_CHAIN_ATTESTER` (appointed by `SUITE_ADMIN`,
+    last in `RolesLib.Role`), closes by hand on the compliance: grant it with an execution delay. The interop manager
+    trusts and distrusts bridges.
     Asking for a receipt, cancelling a ticket, sending a second half again, cancelling money on hold and applying a
     waiting receipt are open to anyone. `VALIDATION_KEEPER` is deleted from `RolesLib.Role` and from the access
     manager: cancelling is open to anyone.
@@ -160,8 +161,8 @@ All notable changes to this project will be documented in this file.
     rather than a sizing result, until the owner gives another. The other sizing
     conditions (OpenZeppelin's shortest validity window 372 s and shortest waiting time 5,485 s, its clock lag of
     120 s with the reorg slot shift inside it) are checked off chain. Validity windows
-    (`setValidityWindows`): 25 minutes for every ticket, on the ticket route and on the receipt route. The ticket
-    route's window must cover a delivery at full finality (above 24.6 minutes on Base) whenever the ticket bridge can
+    (`setValidityWindows`): 25 minutes for every ticket, on the ticket bridge and on the receipt bridge. The ticket
+    bridge's window must cover a delivery at full finality (above 24.6 minutes on Base) whenever the ticket bridge can
     run at full finality: before the rollout gates are live, and during a health gate trip. Waiting time per away
     chain (`setWaitingTime`): 95 minutes. OpenZeppelin gives no values for the ask limits (`setAskLimits`: open
     tickets and asks per identity, the ask window, the smallest amount) or the ticket caps (`setTicketLimits`: per
@@ -169,15 +170,15 @@ All notable changes to this project will be documented in this file.
     dropped home blocks and money on hold are still judged against the former cap for the longest validity window plus
     four waiting times: an honest receipt of a copy sent under it would echo a maximum above the new cap. A receipt whose delivery sends a second
     half reverts unless 550,000 gas is left for that send (449,545 gas at most measured with the test bridge), so a
-    receipt route needs a delivery gas limit of at least about 1,250,000 gas; measure it again with the production
+    receipt bridge needs a delivery gas limit of at least about 1,250,000 gas; measure it again with the production
     bridge.
   - *Storage: four namespaces change shape, with no migration.* No v5 proxy is deployed, so the fields the design no
     longer uses are gone instead of kept: a proxy of an earlier v5 commit cannot be upgraded to this version, deploy a
     new suite. The compliance's `erc3643.storage.TransferValidation` is replaced by `erc3643.storage.Tickets`, at
     another slot, which starts with `validityWindows`, `waitingTimes` and `tickets` (the `ITickets.Ticket` records).
-    `erc3643.storage.TREXMessaging` (the token) reads `routes` as `receiptRoutes` and `fastRoutes` as `ticketRoutes`,
+    `erc3643.storage.TREXMessaging` (the token) reads `routes` as `receiptBridges` and `fastRoutes` as `ticketBridges`,
     loses `pinnedRoutes`, `pinnedPeers` and `inboundPaused`, and gains `pins` (one pin per half: its bridge, its peer's
-    key, then the peer itself), `awayReceiptBridges`, `formerReceiptRoutes` and `hostileChangedAt`.
+    key, then the peer itself), `awayReceiptBridges`, `formerReceiptBridges` and `hostileChangedAt`.
     `erc3643.storage.TREXToken` (the token) reads `bridgedBalance` as `awayBalance`, `inTransit` as `onHold` (keyed by
     ticket id), `totalInTransit` as `totalOnHold` and `reservedForValidations` as `reservedForTickets`, loses
     `totalBridged`, `recalls`, `lastRecallId`, `openRecall`, `settledProofs`, `lastDelegationId` and `delegations`, and
@@ -640,7 +641,7 @@ All notable changes to this project will be documented in this file.
     `setTrustedGateway(gateway, false)` severs every route through that gateway with no further call.
   - `TREXMessaging`, inherited by `Token`: issuer-managed routes and peers, in their own ERC-7201
     namespace. `setRoute(chainType, chainReference, gateway)` opens a chain through a registry-trusted
-    gateway (zero closes it) and records the ERC-7930 prefix behind `chainKey`, which is what lets
+    gateway (zero removes it) and records the ERC-7930 prefix behind `chainKey`, which is what lets
     the peer default to the token's own address on an EVM chain; `setPeer(chainKey, peer)` registers a
     Lite elsewhere, refusing a padded envelope or one on another chain. Both sit with the
     `IDENTITY_MANAGER` role. `isChainOpen`, `routeFor`, `peerFor`, `chainOf` and `pinnedRouteFor`

@@ -190,19 +190,19 @@ interface IToken is IERC3643 {
         address accessManagerAddress
     ) external;
 
-    /// @dev Sends a ticket the compliance put on the ticket route, or an ask for its receipt, to this token's peer on
-    ///  `chainKey`, on the ticket route; on the receipt route when its ticket bridge is no longer trusted. Callable by
-    ///  the bound compliance alone.
-    function sendOnTicketRoute(bytes32 chainKey, bytes32 ticketId, bytes calldata body) external returns (bytes32);
+    /// @dev Sends a ticket the compliance put on the ticket bridge, or an ask for its receipt, to this token's peer on
+    ///  `chainKey`, on the ticket bridge; on the receipt bridge when its ticket bridge is no longer trusted. Callable
+    ///  by the bound compliance alone.
+    function sendOnTicketBridge(bytes32 chainKey, bytes32 ticketId, bytes calldata body) external returns (bytes32);
 
     /// @dev Sends a message for one half of a move, a `MOVE_OUT`, a `BRING_HOME`, or a `TICKET` the compliance put on
-    ///  the receipt route, to this token's peer on `chainKey` on the receipt route, at full finality, and pins
-    ///  `halfKey` to that route and peer at its first send. A ticket sent again goes as on the ticket route, see
-    ///  {sendOnTicketRoute}: to the pinned pair, the former pair inside its window, or the current pair. Any other
+    ///  the receipt bridge, to this token's peer on `chainKey` on the receipt bridge, at full finality, and pins
+    ///  `halfKey` to that route and peer at its first send. A ticket sent again goes as on the ticket bridge, see
+    ///  {sendOnTicketBridge}: to the pinned pair, the former pair inside its window, or the current pair. Any other
     ///  half goes again only to the peer it was pinned to: through its pinned bridge while that is a receipt bridge,
     ///  else through the current route while that peer is still the chain's; otherwise reverts with `PeerChanged`.
     ///  Reverts with
-    ///  `ChainNotOpen` when the chain has no open receipt route, and with `WrongFinality` when the bridge it leaves
+    ///  `ChainNotOpen` when the chain has no receipt bridge set, and with `WrongFinality` when the bridge it leaves
     ///  through does not request full finality for what it sends. Callable by the bound
     ///  compliance alone; reverts with `OnlyBoundCompliance` otherwise. Emits `HalfPinned` at the first send and
     ///  `ProtocolMessageSent`.
@@ -211,7 +211,7 @@ interface IToken is IERC3643 {
     /// @param messageType what the message is
     /// @param body the encoded message
     /// @return the gateway's id for the message
-    function sendOnReceiptRoute(
+    function sendOnReceiptBridge(
         bytes32 chainKey,
         bytes32 halfKey,
         MessageTypesLib.Message messageType,

@@ -12,10 +12,10 @@ import { CappedRecipientModule, RecordingModule } from "test/integration/mocks/C
 import { ERC7786GatewayMock } from "test/integration/mocks/ERC7786GatewayMock.sol";
 
 /// @dev The route of a ticket is chosen at its ask and written on it. With a trusted ticket bridge, a ticket takes the
-///      ticket route, before home's finality, unless it is above the chain's per-ticket cap or would carry the ticket
-///      route above its per-window cap in the current window of one waiting time: then it takes the receipt route, at
+///      ticket bridge, before home's finality, unless it is above the chain's per-ticket cap or would carry the ticket
+///      bridge above its per-window cap in the current window of one waiting time: then it takes the receipt bridge, at
 ///      full finality, with that route's longer validity window. The caps bound what a dropped home block can cost.
-contract TicketRouteCapsTest is InteropSuiteTest {
+contract TicketBridgeCapsTest is InteropSuiteTest {
 
     uint64 internal constant TICKET_DEPTH = 3;
     uint256 internal constant ALICE_AWAY_BALANCE = 1000;
@@ -33,7 +33,7 @@ contract TicketRouteCapsTest is InteropSuiteTest {
         _openEvmChain(token, POLYGON, address(receiptBridge));
         (bytes2 chainType, bytes memory chainReference) = _evmChain(POLYGON);
         vm.prank(deployer);
-        token.setTicketRoute(chainType, chainReference, address(ticketBridge));
+        token.setTicketBridge(chainType, chainReference, address(ticketBridge));
 
         aliceSat =
             _fundSatelliteWallet(aliceIdentity, alice, POLYGON, makeAccount("aliceOnPolygon"), ALICE_AWAY_BALANCE);
@@ -42,74 +42,74 @@ contract TicketRouteCapsTest is InteropSuiteTest {
         token.unpause();
     }
 
-    /// @notice Above the per-ticket cap a ticket takes the receipt route with the receipt route's window; at the cap
-    ///         it takes the ticket bridge with the ticket route's window.
-    function test_askToMove_sendsOnTheReceiptRoute_whenTheTicketIsAboveTheExposureCap() public {
+    /// @notice Above the per-ticket cap a ticket takes the receipt bridge with the receipt bridge's window; at the cap
+    ///         it takes the ticket bridge with the ticket bridge's window.
+    function test_askToMove_sendsOnTheReceiptBridge_whenTheTicketIsAboveTheExposureCap() public {
         _setCaps(CAP, type(uint256).max);
         uint64 askedAt = uint64(block.timestamp);
 
         bytes32 aboveTheCap = _ask(CAP + 1);
-        assertEq(receiptBridge.queueLength(), 1, "the receipt route recorded the send");
+        assertEq(receiptBridge.queueLength(), 1, "the receipt bridge recorded the send");
         assertEq(ticketBridge.queueLength(), 0);
-        assertTrue(boundCompliance.ticketOf(aboveTheCap).onReceiptRoute);
+        assertTrue(boundCompliance.ticketOf(aboveTheCap).onReceiptBridge);
         assertEq(boundCompliance.ticketOf(aboveTheCap).validUntil, askedAt + VALIDITY_WINDOW);
 
         bytes32 atTheCap = _ask(CAP);
         assertEq(ticketBridge.queueLength(), 1, "the ticket bridge recorded the send");
-        assertFalse(boundCompliance.ticketOf(atTheCap).onReceiptRoute);
+        assertFalse(boundCompliance.ticketOf(atTheCap).onReceiptBridge);
         assertEq(boundCompliance.ticketOf(atTheCap).validUntil, askedAt + TICKET_ROUTE_WINDOW);
     }
 
-    /// @notice In one window of one waiting time the ticket route carries at most the per-window cap: 6 takes it, 5
-    ///         would pass the cap and takes the receipt route, 4 fills it exactly; the next window opens it again.
-    function test_askToMove_sendsOnTheReceiptRoute_whenTheWindowWouldPassThePerWindowCap() public {
+    /// @notice In one window of one waiting time the ticket bridge carries at most the per-window cap: 6 takes it, 5
+    ///         would pass the cap and takes the receipt bridge, 4 fills it exactly; the next window opens it again.
+    function test_askToMove_sendsOnTheReceiptBridge_whenTheWindowWouldPassThePerWindowCap() public {
         _setCaps(CAP, CAP);
         uint64 windowStart = uint64(block.timestamp);
 
-        assertFalse(boundCompliance.ticketOf(_ask(6)).onReceiptRoute, "6 on the ticket route");
-        assertTrue(boundCompliance.ticketOf(_ask(5)).onReceiptRoute, "6 + 5 passes the cap");
-        assertFalse(boundCompliance.ticketOf(_ask(4)).onReceiptRoute, "6 + 4 is the cap, equality allowed");
+        assertFalse(boundCompliance.ticketOf(_ask(6)).onReceiptBridge, "6 on the ticket bridge");
+        assertTrue(boundCompliance.ticketOf(_ask(5)).onReceiptBridge, "6 + 5 passes the cap");
+        assertFalse(boundCompliance.ticketOf(_ask(4)).onReceiptBridge, "6 + 4 is the cap, equality allowed");
         assertEq(ticketBridge.queueLength(), 2);
         assertEq(receiptBridge.queueLength(), 1);
 
         vm.warp(windowStart + POLYGON_WINDOW);
-        assertFalse(boundCompliance.ticketOf(_ask(CAP)).onReceiptRoute, "a new window carries the whole cap");
+        assertFalse(boundCompliance.ticketOf(_ask(CAP)).onReceiptBridge, "a new window carries the whole cap");
     }
 
-    /// @notice A window starts at the first ticket after the last one ended, so across one edge the ticket route
+    /// @notice A window starts at the first ticket after the last one ended, so across one edge the ticket bridge
     ///         carries at most twice the per-window cap in two seconds, and never more: an eleventh unit in either
-    ///         window takes the receipt route.
-    function test_ticketRoute_carriesAtMostTwiceThePerWindowCap_acrossAWindowEdge() public {
+    ///         window takes the receipt bridge.
+    function test_ticketBridge_carriesAtMostTwiceThePerWindowCap_acrossAWindowEdge() public {
         _setCaps(CAP, CAP);
         uint64 windowStart = uint64(block.timestamp);
         uint256 opening = 1;
-        assertFalse(boundCompliance.ticketOf(_ask(opening)).onReceiptRoute);
+        assertFalse(boundCompliance.ticketOf(_ask(opening)).onReceiptBridge);
 
         vm.warp(windowStart + POLYGON_WINDOW - 1);
         uint256 lastSecondOfTheFirstWindow = CAP - opening;
-        assertFalse(boundCompliance.ticketOf(_ask(lastSecondOfTheFirstWindow)).onReceiptRoute);
-        assertTrue(boundCompliance.ticketOf(_ask(1)).onReceiptRoute, "an eleventh unit in the first window");
+        assertFalse(boundCompliance.ticketOf(_ask(lastSecondOfTheFirstWindow)).onReceiptBridge);
+        assertTrue(boundCompliance.ticketOf(_ask(1)).onReceiptBridge, "an eleventh unit in the first window");
 
         vm.warp(windowStart + POLYGON_WINDOW);
-        assertFalse(boundCompliance.ticketOf(_ask(CAP)).onReceiptRoute);
-        assertTrue(boundCompliance.ticketOf(_ask(1)).onReceiptRoute, "an eleventh unit in the second window");
+        assertFalse(boundCompliance.ticketOf(_ask(CAP)).onReceiptBridge);
+        assertTrue(boundCompliance.ticketOf(_ask(1)).onReceiptBridge, "an eleventh unit in the second window");
 
-        uint256 carriedOnTheTicketRouteAcrossTheEdge = lastSecondOfTheFirstWindow + CAP;
-        assertLe(carriedOnTheTicketRouteAcrossTheEdge, 2 * CAP);
+        uint256 carriedOnTheTicketBridgeAcrossTheEdge = lastSecondOfTheFirstWindow + CAP;
+        assertLe(carriedOnTheTicketBridgeAcrossTheEdge, 2 * CAP);
         assertEq(ticketBridge.queueLength(), 3);
         assertEq(receiptBridge.queueLength(), 2);
     }
 
-    /// @notice Caps of zero send every ticket on the receipt route, and a ticket on the receipt route is not counted
-    ///         in the ticket route's window: once caps are raised, the whole cap is free.
-    function test_askToMove_sendsEveryTicketOnTheReceiptRoute_whenThePerTicketCapIsZero() public {
+    /// @notice Caps of zero send every ticket on the receipt bridge, and a ticket on the receipt bridge is not counted
+    ///         in the ticket bridge's window: once caps are raised, the whole cap is free.
+    function test_askToMove_sendsEveryTicketOnTheReceiptBridge_whenThePerTicketCapIsZero() public {
         _setCaps(0, 0);
-        assertTrue(boundCompliance.ticketOf(_ask(CAP)).onReceiptRoute);
-        assertTrue(boundCompliance.ticketOf(_ask(1)).onReceiptRoute);
+        assertTrue(boundCompliance.ticketOf(_ask(CAP)).onReceiptBridge);
+        assertTrue(boundCompliance.ticketOf(_ask(1)).onReceiptBridge);
         assertEq(ticketBridge.queueLength(), 0);
 
         _setCaps(CAP, CAP);
-        assertFalse(boundCompliance.ticketOf(_ask(CAP)).onReceiptRoute, "nothing was counted on the ticket route");
+        assertFalse(boundCompliance.ticketOf(_ask(CAP)).onReceiptBridge, "nothing was counted on the ticket bridge");
     }
 
     /// @notice A ticket bridge distrusted after the ask no longer carries the ticket's asks: they fall back to the
@@ -117,7 +117,7 @@ contract TicketRouteCapsTest is InteropSuiteTest {
     function test_sendTicket_asksOnTheReceiptBridge_whenTheTicketBridgeIsDistrustedAfterTheAsk() public {
         bytes32 ticketId = _ask(CAP);
         ITickets.Ticket memory ticket = boundCompliance.ticketOf(ticketId);
-        assertFalse(ticket.onReceiptRoute);
+        assertFalse(ticket.onReceiptBridge);
         trustedGatewayRegistry.setTrustedGateway(address(ticketBridge), false, 0);
 
         vm.warp(ticket.validUntil + boundCompliance.waitingTimeOf(ticket.fromChainKey));
@@ -125,10 +125,10 @@ contract TicketRouteCapsTest is InteropSuiteTest {
 
         assertEq(ticketBridge.queueLength(), 1, "only the first send went on the ticket bridge");
         assertEq(receiptBridge.queueLength(), 1, "the ask went on the receipt bridge");
-        assertFalse(boundCompliance.ticketOf(ticketId).onReceiptRoute, "written at the ask, never chosen again");
+        assertFalse(boundCompliance.ticketOf(ticketId).onReceiptBridge, "written at the ask, never chosen again");
     }
 
-    /// @notice Bob may hold 150. A ticket of 100 on the ticket route reaches the away token and is executed, then a
+    /// @notice Bob may hold 150. A ticket of 100 on the ticket bridge reaches the away token and is executed, then a
     ///         home reorg drops its ask; a new ask of 150 is issued against the room the dropped one no longer holds
     ///         and executed too, so Bob holds 250 on the away chain. Home keeps its records right: the dropped
     ///         ticket's receipt answers no ticket home has, so its 100 goes on hold under Alice and Bob's position

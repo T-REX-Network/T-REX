@@ -324,7 +324,7 @@ library SecondHalfLib {
     ///  closed chain. Once that chain's clock is past the half's valid until, the half can no longer be executed
     ///  there: an open bring home ends with nothing moved, and the money on hold goes back to the sender, only the
     ///  latest half's amount, which for a move is all its money on hold. By a new return half while the sender's chain
-    ///  has a receipt route, its halves counted from zero; minted to a home sender, or, when the sender's chain is
+    ///  has a receipt bridge, its halves counted from zero; minted to a home sender, or, when the sender's chain is
     ///  closed too, to the sender's identity contract, since no away wallet can be reached.
     /// @param awayClockTime the timestamp of the block read on the half's chain
     /// @param token the token the compliance is bound to
@@ -350,7 +350,7 @@ library SecondHalfLib {
 
         returnedAmount = ticket.moved;
         (bool senderAtHome,) = WalletKeyLib.isOnThisChain(ticket.fromWallet);
-        bool sendersChainClosed = ITREXMessaging(token).receiptRouteFor(ticket.fromChainKey) == address(0);
+        bool sendersChainClosed = ITREXMessaging(token).receiptBridgeFor(ticket.fromChainKey) == address(0);
         if (senderAtHome || sendersChainClosed) {
             _mintTheReturnAtHome(ticket, ticketId, returnedAmount, senderAtHome, token);
             return returnedAmount;
@@ -362,7 +362,7 @@ library SecondHalfLib {
     }
 
     /// @dev Ends money on hold by minting it at home: to a home sender's own wallet, or to the sender's identity
-    ///  contract when the sender's away chain has no receipt route, so no wallet of it there can be reached.
+    ///  contract when the sender's away chain has no receipt bridge, so no wallet of it there can be reached.
     function _mintTheReturnAtHome(
         ITickets.Ticket storage ticket,
         bytes32 ticketId,
@@ -706,7 +706,7 @@ library SecondHalfLib {
         );
     }
 
-    /// @dev Whether an away chain takes a second half now: its receipt route is open, it is not blocked, and it has a
+    /// @dev Whether an away chain takes a second half now: its receipt bridge is set, it is not blocked, and it has a
     ///  waiting time to give the half its valid until.
     function _awayChainTakesHalves(bytes32 chainKey, address token) private view returns (bool) {
         TicketLib.TicketStorage storage store = TicketLib.layout();
@@ -784,7 +784,7 @@ library SecondHalfLib {
 
         uint256 gasLeft = gasleft();
         require(gasLeft >= SECOND_HALF_SEND_GAS, ErrorsLib.NotEnoughGasForTheSecondHalf(gasLeft, SECOND_HALF_SEND_GAS));
-        try IToken(token).sendOnReceiptRoute(chainKey, halfKey, MessageTypesLib.Message.MOVE_OUT, body) {
+        try IToken(token).sendOnReceiptBridge(chainKey, halfKey, MessageTypesLib.Message.MOVE_OUT, body) {
             emit EventsLib.SecondHalfSent(
                 ticketId,
                 ticket.half,
@@ -823,7 +823,7 @@ library SecondHalfLib {
                 ticketId, ticket.half, chainKey, wallet, ticket.amountMax, ticket.secondHalfValidUntil
             );
             bytes memory bringHomeBody = _bringHomeBody(ticket, ticketId, wallet);
-            IToken(token).sendOnReceiptRoute(chainKey, halfKey, MessageTypesLib.Message.BRING_HOME, bringHomeBody);
+            IToken(token).sendOnReceiptBridge(chainKey, halfKey, MessageTypesLib.Message.BRING_HOME, bringHomeBody);
             return;
         }
 
@@ -836,7 +836,7 @@ library SecondHalfLib {
             ticket.secondHalfValidUntil
         );
         bytes memory moveOutBody = _moveOutBody(ticket, ticketId, wallet);
-        IToken(token).sendOnReceiptRoute(chainKey, halfKey, MessageTypesLib.Message.MOVE_OUT, moveOutBody);
+        IToken(token).sendOnReceiptBridge(chainKey, halfKey, MessageTypesLib.Message.MOVE_OUT, moveOutBody);
     }
 
     /// @dev The `BRING_HOME` of the latest half that burns, encoded.

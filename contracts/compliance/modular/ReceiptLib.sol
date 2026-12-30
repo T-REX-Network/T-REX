@@ -785,7 +785,7 @@ library ReceiptLib {
     ///  No ticket is cancelled while the away chain that owes its receipt is blocked, its peer was replaced as hostile
     ///  less than four waiting times ago, or the token is stopped, a ticket waiting for approval included: its receipt
     ///  may be waiting or on its way, see {TicketLib-requireTicketCanBeDecided}. Nor while that away chain cannot
-    ///  deliver its receipt, see {_requireReceiptRouteOpen}: that is {closeByHand}'s. Nor while a receipt for its
+    ///  deliver its receipt, see {_requireReceiptBridgeOpen}: that is {closeByHand}'s. Nor while a receipt for its
     ///  first half waits and can be applied now, a ticket waiting for approval included, see
     ///  {_requireNoWaitingReceiptToApply}.
     /// @param token the token the compliance is bound to
@@ -798,16 +798,17 @@ library ReceiptLib {
             TicketLib.requireTicketCanBeDecided(token, ticket);
             // Nothing was sent for a move waiting for approval: anyone may cancel it once its deadline passed, and the
             // reservation comes back. A copy from a home block a reorg dropped may still be held by the sender's away
-            // chain, so on a closed route only a read of that chain decides it, see {closeByHand}. Once the approver
-            // opened a ticket from an away wallet, it is cancelled only after an unanswered ask, as any open move is.
-            // A home wallet's opened move leaves no copy anywhere until its first send burns it and sends the move out,
-            // and has no ask, so it is cancelled at its deadline too: its holder may have spent or frozen the tokens.
+            // chain, so on a chain with no receipt bridge only a read of that chain decides it, see {closeByHand}. Once
+            // the approver opened a ticket from an away wallet, it is cancelled only after an unanswered ask, as any
+            // open move is. A home wallet's opened move leaves no copy anywhere until its first send burns it and sends
+            // the move out, and has no ask, so it is cancelled at its deadline too: its holder may have spent or frozen
+            // the tokens.
             bool waitingForApproval = ticket.status == ITickets.TicketStatus.WaitingForApproval;
             (bool fromHome,) = WalletKeyLib.isOnThisChain(ticket.fromWallet);
             bool openedHomeMoveNeverSent =
                 fromHome && ticket.status == ITickets.TicketStatus.Open && TicketLib.neverSent(ticket);
             if (waitingForApproval || openedHomeMoveNeverSent) {
-                if (!fromHome) _requireReceiptRouteOpen(token, ticket.fromChainKey);
+                if (!fromHome) _requireReceiptBridgeOpen(token, ticket.fromChainKey);
                 _requireNoWaitingReceiptToApply(store, ticketId, ticket, token);
                 TicketLib.cancelUnanswered(ticketId, token);
                 continue;
@@ -818,7 +819,7 @@ library ReceiptLib {
             (bool askedAfterTheReceiptWasDue, uint64 dueAt) = _cancelDueAt(ticket);
             require(askedAfterTheReceiptWasDue, ErrorsLib.CancelNotDue(ticketId, dueAt));
             require(block.timestamp >= dueAt, ErrorsLib.CancelNotDue(ticketId, dueAt));
-            _requireReceiptRouteOpen(token, ticket.fromChainKey);
+            _requireReceiptBridgeOpen(token, ticket.fromChainKey);
             _requireNoWaitingReceiptToApply(store, ticketId, ticket, token);
 
             TicketLib.moveTo(ticket, ITickets.TicketStatus.Cancelled, token);
@@ -828,10 +829,10 @@ library ReceiptLib {
     }
 
     /// @dev A ticket is not cancelled on home's clock while the away chain it was sent to cannot deliver a receipt:
-    ///  its receipt route is closed, or its bridge distrusted. The away token may have executed it already, and its
-    ///  silence proves nothing. Once the route is closed, {closeByHand} decides it from a read of that chain; under a
-    ///  distrusted bridge, the route is closed or set again first.
-    function _requireReceiptRouteOpen(address token, bytes32 chainKey) private view {
+    ///  its receipt bridge is removed, or its bridge distrusted. The away token may have executed it already, and its
+    ///  silence proves nothing. Once the receipt bridge is removed, {closeByHand} decides it from a read of that chain;
+    ///  under a distrusted bridge, the receipt bridge is removed or set again first.
+    function _requireReceiptBridgeOpen(address token, bytes32 chainKey) private view {
         require(ITREXMessaging(token).isChainOpen(chainKey), ErrorsLib.ChainNotOpen(chainKey));
     }
 
@@ -943,10 +944,10 @@ library ReceiptLib {
     }
 
     /// @dev The away chain a close by hand reads, once it is known: the chain of the ticket's latest half, or the
-    ///  stored receipt's sender's for an id with no record. It must be an away chain whose receipt route a human
+    ///  stored receipt's sender's for an id with no record. It must be an away chain whose receipt bridge a human
     ///  closed: home has none, and a home wallet's ticket ends through {cancelTickets} at its valid until. Nothing is
-    ///  decided under a stop. A block is checked per case: an open move is cancelled on a closed route even while its
-    ///  chain is blocked. A hostile change freezes only that cancel, see {_cancelOnTheClosedRoute}.
+    ///  decided under a stop. A block is checked per case: an open move is cancelled on a chain with no receipt bridge
+    ///  even while its chain is blocked. A hostile change freezes only that cancel, see {_cancelOnTheClosedRoute}.
     /// @return chainKey the away chain read
     function _requireTheChainIsClosed(bytes32 ticketId, ITickets.AwayChainReading calldata reading, address token)
         private
@@ -961,14 +962,14 @@ library ReceiptLib {
         if (recorded) chainKey = _chainOfTheLatestHalf(store.tickets[ticketId]);
         if (!recorded) chainKey = _chainKeyOf(reading.storedReceipt.from);
         bool readsAnAwayChain = chainKey != keccak256(InteroperableAddress.formatEvmV1(block.chainid));
-        require(readsAnAwayChain, ErrorsLib.ReceiptRouteNotClosed(chainKey));
-        bool routeClosed = ITREXMessaging(token).receiptRouteFor(chainKey) == address(0);
-        require(routeClosed, ErrorsLib.ReceiptRouteNotClosed(chainKey));
+        require(readsAnAwayChain, ErrorsLib.ReceiptBridgeNotRemoved(chainKey));
+        bool routeClosed = ITREXMessaging(token).receiptBridgeFor(chainKey) == address(0);
+        require(routeClosed, ErrorsLib.ReceiptBridgeNotRemoved(chainKey));
         TicketLib.requireTokenRunning(token);
     }
 
-    /// @dev No receipt in the read, so the away chain's own clock decides. A receipt waiting at home on the closed
-    ///  route can never be applied there, so it does not hold the close. An open move, or one waiting for approval, is
+    /// @dev No receipt in the read, so the away chain's own clock decides. A receipt waiting at home on the removed
+    ///  bridge can never be applied there, so it does not hold the close. An open move, or one waiting for approval, is
     ///  cancelled here, whether its chain is blocked or not. Money on hold with no ticket is {HoldLib}'s, and any
     ///  other half {SecondHalfLib}'s, while neither the half's chain nor the sender's is blocked.
     /// @return returnedAmount what goes back to the sender
@@ -996,10 +997,11 @@ library ReceiptLib {
         return SecondHalfLib.closeHalfByHand(ticketId, reading.awayClockTime, token);
     }
 
-    /// @dev An open move, or one waiting for approval, on a closed route is cancelled once the away chain's clock in
-    ///  the read is past every valid until a copy of the ticket can carry there: home's own, moved by up to the chain's
-    ///  reorg slot shift for a copy from a home block a reorg dropped that may still be on its way, the one a still
-    ///  open answer reported, and the stored copy's. A cancel, so not while a hostile change runs on that chain.
+    /// @dev An open move, or one waiting for approval, on a chain with no receipt bridge is cancelled once the away
+    ///  chain's clock in the read is past every valid until a copy of the ticket can carry there: home's own, moved by
+    ///  up to the chain's reorg slot shift for a copy from a home block a reorg dropped that may still be on its way,
+    ///  the one a still open answer reported, and the stored copy's. A cancel, so not while a hostile change runs on
+    ///  that chain.
     function _cancelOnTheClosedRoute(
         TicketLib.TicketStorage storage store,
         ITickets.Ticket storage ticket,

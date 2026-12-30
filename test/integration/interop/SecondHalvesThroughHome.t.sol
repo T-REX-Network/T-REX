@@ -39,7 +39,7 @@ contract SecondHalvesThroughHomeTest is SecondHalvesSuiteTest {
         assertEq(ticket.secondHalfToKey, keccak256(bobOnB), "forward to the receiver");
         assertEq(ticket.secondHalfValidUntil, halfValidUntil);
         (address pinnedBridge, bytes32 pinnedPeerKey) = token.pinOf(MessageTypesLib.halfKeyOf(id, 1));
-        assertEq(pinnedBridge, address(optimismGateway), "half 1 is pinned to B's receipt route");
+        assertEq(pinnedBridge, address(optimismGateway), "half 1 is pinned to B's receipt bridge");
         assertEq(pinnedPeerKey, keccak256(token.peerFor(optimism)));
         MessageTypesLib.MoveOutMessage memory moveOut = _queuedMoveOut(optimismGateway, _lastIndex(optimismGateway));
         assertEq(moveOut.ticketId, id);
@@ -821,13 +821,13 @@ contract SecondHalvesThroughHomeTest is SecondHalvesSuiteTest {
         token.putOnHold(aliceOnA, 1, keccak256("ticket"));
     }
 
-    function test_sendOnReceiptRoute_reverts_when_theCallerIsNotTheBoundCompliance() public {
+    function test_sendOnReceiptBridge_reverts_when_theCallerIsNotTheBoundCompliance() public {
         vm.prank(alice);
         vm.expectRevert(ErrorsLib.OnlyBoundCompliance.selector);
-        token.sendOnReceiptRoute(optimism, keccak256("half"), MessageTypesLib.Message.MOVE_OUT, "");
+        token.sendOnReceiptBridge(optimism, keccak256("half"), MessageTypesLib.Message.MOVE_OUT, "");
     }
 
-    function test_sendOnReceiptRoute_reverts_when_thePinnedBridgeIsDistrustedAfterAHostilePeerChange() public {
+    function test_sendOnReceiptBridge_reverts_when_thePinnedBridgeIsDistrustedAfterAHostilePeerChange() public {
         bytes32 id = _firstHalfLanded(MOVED);
         vm.prank(deployer);
         token.setPeer(optimism, InteroperableAddress.formatEvmV1(OPTIMISM, makeAddr("newOptimismPeer")), true);
@@ -836,14 +836,14 @@ contract SecondHalvesThroughHomeTest is SecondHalvesSuiteTest {
 
         vm.prank(address(boundCompliance));
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.PeerChanged.selector, optimism));
-        token.sendOnReceiptRoute(optimism, MessageTypesLib.halfKeyOf(id, 1), MessageTypesLib.Message.MOVE_OUT, "");
+        token.sendOnReceiptBridge(optimism, MessageTypesLib.halfKeyOf(id, 1), MessageTypesLib.Message.MOVE_OUT, "");
     }
 
     /* ----- Helpers ----- */
 
     uint256 internal constant BASE = 8453;
 
-    /// @dev Opens a third away chain, C, with a receipt route and measured times, but no waiting time.
+    /// @dev Opens a third away chain, C, with a receipt bridge and measured times, but no waiting time.
     function _openBase() private returns (ERC7786GatewayMock baseGateway, bytes32 base) {
         base = _evmChainKey(BASE);
         baseGateway = _newReceiptBridge(BASE);

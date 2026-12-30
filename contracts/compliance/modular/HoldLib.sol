@@ -79,7 +79,7 @@ import { IModule } from "./modules/IModule.sol";
 /**
  * @title HoldLib
  * @dev Money on hold with no ticket, deployed once and linked: a first-half receipt that no ticket home sent answers.
- * After a home reorg deeper than the ticket route waits for, or from a hostile away token, a receipt can name an id
+ * After a home reorg deeper than the ticket bridge waits for, or from a hostile away token, a receipt can name an id
  * home has no record of, or a ticket home wrote and never sent. Home blocks nobody for an id it has no record of, and
  * blocks the chain of a receipt that breaks the terms of a ticket it wrote. Either way it puts the amount on hold
  * under the sender, with no destination, and when the tokens stayed on the away chain the receiver gets uncounted

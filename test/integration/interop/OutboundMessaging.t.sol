@@ -113,7 +113,7 @@ contract OutboundMessagingTest is InteropSuiteTest {
 
     function _dispatch(bytes32 id, bytes32 chainKey) private returns (bytes32) {
         vm.prank(compliance);
-        return token.sendOnTicketRoute(chainKey, id, ticketBody);
+        return token.sendOnTicketBridge(chainKey, id, ticketBody);
     }
 
     /* ----- Happy path ----- */
@@ -269,7 +269,7 @@ contract OutboundMessagingTest is InteropSuiteTest {
         solanaRoute.setReceivingPolicy(solanaSelector, solanaReceiptBridge, FULL_FINALITY);
         trustedGatewayRegistry.setTrustedGateway(address(solanaRoute), true, 0);
         vm.prank(deployer);
-        token.setReceiptRoute(bytes2(0x0002), hex"01", address(solanaRoute), solanaSelector, solanaReceiptBridge);
+        token.setReceiptBridge(bytes2(0x0002), hex"01", address(solanaRoute), solanaSelector, solanaReceiptBridge);
 
         assertEq(token.peerFor(solana), "");
         assertFalse(token.isChainOpen(solana));
@@ -287,11 +287,11 @@ contract OutboundMessagingTest is InteropSuiteTest {
     function testDispatchRevertsForAnUnauthorizedCaller() public {
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.SenderNotCompliance.selector, alice));
         vm.prank(alice);
-        token.sendOnTicketRoute(satellite, ticketId, ticketBody);
+        token.sendOnTicketBridge(satellite, ticketId, ticketBody);
 
         vm.expectRevert(ErrorsLib.OnlyBoundCompliance.selector);
         vm.prank(alice);
-        token.sendOnReceiptRoute(satellite, ticketId, MessageTypesLib.Message.MOVE_OUT, ticketBody);
+        token.sendOnReceiptBridge(satellite, ticketId, MessageTypesLib.Message.MOVE_OUT, ticketBody);
 
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, alice));
         vm.prank(alice);
@@ -308,7 +308,7 @@ contract OutboundMessagingTest is InteropSuiteTest {
 
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.SenderNotCompliance.selector, agent));
         vm.prank(agent);
-        token.sendOnTicketRoute(satellite, ticketId, ticketBody);
+        token.sendOnTicketBridge(satellite, ticketId, ticketBody);
 
         assertEq(gateway.queueLength(), 3, "the move out, its receipt, the bring home");
         assertEq(_pinnedBridgeOf(ticketId), address(0));
@@ -325,7 +325,7 @@ contract OutboundMessagingTest is InteropSuiteTest {
         _dispatch(bytes32(uint256(2)), satellite);
 
         assertEq(gateway.queueLength(), 1, "nothing new was queued");
-        assertEq(token.receiptRouteFor(satellite), address(gateway), "the route is untouched, trust is what moved");
+        assertEq(token.receiptBridgeFor(satellite), address(gateway), "the route is untouched, trust is what moved");
     }
 
 }

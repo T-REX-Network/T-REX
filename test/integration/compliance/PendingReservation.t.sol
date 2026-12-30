@@ -158,7 +158,7 @@ contract PendingReservationTest is InteropSuiteTest {
     /// @notice A receipt releases the whole reservation and applies what was executed, so the room the
     ///         ticket did not use comes back.
     function test_receiveReceipt_Success_WhenSettlingBelowTheReservation() public {
-        ERC7786GatewayMock gateway = ERC7786GatewayMock(token.receiptRouteFor(polygon));
+        ERC7786GatewayMock gateway = ERC7786GatewayMock(token.receiptBridgeFor(polygon));
         bytes32 first = _issue(10, 60);
         _issue(10, 40);
         assertEq(_pendingIn(), CAP);
@@ -183,7 +183,7 @@ contract PendingReservationTest is InteropSuiteTest {
     /// @notice A late receipt is applied anyway, as it happened, and home says it breaks the cap now: asks keep
     ///         going, and only the rules refuse what no longer fits.
     function test_receiveReceipt_Success_WhenALateReceiptBreachesTheCap() public {
-        ERC7786GatewayMock gateway = ERC7786GatewayMock(token.receiptRouteFor(polygon));
+        ERC7786GatewayMock gateway = ERC7786GatewayMock(token.receiptBridgeFor(polygon));
         bytes32 late = _issue(10, CAP);
         _discard(late);
         bytes32 fresh = _issue(10, CAP);

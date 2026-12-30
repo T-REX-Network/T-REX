@@ -97,7 +97,7 @@ library TREXMessagingLib {
         bytes chainReference;
     }
 
-    /// @dev The receipt route and the peer one half left through. A receipt for that half is taken from this
+    /// @dev The receipt bridge and the peer one half left through. A receipt for that half is taken from this
     ///  pair or from the away chain's current one. The peer is kept whole, appended after its key, so a half still
     ///  owed can be sent to it again after the chain's peer changed.
     struct Pin {
@@ -106,14 +106,14 @@ library TREXMessagingLib {
         bytes peer;
     }
 
-    /// @dev The away chain's side of a receipt route: its CCIP selector and the bridge there that sends the
+    /// @dev The away chain's side of a receipt bridge: its CCIP selector and the bridge there that sends the
     ///  receipts. The token asks the receipt bridge's receiving policy about exactly this source.
     struct AwayReceiptBridge {
         uint64 chainSelector;
         bytes bridge;
     }
 
-    /// @dev The receipt route and peer an away chain had before a planned change, still taken for every receipt
+    /// @dev The receipt bridge and peer an away chain had before a planned change, still taken for every receipt
     ///  until four of the chain's waiting times after `changedAt`, the waiting time read as it is then: the away
     ///  token switches after home, and its receipts sent before it switched arrive on this pair. The peer is kept
     ///  whole so an ask can still reach it.
@@ -129,8 +129,8 @@ library TREXMessagingLib {
         ITrustedGatewayRegistry registry;
 
         /// The receipt bridge carrying this token's money messages out and every receipt in, per away chain. Zero
-        /// when the route is closed, which only `closeReceiptRoute` does.
-        mapping(bytes32 chainKey => address bridge) receiptRoutes;
+        /// when the receipt bridge is removed, which only `removeReceiptBridge` does.
+        mapping(bytes32 chainKey => address bridge) receiptBridges;
 
         /// This token's away token on each chain, its peer, ERC-7930. Empty falls back to the token's own address.
         mapping(bytes32 chainKey => bytes peer) peers;
@@ -142,18 +142,18 @@ library TREXMessagingLib {
         mapping(bytes32 chainKey => ChainPrefix) chains;
 
         /// The ticket bridge carrying tickets only, per chain, ahead of the chain's finality. Zero sends them on
-        /// `receiptRoutes`. Never carries a money message, and never delivers anything to this token.
-        mapping(bytes32 chainKey => address bridge) ticketRoutes;
+        /// `receiptBridges`. Never carries a money message, and never delivers anything to this token.
+        mapping(bytes32 chainKey => address bridge) ticketBridges;
 
-        /// The receipt route and peer each half left through, written when it first leaves and never rewritten.
+        /// The receipt bridge and peer each half left through, written when it first leaves and never rewritten.
         mapping(bytes32 halfKey => Pin pin) pins;
 
-        /// The away side each bridge was set with as an away chain's receipt route, read back on every receipt that
+        /// The away side each bridge was set with as an away chain's receipt bridge, read back on every receipt that
         /// bridge delivers, so its receiving policy is asked about the receipt's own sender, whichever pair it is.
         mapping(bytes32 chainKey => mapping(address bridge => AwayReceiptBridge awayReceiptBridge)) awayReceiptBridges;
 
         /// The pair each away chain had before its last planned change of route or peer. Deleted by a hostile change.
-        mapping(bytes32 chainKey => FormerRoute formerRoute) formerReceiptRoutes;
+        mapping(bytes32 chainKey => FormerRoute formerRoute) formerReceiptBridges;
 
         /// When each away chain's peer was last replaced as hostile. Asks, ticket sends and cancels for it stay
         /// frozen for four of its waiting times after, see {hostileChangeEndsAt}; receipts still land.
@@ -208,7 +208,7 @@ library TREXMessagingLib {
     /// @dev See {ITREXMessaging-isChainOpen}.
     function isChainOpen(bytes32 chainKey) external view returns (bool) {
         MessagingStorage storage messagingStorage = layout();
-        address bridge = messagingStorage.receiptRoutes[chainKey];
+        address bridge = messagingStorage.receiptBridges[chainKey];
 
         bool routeSet = bridge != address(0);
         bool routeIsAReceiptBridge = isReceiptBridge(bridge);
@@ -236,8 +236,8 @@ library TREXMessagingLib {
         emit EventsLib.TrustedGatewayRegistrySet(registry);
     }
 
-    /// @dev See {ITREXMessaging-setReceiptRoute}. Authorization is the caller's.
-    function setReceiptRoute(
+    /// @dev See {ITREXMessaging-setReceiptBridge}. Authorization is the caller's.
+    function setReceiptBridge(
         bytes2 chainType,
         bytes calldata chainReference,
         address bridge,
@@ -251,38 +251,38 @@ library TREXMessagingLib {
         bytes32 chainKey = _registerChain(messagingStorage, chainType, chainReference);
         _requireFullFinality(bridge, chainKey, awayChainSelector, awayReceiptBridge);
         // The same bridge again changes no pair: only its away side is written again.
-        bool changesTheRoute = messagingStorage.receiptRoutes[chainKey] != bridge;
+        bool changesTheRoute = messagingStorage.receiptBridges[chainKey] != bridge;
         if (changesTheRoute) _requireNoChangeInsideTheWindow(messagingStorage, chainKey);
 
         if (changesTheRoute) _keepTheFormerRoute(messagingStorage, chainKey);
-        messagingStorage.receiptRoutes[chainKey] = bridge;
+        messagingStorage.receiptBridges[chainKey] = bridge;
         AwayReceiptBridge storage awaySide = messagingStorage.awayReceiptBridges[chainKey][bridge];
         awaySide.chainSelector = awayChainSelector;
         awaySide.bridge = awayReceiptBridge;
 
-        emit EventsLib.ReceiptRouteSet(chainKey, bridge, awayChainSelector, awayReceiptBridge);
+        emit EventsLib.ReceiptBridgeSet(chainKey, bridge, awayChainSelector, awayReceiptBridge);
     }
 
-    /// @dev See {ITREXMessaging-closeReceiptRoute}. Authorization is the caller's.
-    function closeReceiptRoute(bytes32 chainKey) external {
-        delete layout().receiptRoutes[chainKey];
+    /// @dev See {ITREXMessaging-removeReceiptBridge}. Authorization is the caller's.
+    function removeReceiptBridge(bytes32 chainKey) external {
+        delete layout().receiptBridges[chainKey];
 
-        emit EventsLib.ReceiptRouteClosed(chainKey);
+        emit EventsLib.ReceiptBridgeRemoved(chainKey);
     }
 
-    /// @dev See {ITREXMessaging-setTicketRoute}. Authorization is the caller's.
-    function setTicketRoute(bytes2 chainType, bytes calldata chainReference, address bridge) external {
+    /// @dev See {ITREXMessaging-setTicketBridge}. Authorization is the caller's.
+    function setTicketBridge(bytes2 chainType, bytes calldata chainReference, address bridge) external {
         MessagingStorage storage messagingStorage = layout();
 
-        // The ticket route's depth is not checked: a ticket moves nothing on its own.
-        bool sendsTicketsOnTheReceiptRoute = bridge == address(0);
+        // The ticket bridge's depth is not checked: a ticket moves nothing on its own.
+        bool sendsTicketsOnTheReceiptBridge = bridge == address(0);
         bool bridgeTrusted = messagingStorage.registry.isTrusted(bridge);
-        require(sendsTicketsOnTheReceiptRoute || bridgeTrusted, ErrorsLib.BridgeNotTrusted(bridge));
+        require(sendsTicketsOnTheReceiptBridge || bridgeTrusted, ErrorsLib.BridgeNotTrusted(bridge));
 
         bytes32 chainKey = _registerChain(messagingStorage, chainType, chainReference);
-        messagingStorage.ticketRoutes[chainKey] = bridge;
+        messagingStorage.ticketBridges[chainKey] = bridge;
 
-        emit EventsLib.TicketRouteSet(chainKey, bridge);
+        emit EventsLib.TicketBridgeSet(chainKey, bridge);
     }
 
     /// @dev See {ITREXMessaging-setPeer}. Authorization is the caller's.
@@ -299,7 +299,7 @@ library TREXMessagingLib {
 
         if (replacesAHostilePeer) {
             // No former pair: home cannot tell a receipt of the hostile peer from an honest one.
-            delete messagingStorage.formerReceiptRoutes[chainKey];
+            delete messagingStorage.formerReceiptBridges[chainKey];
             messagingStorage.hostileChangedAt[chainKey] = uint64(block.timestamp);
         }
         if (aPlannedChange) _keepTheFormerRoute(messagingStorage, chainKey);
@@ -319,34 +319,34 @@ library TREXMessagingLib {
 
     /* ----- Outbound ----- */
 
-    /// @dev Sends a ticket the compliance put on the ticket route to this token's peer on `chainKey`, through the
-    /// chain's ticket route, and pins the half to the receipt route and the peer, see {_ticketPairOf}. A ticket bridge
-    /// the registry distrusted since falls back to the receipt route rather than stranding an ask: that only ever
-    /// adds finality. A ticket the compliance put on the receipt route goes through {sendOnReceiptRoute}.
+    /// @dev Sends a ticket the compliance put on the ticket bridge to this token's peer on `chainKey`, through the
+    /// chain's ticket bridge, and pins the half to the receipt bridge and the peer, see {_ticketPairOf}. A ticket
+    /// bridge the registry distrusted since falls back to the receipt bridge rather than stranding an ask: that only
+    /// ever adds finality. A ticket the compliance put on the receipt bridge goes through {sendOnReceiptBridge}.
     function sendComplianceTicket(bytes32 chainKey, bytes32 ticketId, bytes memory body)
         external
         returns (bytes32 sendId)
     {
         MessagingStorage storage messagingStorage = layout();
-        (address receiptRoute, bytes memory peer) =
+        (address receiptBridge, bytes memory peer) =
             _ticketPairOf(messagingStorage, chainKey, MessageTypesLib.halfKeyOf(ticketId, 0));
 
         // A ticket moves nothing on its own: sending it ahead of finality risks a ticket the away token executes
         // and this chain then loses to a reorg; the ask mined again takes the same id, and its receipt is applied
         // on older terms, see {IReceiptHandler-receiveReceipt}.
-        address ticketRoute = messagingStorage.ticketRoutes[chainKey];
-        bool ticketRouteUsable = ticketRoute != address(0) && messagingStorage.registry.isTrusted(ticketRoute);
-        address sendingGateway = ticketRouteUsable ? ticketRoute : receiptRoute;
+        address ticketBridge = messagingStorage.ticketBridges[chainKey];
+        bool ticketBridgeUsable = ticketBridge != address(0) && messagingStorage.registry.isTrusted(ticketBridge);
+        address sendingGateway = ticketBridgeUsable ? ticketBridge : receiptBridge;
 
         sendId = _send(sendingGateway, peer, chainKey, MessageTypesLib.Message.TICKET, body);
     }
 
-    /// @dev Sends a message for one half of a move on the chain's receipt route, at full finality, and pins the half
+    /// @dev Sends a message for one half of a move on the chain's receipt bridge, at full finality, and pins the half
     /// to that route and peer at its first send. A ticket goes where {_ticketPairOf} says, every other message where
     /// {_owedHalfPairOf} says: only to the peer the half was pinned to, which holds it.
     /// The bridge's declared finality is read on every send: the registry depth is only a label, and a bridge that
     /// requests less than full finality would carry money out of a home block a reorg can still drop.
-    function sendOnReceiptRoute(
+    function sendOnReceiptBridge(
         bytes32 chainKey,
         bytes32 halfKey,
         MessageTypesLib.Message messageType,
@@ -354,17 +354,17 @@ library TREXMessagingLib {
     ) external returns (bytes32 sendId) {
         MessagingStorage storage messagingStorage = layout();
         bool aTicket = messageType == MessageTypesLib.Message.TICKET;
-        address receiptRoute;
+        address receiptBridge;
         bytes memory peer;
         if (aTicket) {
-            (receiptRoute, peer) = _ticketPairOf(messagingStorage, chainKey, halfKey);
+            (receiptBridge, peer) = _ticketPairOf(messagingStorage, chainKey, halfKey);
         } else {
-            (receiptRoute, peer) = _owedHalfPairOf(messagingStorage, chainKey, halfKey);
+            (receiptBridge, peer) = _owedHalfPairOf(messagingStorage, chainKey, halfKey);
         }
-        bool sendsAtFullFinality = IRequestedFinality(receiptRoute).requestedFinality() == FULL_FINALITY;
-        require(sendsAtFullFinality, ErrorsLib.WrongFinality(receiptRoute, chainKey));
+        bool sendsAtFullFinality = IRequestedFinality(receiptBridge).requestedFinality() == FULL_FINALITY;
+        require(sendsAtFullFinality, ErrorsLib.WrongFinality(receiptBridge, chainKey));
 
-        sendId = _send(receiptRoute, peer, chainKey, messageType, body);
+        sendId = _send(receiptBridge, peer, chainKey, messageType, body);
     }
 
     /* ----- Inbound ----- */
@@ -505,45 +505,45 @@ library TREXMessagingLib {
         emit EventsLib.ProtocolMessageSent(messageType, chainKey, sendId);
     }
 
-    /// @dev The receipt route and the peer a ticket goes to. The chain must be open on its receipt route
+    /// @dev The receipt bridge and the peer a ticket goes to. The chain must be open, with a receipt bridge set,
     /// either way, since that is the route the receipt comes back through: the first send of the ticket records the
-    /// receipt route and the peer, and its receipt is then taken from that pair, the chain's current one, or its
+    /// receipt bridge and the peer, and its receipt is then taken from that pair, the chain's current one, or its
     /// former one inside the window of a planned change, so a later route or peer change does not strand it. An ask
     /// for the receipt goes out through the pinned pair while that pair is the current one or the former one inside
     /// its window, and through the current pair otherwise.
     function _ticketPairOf(MessagingStorage storage messagingStorage, bytes32 chainKey, bytes32 halfKey)
         private
-        returns (address receiptRoute, bytes memory peer)
+        returns (address receiptBridge, bytes memory peer)
     {
-        (receiptRoute, peer) = _openRoute(messagingStorage, chainKey);
+        (receiptBridge, peer) = _openRoute(messagingStorage, chainKey);
 
         Pin storage pin = messagingStorage.pins[halfKey];
         if (pin.bridge == address(0)) {
-            _pinTheHalf(pin, halfKey, chainKey, receiptRoute, peer);
+            _pinTheHalf(pin, halfKey, chainKey, receiptBridge, peer);
         } else if (_isTheFormerPairToAsk(messagingStorage, chainKey, pin)) {
             // The away token that holds the ticket is the one that answers the ask: until the away side switches,
             // that is the former peer, and its answer comes back on the former pair.
-            receiptRoute = pin.bridge;
-            peer = messagingStorage.formerReceiptRoutes[chainKey].peer;
+            receiptBridge = pin.bridge;
+            peer = messagingStorage.formerReceiptBridges[chainKey].peer;
         }
     }
 
-    /// @dev The receipt route and the peer a half that is not a ticket goes to. The chain must be open on its receipt
-    ///  route, as for {_ticketPairOf}. A half never sent is pinned to the current pair. A pinned half goes again only to
-    ///  its pinned peer, which holds it: any other peer would take it as a half it never saw and move the money a
-    ///  second time. It goes through its pinned bridge for as long as that is a receipt bridge, so a planned change
+    /// @dev The receipt bridge and the peer a half that is not a ticket goes to. The chain must be open, with a receipt
+    ///  bridge set, as for {_ticketPairOf}. A half never sent is pinned to the current pair. A pinned half goes again
+    ///  only to its pinned peer, which holds it: any other peer would take it as a half it never saw and move the money
+    ///  a second time. It goes through its pinned bridge for as long as that is a receipt bridge, so a planned change
     ///  strands nothing, and through the current route while its peer is still the chain's; otherwise it is refused.
     function _owedHalfPairOf(MessagingStorage storage messagingStorage, bytes32 chainKey, bytes32 halfKey)
         private
-        returns (address receiptRoute, bytes memory peer)
+        returns (address receiptBridge, bytes memory peer)
     {
-        (receiptRoute, peer) = _openRoute(messagingStorage, chainKey);
+        (receiptBridge, peer) = _openRoute(messagingStorage, chainKey);
 
         Pin storage pin = messagingStorage.pins[halfKey];
         bool neverSent = pin.bridge == address(0);
         if (neverSent) {
-            _pinTheHalf(pin, halfKey, chainKey, receiptRoute, peer);
-            return (receiptRoute, peer);
+            _pinTheHalf(pin, halfKey, chainKey, receiptBridge, peer);
+            return (receiptBridge, peer);
         }
 
         bool pinnedBridgeStillCarries = isReceiptBridge(pin.bridge);
@@ -554,23 +554,23 @@ library TREXMessagingLib {
     }
 
     /// @dev Records the pair a half first leaves through. Never rewritten: there is no repin.
-    function _pinTheHalf(Pin storage pin, bytes32 halfKey, bytes32 chainKey, address receiptRoute, bytes memory peer)
+    function _pinTheHalf(Pin storage pin, bytes32 halfKey, bytes32 chainKey, address receiptBridge, bytes memory peer)
         private
     {
-        pin.bridge = receiptRoute;
+        pin.bridge = receiptBridge;
         pin.peerKey = keccak256(peer);
         pin.peer = peer;
 
-        emit EventsLib.HalfPinned(halfKey, chainKey, receiptRoute);
+        emit EventsLib.HalfPinned(halfKey, chainKey, receiptBridge);
     }
 
-    /// @dev The receipt route and the peer of `chainKey`, which must be open.
+    /// @dev The receipt bridge and the peer of `chainKey`, which must be open.
     function _openRoute(MessagingStorage storage messagingStorage, bytes32 chainKey)
         private
         view
         returns (address gateway, bytes memory peer)
     {
-        gateway = messagingStorage.receiptRoutes[chainKey];
+        gateway = messagingStorage.receiptBridges[chainKey];
         bool routeSet = gateway != address(0);
         bool routeIsAReceiptBridge = isReceiptBridge(gateway);
         require(routeSet, ErrorsLib.ChainNotOpen(chainKey));
@@ -612,7 +612,7 @@ library TREXMessagingLib {
         bytes32 senderPeerKey,
         bytes32 halfKey
     ) private view returns (bool) {
-        require(messagingStorage.receiptRoutes[chainKey] != address(0), ErrorsLib.ChainNotOpen(chainKey));
+        require(messagingStorage.receiptBridges[chainKey] != address(0), ErrorsLib.ChainNotOpen(chainKey));
 
         Pin storage pin = messagingStorage.pins[halfKey];
         return pin.bridge == gateway && pin.peerKey == senderPeerKey;
@@ -636,12 +636,12 @@ library TREXMessagingLib {
         require(allowedFinality == FULL_FINALITY, ErrorsLib.WrongFinality(bridge, chainKey));
     }
 
-    /// @dev The bridge must be the chain's receipt route as set now, not a former one.
+    /// @dev The bridge must be the chain's receipt bridge as set now, not a former one.
     function _requireCurrentRoute(MessagingStorage storage messagingStorage, address gateway, bytes32 chainKey)
         private
         view
     {
-        require(messagingStorage.receiptRoutes[chainKey] == gateway, ErrorsLib.BridgeNotOnRoute(gateway, chainKey));
+        require(messagingStorage.receiptBridges[chainKey] == gateway, ErrorsLib.BridgeNotOnRoute(gateway, chainKey));
     }
 
     /// @dev Whether `gateway` and the peer `senderPeerKey` are the away chain's former pair, inside the window of its
@@ -653,7 +653,7 @@ library TREXMessagingLib {
         bytes32 senderPeerKey,
         uint64 arrivedAt
     ) private view returns (bool) {
-        FormerRoute storage former = messagingStorage.formerReceiptRoutes[chainKey];
+        FormerRoute storage former = messagingStorage.formerReceiptBridges[chainKey];
         bool sameBridge = former.bridge == gateway;
         bool samePeer = keccak256(former.peer) == senderPeerKey;
         if (!sameBridge || !samePeer) return false;
@@ -674,12 +674,12 @@ library TREXMessagingLib {
 
     /// @dev Planned changes of route or peer on one away chain stay a window apart: a second change would drop the
     ///  former pair while receipts sent on it may still be on their way, and tickets pinned to it would be asked of
-    ///  an away token that never saw them. A closed route keeps no new pair, so it drops nothing and may be set again
+    ///  an away token that never saw them. A removed bridge keeps no new pair, so it drops nothing and may be set again
     ///  at once, see {_keepTheFormerRoute}.
     function _requireNoChangeInsideTheWindow(MessagingStorage storage messagingStorage, bytes32 chainKey) private view {
-        bool chainHasARoute = messagingStorage.receiptRoutes[chainKey] != address(0);
+        bool chainHasARoute = messagingStorage.receiptBridges[chainKey] != address(0);
         if (!chainHasARoute) return;
-        FormerRoute storage former = messagingStorage.formerReceiptRoutes[chainKey];
+        FormerRoute storage former = messagingStorage.formerReceiptBridges[chainKey];
         bool keepsAFormerPair = former.bridge != address(0);
         if (!keepsAFormerPair) return;
         uint64 allowedAt = _formerPairEndsAt(chainKey, former);
@@ -690,11 +690,11 @@ library TREXMessagingLib {
     ///  first: the away token switches after, and the receipts it sent before switching arrive on this pair. A
     ///  closed or never routed chain takes no receipt, so it has nothing to keep.
     function _keepTheFormerRoute(MessagingStorage storage messagingStorage, bytes32 chainKey) private {
-        address currentBridge = messagingStorage.receiptRoutes[chainKey];
+        address currentBridge = messagingStorage.receiptBridges[chainKey];
         if (currentBridge == address(0)) return;
 
         bytes memory currentPeer = peerFor(chainKey);
-        FormerRoute storage former = messagingStorage.formerReceiptRoutes[chainKey];
+        FormerRoute storage former = messagingStorage.formerReceiptBridges[chainKey];
         former.bridge = currentBridge;
         former.changedAt = uint64(block.timestamp);
         former.peer = currentPeer;

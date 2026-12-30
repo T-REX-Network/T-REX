@@ -155,24 +155,24 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
     /* ----- Interop Configuration ----- */
 
     /// @inheritdoc ITREXMessaging
-    function setReceiptRoute(
+    function setReceiptBridge(
         bytes2 chainType,
         bytes calldata chainReference,
         address bridge,
         uint64 awayChainSelector,
         bytes calldata awayReceiptBridge
     ) external restricted {
-        _setReceiptRoute(chainType, chainReference, bridge, awayChainSelector, awayReceiptBridge);
+        _setReceiptBridge(chainType, chainReference, bridge, awayChainSelector, awayReceiptBridge);
     }
 
     /// @inheritdoc ITREXMessaging
-    function closeReceiptRoute(bytes32 chainKey) external restricted {
-        _closeReceiptRoute(chainKey);
+    function removeReceiptBridge(bytes32 chainKey) external restricted {
+        _removeReceiptBridge(chainKey);
     }
 
     /// @inheritdoc ITREXMessaging
-    function setTicketRoute(bytes2 chainType, bytes calldata chainReference, address bridge) external restricted {
-        _setTicketRoute(chainType, chainReference, bridge);
+    function setTicketBridge(bytes2 chainType, bytes calldata chainReference, address bridge) external restricted {
+        _setTicketBridge(chainType, chainReference, bridge);
     }
 
     /// @inheritdoc ITREXMessaging
@@ -182,9 +182,9 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
 
     /* ----- Interop Dispatch ----- */
 
-    /// @dev Sends a ticket the compliance put on the ticket route to this token's peer on `chainKey`, pinning the
-    /// half to the receipt route and the peer. The compliance chooses the route at the ask; a ticket on the receipt
-    /// route goes through {sendOnReceiptRoute}.
+    /// @dev Sends a ticket the compliance put on the ticket bridge to this token's peer on `chainKey`, pinning the
+    /// half to the receipt bridge and the peer. The compliance chooses the route at the ask; a ticket on the receipt
+    /// bridge goes through {sendOnReceiptBridge}.
     ///
     /// The reference side has two contracts with something to say, the compliance and the token, but
     /// the wire has one author: the token. Compliance therefore dispatches through here, and the peer
@@ -194,21 +194,21 @@ contract Token is ERC3643Token, ERC20PermitUpgradeable, AccessManagedOwnableUpgr
     /// opens this door: a ticket body and the id it travels under are the compliance's to author, and a human
     /// holding the selector could otherwise forge either, or pin a route under an id the compliance has not
     /// reached yet. Reverts when the chain was never opened.
-    function sendOnTicketRoute(bytes32 chainKey, bytes32 ticketId, bytes calldata body) external returns (bytes32) {
+    function sendOnTicketBridge(bytes32 chainKey, bytes32 ticketId, bytes calldata body) external returns (bytes32) {
         require(_msgSender() == address(_getCompliance()), ErrorsLib.SenderNotCompliance(_msgSender()));
 
         return _sendComplianceTicket(chainKey, ticketId, body);
     }
 
     /// @inheritdoc IToken
-    function sendOnReceiptRoute(
+    function sendOnReceiptBridge(
         bytes32 chainKey,
         bytes32 halfKey,
         MessageTypesLib.Message messageType,
         bytes calldata body
     ) external returns (bytes32) {
         _requireBoundCompliance();
-        return TREXMessagingLib.sendOnReceiptRoute(chainKey, halfKey, messageType, body);
+        return TREXMessagingLib.sendOnReceiptBridge(chainKey, halfKey, messageType, body);
     }
 
     /// @inheritdoc IToken

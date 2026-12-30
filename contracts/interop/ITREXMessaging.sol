@@ -65,11 +65,11 @@ interface ITREXMessaging {
 
     event TrustedGatewayRegistrySet(address trustedGatewayRegistry);
     event ChainRegistered(bytes32 indexed chainKey, bytes2 chainType, bytes chainReference);
-    event ReceiptRouteSet(
+    event ReceiptBridgeSet(
         bytes32 indexed chainKey, address indexed bridge, uint64 awayChainSelector, bytes awayReceiptBridge
     );
-    event ReceiptRouteClosed(bytes32 indexed chainKey);
-    event TicketRouteSet(bytes32 indexed chainKey, address indexed gateway);
+    event ReceiptBridgeRemoved(bytes32 indexed chainKey);
+    event TicketBridgeSet(bytes32 indexed chainKey, address indexed gateway);
     event PeerSet(bytes32 indexed chainKey, bytes peer);
     event HalfPinned(bytes32 indexed halfKey, bytes32 indexed chainKey, address gateway);
     event ProtocolMessageSent(MessageTypesLib.Message indexed messageType, bytes32 indexed chainKey, bytes32 sendId);
@@ -94,19 +94,20 @@ interface ITREXMessaging {
     error InteroperableAddressEmptyReferenceAndAddress();
     error SafeCastOverflowedUintDowncast(uint8 bits, uint256 value);
 
-    /// @dev Sets the receipt route of an away chain: the receipt bridge that carries this token's money messages
-    /// (move out, bring home) to that chain at full finality, and every receipt from it into this token.
+    /// @dev Sets the receipt bridge of an away chain: the bridge that carries this token's money messages
+    /// (move out, bring home) to that chain at full finality, and every receipt from it into this token. It also
+    /// carries the tickets when no ticket bridge is set.
     ///
     /// The token asks `bridge` for its receiving policy toward the away chain's receipt bridge, here and again on
     /// every receipt `bridge` delivers, whichever pair the receipt came on, and requires full finality: on CCIP the sending bridge picks a message's finality and only
-    /// the receiving policy checks it, so the token reads that policy rather than a label. A receipt route is
-    /// never set to zero; `closeReceiptRoute` closes it. Changing the bridge is one call to this setter.
+    /// the receiving policy checks it, so the token reads that policy rather than a label. A receipt bridge is
+    /// never set to zero; `removeReceiptBridge` removes it. Changing the bridge is one call to this setter.
     ///
     /// A change of an open route is a planned change, made on home first: the route and peer the chain had are kept
     /// as its former pair and taken for every receipt during four waiting times of the away chain (read from the
     /// compliance), so the receipts the away token sends before it switches still land. A second planned change of
     /// the route or the peer inside that window would drop the former pair, so it is refused. The same bridge again
-    /// is no change: it only writes the away side again. A closed route is set again at
+    /// is no change: it only writes the away side again. A removed bridge is set again at
     /// once, and the pair open at the close is dropped: its halves go to close by hand, so closing and reopening is not
     /// a quick swap.
     ///
@@ -118,17 +119,17 @@ interface ITREXMessaging {
     ///   `InvalidChainReference`.
     /// - The receiving policy of `bridge` for `awayChainSelector` and `awayReceiptBridge` must admit full finality
     ///   only; otherwise reverts with `WrongFinality`.
-    /// - While the route is open on another bridge, the last planned change of the chain's route or peer must be four
+    /// - While another receipt bridge is set, the last planned change of the chain's route or peer must be four
     ///   waiting times old; otherwise reverts with `RouteChangedTooRecently`.
     ///
-    /// Emits `ChainRegistered` on first sight of the prefix, then `ReceiptRouteSet`.
+    /// Emits `ChainRegistered` on first sight of the prefix, then `ReceiptBridgeSet`.
     /// @param chainType The ERC-7930 chain type, `0x0000` for EVM.
     /// @param chainReference The ERC-7930 chain reference, the minimal big-endian chain id on EVM.
     /// @param bridge The receipt bridge on this chain.
     /// @param awayChainSelector The away chain's CCIP selector, as `bridge`'s receiving policy knows it.
     /// @param awayReceiptBridge The bridge on the away chain that sends the receipts, as CCIP reports the sender
     /// (`abi.encode(address)` on EVM).
-    function setReceiptRoute(
+    function setReceiptBridge(
         bytes2 chainType,
         bytes calldata chainReference,
         address bridge,
@@ -136,30 +137,30 @@ interface ITREXMessaging {
         bytes calldata awayReceiptBridge
     ) external;
 
-    /// @dev Closes the receipt route of `chainKey`: nothing is sent to that away chain and no receipt is taken from
-    /// it, receipts of halves already sent included, until a receipt route is set again. While it is closed no
+    /// @dev Removes the receipt bridge of `chainKey`: nothing is sent to that away chain and no receipt is taken from
+    /// it, receipts of halves already sent included, until a receipt bridge is set again. While it is removed no
     /// ticket toward that chain is cancelled, since its receipt may still be on its way; close by hand stays the
     /// way out.
     ///
     /// Requirements:
     /// - The caller must hold the role bound to this selector by the AccessManager.
     ///
-    /// Closing a route already closed changes nothing and emits again. Emits `ReceiptRouteClosed`.
-    /// @param chainKey The away chain whose receipt route is closed.
-    function closeReceiptRoute(bytes32 chainKey) external;
+    /// Removing a bridge already removed changes nothing and emits again. Emits `ReceiptBridgeRemoved`.
+    /// @param chainKey The away chain whose receipt bridge is removed.
+    function removeReceiptBridge(bytes32 chainKey) external;
 
-    /// @dev Sets the ticket route of an away chain: a ticket bridge that relays tickets ahead of that chain's
-    /// finality, while everything else keeps the receipt route.
+    /// @dev Sets the ticket bridge of an away chain: a bridge that relays tickets ahead of that chain's
+    /// finality, while everything else stays on the receipt bridge.
     ///
-    /// The two routes of a chain split its traffic by what a reorg can cost:
-    /// - the ticket route carries tickets out, and only tickets. A ticket moves nothing on its own.
-    /// - the receipt route carries money messages out and is the only route receipts are taken from. The token
+    /// The two bridges of a chain split its traffic by what a reorg can cost:
+    /// - the ticket bridge carries tickets out, and only tickets. A ticket moves nothing on its own.
+    /// - the receipt bridge carries money messages out and is the only bridge receipts are taken from. The token
     ///   takes deliveries from receipt bridges, trusted at depth zero, only.
     ///
-    /// A ticket goes out on the ticket route when it is set and still trusted, otherwise on the receipt route.
-    /// The chain must be open on its receipt route either way, and the half is pinned to that receipt route,
+    /// A ticket goes out on the ticket bridge when it is set and still trusted, otherwise on the receipt bridge.
+    /// The chain must be open, with a receipt bridge set, either way, and the half is pinned to that receipt bridge,
     /// which its receipt must come back through (see `pinOf`). The away token on that chain must therefore send
-    /// its receipts through its receipt route, not back through the bridge that delivered the ticket.
+    /// its receipts through its receipt bridge, not back through the bridge that delivered the ticket.
     ///
     /// Requirements:
     /// - The caller must hold the role bound to this selector by the AccessManager.
@@ -168,11 +169,11 @@ interface ITREXMessaging {
     /// - `chainReference` must be non-empty, with no leading zero byte on EVM; otherwise reverts with
     ///   `InvalidChainReference`.
     ///
-    /// Emits `ChainRegistered` on first sight of the prefix, then `TicketRouteSet`.
+    /// Emits `ChainRegistered` on first sight of the prefix, then `TicketBridgeSet`.
     /// @param chainType The ERC-7930 chain type, `0x0000` for EVM.
     /// @param chainReference The ERC-7930 chain reference, the minimal big-endian chain id on EVM.
-    /// @param bridge The ticket bridge to send tickets through, or zero to send them on the receipt route.
-    function setTicketRoute(bytes2 chainType, bytes calldata chainReference, address bridge) external;
+    /// @param bridge The ticket bridge to send tickets through, or zero to send them on the receipt bridge.
+    function setTicketBridge(bytes2 chainType, bytes calldata chainReference, address bridge) external;
 
     /// @dev Registers this token's Lite on `chainKey`: the outbound recipient and the only accepted
     /// inbound author for that chain.
@@ -184,13 +185,13 @@ interface ITREXMessaging {
     /// - A non-empty `peer` must be a canonical ERC-7930 v1 address with an account part, 20 bytes on EVM,
     ///   and no trailing bytes; otherwise reverts with `InvalidPeer`.
     /// - Its chain prefix must hash to `chainKey`; otherwise reverts with `PeerChainMismatch`.
-    /// - For a planned change to another peer while the route is open, the last planned change of the chain's route
-    ///   or peer must be four waiting times old; otherwise reverts with `RouteChangedTooRecently`. The same peer
+    /// - For a planned change to another peer while a receipt bridge is set, the last planned change of the chain's
+    ///   route or peer must be four waiting times old; otherwise reverts with `RouteChangedTooRecently`. The same peer
     ///   again changes nothing and is never refused.
     ///
     /// A planned change, made on home first. A half already sent keeps its receipt accepted from the peer it was
-    /// sent to, as well as from the new one; while the route is open, the former peer is also taken for every receipt
-    /// during four waiting times of the away chain. What is sent after the change goes to the new peer.
+    /// sent to, as well as from the new one; while a receipt bridge is set, the former peer is also taken for every
+    /// receipt during four waiting times of the away chain. What is sent after the change goes to the new peer.
     ///
     /// A swap that replaces a hostile peer keeps no former pair, a former pair of an earlier planned change included:
     /// home cannot tell a receipt of the hostile peer from an honest one. For four waiting times of the away chain the
@@ -216,16 +217,16 @@ interface ITREXMessaging {
     /// @return The registry address.
     function trustedGatewayRegistry() external view returns (address);
 
-    /// @dev The stored receipt route for `chainKey`, not re-validated: the bridge may have been distrusted
+    /// @dev The stored receipt bridge for `chainKey`, not re-validated: the bridge may have been distrusted
     /// since. Use `isChainOpen` to know whether it can carry traffic.
     /// @param chainKey The chain to look up.
-    /// @return The receipt bridge, or zero when the route is closed.
-    function receiptRouteFor(bytes32 chainKey) external view returns (address);
+    /// @return The receipt bridge, or zero when none is set.
+    function receiptBridgeFor(bytes32 chainKey) external view returns (address);
 
-    /// @dev The stored ticket route for `chainKey`, not re-validated against the registry.
+    /// @dev The stored ticket bridge for `chainKey`, not re-validated against the registry.
     /// @param chainKey The chain to look up.
-    /// @return The ticket bridge tickets go out through, or zero when they use the receipt route.
-    function ticketRouteFor(bytes32 chainKey) external view returns (address);
+    /// @return The ticket bridge tickets go out through, or zero when they use the receipt bridge.
+    function ticketBridgeFor(bytes32 chainKey) external view returns (address);
 
     /// @dev The ERC-7930 prefix recorded for `chainKey`.
     /// @param chainKey The chain to look up.
@@ -239,8 +240,8 @@ interface ITREXMessaging {
     /// @return The peer as an ERC-7930 address, or empty when the chain cannot be addressed.
     function peerFor(bytes32 chainKey) external view returns (bytes memory);
 
-    /// @dev The receipt route and the peer a half left through, written when it first left, even when the ticket
-    /// itself travelled on the ticket route. Its receipt is accepted from this pair, from the chain's current one,
+    /// @dev The receipt bridge and the peer a half left through, written when it first left, even when the ticket
+    /// itself travelled on the ticket bridge. Its receipt is accepted from this pair, from the chain's current one,
     /// or from the chain's former one during the window of a planned change.
     /// @param halfKey The half to look up, see {MessageTypesLib-halfKeyOf}: the ticket id itself for the ticket,
     /// the first half of its move.
@@ -248,21 +249,22 @@ interface ITREXMessaging {
     /// @return peerKey The `keccak256` of the peer the half was sent to.
     function pinOf(bytes32 halfKey) external view returns (address bridge, bytes32 peerKey);
 
-    /// @dev Whether `chainKey` is routed right now: a receipt route, a peer, and a bridge still trusted at depth zero.
+    /// @dev Whether `chainKey` is routed right now: a receipt bridge, a peer, and a bridge still trusted at depth zero.
     /// Re-reads the registry, so distrusting a bridge, or setting its depth above zero, closes every chain routed
     /// through it. A blocked
     /// away chain is the compliance's, see `ITickets.isAwayChainBlocked`, and stays open here.
     /// @param chainKey The chain to check.
-    /// @return True when the chain has a receipt route, a peer and a receipt bridge.
+    /// @return True when the chain has a peer and a receipt bridge still trusted at depth zero.
     function isChainOpen(bytes32 chainKey) external view returns (bool);
 
     /// @dev Runs the route check a receipt passes at delivery again, for a receipt the compliance kept waiting:
-    /// `bridge` must still be trusted by the network at depth zero, the away chain's receipt route must be open, the
+    /// `bridge` must still be trusted by the network at depth zero, the away chain's receipt bridge must be set, the
     /// pair must be the one the half was pinned to, the chain's current route and peer, or its former ones as long as
     /// the receipt arrived inside the window of their planned change, and the bridge's receiving policy must still
     /// admit that away chain at full finality only. A change of route or peer does not refuse a receipt from its
-    /// half's pinned pair, nor one from the former pair that arrived inside its window. A distrusted bridge or a
-    /// closed route refuses it; so does, for a pair neither pinned nor former, a current route or peer that differs.
+    /// half's pinned pair, nor one from the former pair that arrived inside its window. A distrusted bridge or a chain
+    /// with no receipt bridge refuses it; so does, for a pair neither pinned nor former, a current route or peer that
+    /// differs.
     ///
     /// Reverts with `NotAReceiptBridge`, `ChainNotOpen`, `PeerChanged`, `BridgeNotOnRoute` or
     /// `WrongFinality`; returns nothing when the receipt may be applied.

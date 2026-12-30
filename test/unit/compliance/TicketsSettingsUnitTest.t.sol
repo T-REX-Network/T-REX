@@ -57,22 +57,22 @@ contract TicketsSettingsUnitTest is ModularComplianceBaseUnitTest {
     // ==== .setValidityWindows Tests ====
 
     function test_setValidityWindows_Success_WhenCalledByManager() public {
-        assertEq(mc.validityWindows().onTicketRoute, 0);
+        assertEq(mc.validityWindows().onTicketBridge, 0);
 
         vm.expectEmit(false, false, false, true, address(mc));
         emit EventsLib.ValidityWindowsSet(15 minutes, 25 minutes);
         mc.setValidityWindows(15 minutes, 25 minutes);
 
-        assertEq(mc.validityWindows().onTicketRoute, 15 minutes);
-        assertEq(mc.validityWindows().onReceiptRoute, 25 minutes);
+        assertEq(mc.validityWindows().onTicketBridge, 15 minutes);
+        assertEq(mc.validityWindows().onReceiptBridge, 25 minutes);
     }
 
     /// @notice A window of zero is taken: it refuses every ask on that route (`ValidityWindowNotSet`).
     function test_setValidityWindows_takesAZeroWindow() public {
         mc.setValidityWindows(0, 25 minutes);
 
-        assertEq(mc.validityWindows().onTicketRoute, 0);
-        assertEq(mc.validityWindows().onReceiptRoute, 25 minutes);
+        assertEq(mc.validityWindows().onTicketBridge, 0);
+        assertEq(mc.validityWindows().onReceiptBridge, 25 minutes);
     }
 
     function test_setValidityWindows_reverts_when_theCallerIsNotManager() public {

@@ -68,7 +68,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
     uint256 internal constant OPTIMISM = 10;
     uint256 internal constant ARBITRUM = 42_161;
     uint64 internal constant TICKET_ROUTE_WINDOW = 15 minutes;
-    /// @dev The window of a ticket on the receipt route: every ticket here, the mocked token has no ticket bridge.
+    /// @dev The window of a ticket on the receipt bridge: every ticket here, the mocked token has no ticket bridge.
     uint64 internal constant VALIDITY_WINDOW = 25 minutes;
     uint64 internal constant POLYGON_WINDOW = 95 minutes;
     uint64 internal constant OPTIMISM_WINDOW = 100 minutes;
@@ -114,7 +114,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         // selectors mocked below, so only the reservation calls actually reach the stub.
         vm.etch(token, address(new TokenReservationStub()).code);
         TokenReservationStub(token).setAwayBalance(fromSat, BRIDGED_BALANCE);
-        // The ask checks that its chains have an open receipt route with a peer.
+        // The ask checks that its chains have a receipt bridge set with a peer.
         TokenReservationStub(token).setChainOpen(polygon, true);
         TokenReservationStub(token).setChainOpen(optimism, true);
 
@@ -252,8 +252,8 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         ITickets.Ticket memory record = mc.ticketOf(id);
         assertEq(record.fromChainKey, polygon, "the ticket is the sender's chain's");
         assertEq(record.toChainKey, optimism, "the receiver's chain waits for the second half");
-        assertEq(TokenReservationStub(token).lastReceiptRouteChainKey(), polygon, "sent to the sender's chain");
-        assertEq(TokenReservationStub(token).receiptRouteSends(), 1, "one message only");
+        assertEq(TokenReservationStub(token).lastReceiptBridgeChainKey(), polygon, "sent to the sender's chain");
+        assertEq(TokenReservationStub(token).receiptBridgeSends(), 1, "one message only");
     }
 
     function test_askToMove_Success_AfterTheChainIsUnpaused() public configured {
@@ -779,11 +779,11 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
         vm.expectCall(
             token,
             abi.encodeCall(
-                Token.sendOnReceiptRoute, (polygon, id, MessageTypesLib.Message.TICKET, abi.encode(expected))
+                Token.sendOnReceiptBridge, (polygon, id, MessageTypesLib.Message.TICKET, abi.encode(expected))
             ),
             1
         );
-        vm.expectCall(token, abi.encodeWithSelector(Token.sendOnReceiptRoute.selector), 1);
+        vm.expectCall(token, abi.encodeWithSelector(Token.sendOnReceiptBridge.selector), 1);
         vm.prank(aliceIdentity);
         mc.askToMove(fromSat, toSat, 10, 90, "", salt);
     }
@@ -791,8 +791,8 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
     function test_askToMove_Success_WhenDispatchingToTheSatelliteSideOnly() public configured {
         bytes32 salt = _salt();
         bytes32 id = _ticketId(fromSat, nativeBob, "", 10, 40, salt);
-        vm.expectCall(token, abi.encodeWithSelector(Token.sendOnReceiptRoute.selector, polygon, id), 1);
-        vm.expectCall(token, abi.encodeWithSelector(Token.sendOnReceiptRoute.selector), 1);
+        vm.expectCall(token, abi.encodeWithSelector(Token.sendOnReceiptBridge.selector, polygon, id), 1);
+        vm.expectCall(token, abi.encodeWithSelector(Token.sendOnReceiptBridge.selector), 1);
         vm.prank(aliceIdentity);
         mc.askToMove(fromSat, nativeBob, 10, 40, "", salt);
     }
@@ -801,7 +801,7 @@ contract TicketsIssuanceUnitTest is ModularComplianceBaseUnitTest {
     function test_askToMove_RevertWhen_TheTokenRefusesTheDispatch() public configured {
         vm.mockCallRevert(
             token,
-            abi.encodeWithSelector(Token.sendOnReceiptRoute.selector),
+            abi.encodeWithSelector(Token.sendOnReceiptBridge.selector),
             abi.encodeWithSelector(ErrorsLib.ChainNotOpen.selector, polygon)
         );
 

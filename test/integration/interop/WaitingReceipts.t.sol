@@ -101,8 +101,8 @@ contract WaitingReceiptsTest is InteropSuiteTest {
         boundCompliance.applyWaitingReceipt(ticketId, receipt);
     }
 
-    /// @notice A waiting receipt is not applied once the receipt route of its away chain was closed.
-    function test_applyWaitingReceipt_reverts_when_theReceiptRouteWasClosed() public {
+    /// @notice A waiting receipt is not applied once the receipt bridge of its away chain was closed.
+    function test_applyWaitingReceipt_reverts_when_theReceiptBridgeWasRemoved() public {
         bytes32 ticketId = _ask(10, 50);
         MessageTypesLib.ReceiptMessage memory receipt = _receiptWaitingUnderABlock(ticketId, 40);
         _closeEvmChain(token, POLYGON);
@@ -326,7 +326,7 @@ contract WaitingReceiptsTest is InteropSuiteTest {
         assertEq(uint8(boundCompliance.statusOf(ticketId)), uint8(ITickets.TicketStatus.Cancelled));
     }
 
-    /// @notice A receipt that waits on a receipt route since closed does not hold the cancel: it came through a
+    /// @notice A receipt that waits on a receipt bridge since closed does not hold the cancel: it came through a
     ///         bridge that is neither the half's pinned one nor the chain's current one any more.
     function test_cancelTickets_isNotHeld_byAWaitingReceiptOnAClosedRoute() public {
         bytes32 ticketId = _ask(10, 50);

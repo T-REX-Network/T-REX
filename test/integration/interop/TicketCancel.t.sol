@@ -221,7 +221,7 @@ contract TicketCancelTest is InteropSuiteTest {
 
     /// @notice A ticket its receipt ended is done: no clock makes it cancellable.
     function test_cancelTickets_reverts_when_theTicketIsDone() public {
-        ERC7786GatewayMock polygonGateway = ERC7786GatewayMock(token.receiptRouteFor(polygon));
+        ERC7786GatewayMock polygonGateway = ERC7786GatewayMock(token.receiptBridgeFor(polygon));
         polygonGateway.relay(_liteSendsReceipt(polygonGateway, token, _receipt(id, aliceSat, bobSat, CAP)));
         vm.warp(issuedAt + 100 * VALIDITY_WINDOW);
 
@@ -232,9 +232,9 @@ contract TicketCancelTest is InteropSuiteTest {
         assertEq(token.awayBalanceOf(bobSat), CAP, "the receipt stands");
     }
 
-    /// @notice While the receipt route is closed the ticket's receipt cannot land, so the ticket is not cancelled:
+    /// @notice While the receipt bridge is removed the ticket's receipt cannot land, so the ticket is not cancelled:
     ///         the away token may have executed it already. Close by hand stays the way out.
-    function test_cancelTickets_RevertWhen_TheReceiptRouteIsClosed() public {
+    function test_cancelTickets_RevertWhen_TheReceiptBridgeIsRemoved() public {
         _askAndLetTheAskGoUnanswered(id, bobSat, "");
         _closeEvmChain(token, POLYGON);
 
@@ -247,7 +247,7 @@ contract TicketCancelTest is InteropSuiteTest {
     /// @notice The same when the receipt bridge is distrusted: nothing can deliver the receipt meanwhile.
     function test_cancelTickets_RevertWhen_TheReceiptBridgeIsDistrusted() public {
         _askAndLetTheAskGoUnanswered(id, bobSat, "");
-        trustedGatewayRegistry.setTrustedGateway(token.receiptRouteFor(polygon), false, 0);
+        trustedGatewayRegistry.setTrustedGateway(token.receiptBridgeFor(polygon), false, 0);
 
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ChainNotOpen.selector, polygon));
         boundCompliance.cancelTickets(_ids(id));
@@ -259,7 +259,7 @@ contract TicketCancelTest is InteropSuiteTest {
     function test_cancelTickets_RevertWhen_TheReceiptBridgeDepthIsSetAboveZero() public {
         uint64 depthAboveFullFinality = 3;
         _askAndLetTheAskGoUnanswered(id, bobSat, "");
-        trustedGatewayRegistry.setTrustedGateway(token.receiptRouteFor(polygon), true, depthAboveFullFinality);
+        trustedGatewayRegistry.setTrustedGateway(token.receiptBridgeFor(polygon), true, depthAboveFullFinality);
 
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ChainNotOpen.selector, polygon));
         boundCompliance.cancelTickets(_ids(id));

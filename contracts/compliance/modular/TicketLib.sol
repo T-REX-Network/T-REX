@@ -131,9 +131,9 @@ library TicketLib {
         /// The latest money on hold that gave the wallet uncounted credit: a receipt with no ticket that spends that
         /// credit carries it from there.
         mapping(bytes32 walletKey => bytes32 ticketId) uncountedCreditFrom;
-        /// What the ticket route toward each away chain carried in its current window of one waiting time, held
+        /// What the ticket bridge toward each away chain carried in its current window of one waiting time, held
         /// under the chain's per-window cap, see {ITickets-TicketLimits}.
-        mapping(bytes32 chainKey => TicketRouteVolume volume) ticketRouteVolumes;
+        mapping(bytes32 chainKey => TicketBridgeVolume volume) ticketBridgeVolumes;
         /// New asks refused for one away chain: every ask the chain is involved in, as the sender's or the receiver's.
         mapping(bytes32 chainKey => bool paused) newTicketsPausedOn;
         /// The per-ticket cap each away chain had before it was last lowered, see {highestPerTicketCapInUse}.
@@ -147,8 +147,8 @@ library TicketLib {
         uint64 loweredAt;
     }
 
-    /// @dev What the ticket route toward one away chain carried in its current window.
-    struct TicketRouteVolume {
+    /// @dev What the ticket bridge toward one away chain carried in its current window.
+    struct TicketBridgeVolume {
         /// When the current window started.
         uint64 windowStart;
         /// The sum of the `amountMax` of the tickets it carried since then.
@@ -199,7 +199,7 @@ library TicketLib {
         /// An `APPROVAL` module is bound: the ticket waits for its answer.
         bool waitedForApproval;
         /// The route the ticket travels, see {_chooseTheRoute}.
-        bool onReceiptRoute;
+        bool onReceiptBridge;
     }
 
     /// @dev Writes a ticket, see {ITickets-askToMove}. Where is this going and may the caller ask for it; then the
@@ -288,24 +288,24 @@ library TicketLib {
     }
 
     /// @dev The route the ticket travels, chosen once here and written on it: every later send reads the ticket,
-    ///  never the settings of the day. The receipt route, at full finality, for a ticket that waits for an approver
+    ///  never the settings of the day. The receipt bridge, at full finality, for a ticket that waits for an approver
     ///  (a reorg short of finality could drop the answer after the away token acted), a home wallet's move out, a
     ///  chain with no trusted ticket bridge, a ticket above the chain's per-ticket cap, or one that would take the
-    ///  ticket route above its per-window cap: the caps bound what a dropped home block can cost. Then the deadline
+    ///  ticket bridge above its per-window cap: the caps bound what a dropped home block can cost. Then the deadline
     ///  from that route's validity window: a ticket at full finality takes longer to arrive.
     function _chooseTheRoute(Draft memory draft, address token) private view {
         draft.waitedForApproval = _approvalModule() != address(0);
-        draft.onReceiptRoute = _travelsOnTheReceiptRoute(draft, token);
+        draft.onReceiptBridge = _travelsOnTheReceiptBridge(draft, token);
 
         ITickets.ValidityWindows memory windows = layout().validityWindows;
-        uint64 validityWindow = windows.onTicketRoute;
-        if (draft.onReceiptRoute) validityWindow = windows.onReceiptRoute;
+        uint64 validityWindow = windows.onTicketBridge;
+        if (draft.onReceiptBridge) validityWindow = windows.onReceiptBridge;
         require(validityWindow != 0, ErrorsLib.ValidityWindowNotSet());
         draft.validUntil = uint64(block.timestamp) + validityWindow;
     }
 
-    /// @dev Whether the ticket must travel the receipt route, see {_chooseTheRoute}.
-    function _travelsOnTheReceiptRoute(Draft memory draft, address token) private view returns (bool) {
+    /// @dev Whether the ticket must travel the receipt bridge, see {_chooseTheRoute}.
+    function _travelsOnTheReceiptBridge(Draft memory draft, address token) private view returns (bool) {
         bool aHomeWalletMovesOut = draft.homeWallet != address(0);
         if (draft.waitedForApproval || aHomeWalletMovesOut) return true;
         if (!_hasATrustedTicketBridge(token, draft.fromChainKey)) return true;
@@ -321,29 +321,29 @@ library TicketLib {
     /// @dev Whether the token sends tickets toward `chainKey` on a ticket bridge the registry still trusts.
     function _hasATrustedTicketBridge(address token, bytes32 chainKey) private view returns (bool) {
         ITREXMessaging messaging = ITREXMessaging(token);
-        address ticketRoute = messaging.ticketRouteFor(chainKey);
-        if (ticketRoute == address(0)) return false;
-        return ITrustedGatewayRegistry(messaging.trustedGatewayRegistry()).isTrusted(ticketRoute);
+        address ticketBridge = messaging.ticketBridgeFor(chainKey);
+        if (ticketBridge == address(0)) return false;
+        return ITrustedGatewayRegistry(messaging.trustedGatewayRegistry()).isTrusted(ticketBridge);
     }
 
-    /// @dev What the ticket route toward `chainKey` carried in its current window of one waiting time; zero once
+    /// @dev What the ticket bridge toward `chainKey` carried in its current window of one waiting time; zero once
     ///  that window is over.
     function _carriedInTheCurrentWindow(TicketStorage storage store, bytes32 chainKey, uint64 waitingTime)
         private
         view
         returns (uint256)
     {
-        TicketRouteVolume storage volume = store.ticketRouteVolumes[chainKey];
+        TicketBridgeVolume storage volume = store.ticketBridgeVolumes[chainKey];
         bool windowOver = block.timestamp >= volume.windowStart + waitingTime;
         if (windowOver) return 0;
         return volume.amount;
     }
 
-    /// @dev Counts a ticket on the ticket route toward its chain: in the current window, or in a new one from now
+    /// @dev Counts a ticket on the ticket bridge toward its chain: in the current window, or in a new one from now
     ///  once the last one is over.
-    function _countOnTheTicketRoute(TicketStorage storage store, Draft memory draft) private {
+    function _countOnTheTicketBridge(TicketStorage storage store, Draft memory draft) private {
         uint256 carriedSoFar = _carriedInTheCurrentWindow(store, draft.fromChainKey, draft.waitingTime);
-        TicketRouteVolume storage volume = store.ticketRouteVolumes[draft.fromChainKey];
+        TicketBridgeVolume storage volume = store.ticketBridgeVolumes[draft.fromChainKey];
         if (carriedSoFar == 0) volume.windowStart = uint64(block.timestamp);
         volume.amount = carriedSoFar + draft.amountMax;
     }
@@ -734,7 +734,7 @@ library TicketLib {
         }
         ticket.lastSentAt = uint64(block.timestamp);
 
-        _sendOnItsRoute(token, ticket.onReceiptRoute, ticketId, chainKey, abi.encode(rebuilt));
+        _sendOnItsRoute(token, ticket.onReceiptBridge, ticketId, chainKey, abi.encode(rebuilt));
     }
 
     /// @dev The envelopes a caller gives back for a ticket must be the ones it was asked with: the receiver's has the
@@ -791,7 +791,7 @@ library TicketLib {
     }
 
     /// @dev The waiting time of the chain the move's first message goes to. The token must be running, and that chain
-    ///  open and configured: this is where a request is refused with `TokenPaused`. Its open receipt route with a peer
+    ///  open and configured: this is where a request is refused with `TokenPaused`. Its receipt bridge with a peer
     ///  is checked here, at the ask itself, since an ask that waits for approval sends nothing.
     function _openTheFirstChain(address token, bytes32 firstChainKey) private view returns (uint64 window) {
         requireTokenRunning(token);
@@ -800,7 +800,7 @@ library TicketLib {
     }
 
     /// @dev A move from one away chain to another involves the receiver's chain too: at the ask, like the first chain,
-    ///  it must not be blocked, have no hostile change running, have a waiting time, and keep an open receipt route, or
+    ///  it must not be blocked, have no hostile change running, have a waiting time, and keep a receipt bridge set, or
     ///  its second half could not leave. A receiver at home or on the first chain adds no chain.
     function _requireTheReceiversChainOpen(address token, bytes32 firstChainKey, bytes calldata to) private view {
         (bool toAnotherAwayChain, bytes32 toChainKey) = _receiversOtherAwayChain(firstChainKey, to);
@@ -812,8 +812,8 @@ library TicketLib {
     }
 
     /// @dev A send after the ask involves the receiver's other away chain only as a chain that must not be blocked. Its
-    ///  route may have been closed since the ask, or its peer replaced as hostile: the ticket and its answer travel
-    ///  between home and the sender's chain only, or the ticket could never be cancelled.
+    ///  receipt bridge may have been removed since the ask, or its peer replaced as hostile: the ticket and its answer
+    ///  travel between home and the sender's chain only, or the ticket could never be cancelled.
     function _requireTheReceiversChainNotBlocked(bytes32 firstChainKey, bytes calldata to) private view {
         (bool toAnotherAwayChain, bytes32 toChainKey) = _receiversOtherAwayChain(firstChainKey, to);
         if (!toAnotherAwayChain) return;
@@ -848,12 +848,12 @@ library TicketLib {
     /* ----- Settings ----- */
 
     /// @dev See {ITickets-setValidityWindows}.
-    function setValidityWindows(uint64 onTicketRoute, uint64 onReceiptRoute) external {
-        _requireValidityWindowAtMostTheLongest(onTicketRoute);
-        _requireValidityWindowAtMostTheLongest(onReceiptRoute);
+    function setValidityWindows(uint64 onTicketBridge, uint64 onReceiptBridge) external {
+        _requireValidityWindowAtMostTheLongest(onTicketBridge);
+        _requireValidityWindowAtMostTheLongest(onReceiptBridge);
         layout().validityWindows =
-            ITickets.ValidityWindows({ onTicketRoute: onTicketRoute, onReceiptRoute: onReceiptRoute });
-        emit EventsLib.ValidityWindowsSet(onTicketRoute, onReceiptRoute);
+            ITickets.ValidityWindows({ onTicketBridge: onTicketBridge, onReceiptBridge: onReceiptBridge });
+        emit EventsLib.ValidityWindowsSet(onTicketBridge, onReceiptBridge);
     }
 
     /// @dev See {ITickets-setWaitingTime}.
@@ -1012,7 +1012,7 @@ library TicketLib {
 
     /// @dev Keeps the ticket forever and reserves its amount, with the route chosen for it and the ask block hash of
     ///  the ask's own block. Everything written here is the issuance half of the lifecycle; `sent` is written at the
-    ///  first send, see {_issueRecorded}. A ticket on the ticket route counts in that route's window.
+    ///  first send, see {_issueRecorded}. A ticket on the ticket bridge counts in that bridge's window.
     function _record(bytes32 ticketId, bytes calldata from, bytes calldata spender, Draft memory draft, address token)
         private
     {
@@ -1032,7 +1032,7 @@ library TicketLib {
         stored.toIdentity = draft.toIdentity;
         stored.spender = spender;
         stored.requestedMax = draft.requestedMax;
-        stored.onReceiptRoute = draft.onReceiptRoute;
+        stored.onReceiptBridge = draft.onReceiptBridge;
         stored.waitedForApproval = draft.waitedForApproval;
         // Open unless an approval module is bound, see {_awaitApproval}.
         stored.status = ITickets.TicketStatus.Open;
@@ -1046,7 +1046,7 @@ library TicketLib {
         if (stored.stopWaitingAt > store.latestStopWaitingAt) store.latestStopWaitingAt = stored.stopWaitingAt;
         _countTheAskInTheWindow(store, draft.fromIdentity);
         store.identityAsks[draft.fromIdentity].openTickets += 1;
-        if (!draft.onReceiptRoute) _countOnTheTicketRoute(store, draft);
+        if (!draft.onReceiptBridge) _countOnTheTicketBridge(store, draft);
 
         // A home wallet's tokens are burned in the ask itself, or at the first send after the approval, so nothing is
         // reserved on the token.
@@ -1084,25 +1084,25 @@ library TicketLib {
     function _dispatch(address token, bytes32 ticketId, bytes32 fromChainKey, bytes memory body) private {
         ITickets.Ticket storage ticket = layout().tickets[ticketId];
         ticket.lastSentAt = uint64(block.timestamp);
-        _sendOnItsRoute(token, ticket.onReceiptRoute, ticketId, fromChainKey, body);
+        _sendOnItsRoute(token, ticket.onReceiptBridge, ticketId, fromChainKey, body);
     }
 
-    /// @dev Hands a ticket to the token on the route chosen at its ask: the receipt route, at full finality, or the
-    ///  ticket route. The token falls back from a ticket bridge it no longer trusts to the receipt route, never the
+    /// @dev Hands a ticket to the token on the route chosen at its ask: the receipt bridge, at full finality, or the
+    ///  ticket bridge. The token falls back from a ticket bridge it no longer trusts to the receipt bridge, never the
     ///  other way.
-    function _sendOnItsRoute(address token, bool onReceiptRoute, bytes32 ticketId, bytes32 chainKey, bytes memory body)
+    function _sendOnItsRoute(address token, bool onReceiptBridge, bytes32 ticketId, bytes32 chainKey, bytes memory body)
         private
     {
-        if (onReceiptRoute) {
+        if (onReceiptBridge) {
             bytes32 halfKey = MessageTypesLib.halfKeyOf(ticketId, 0);
-            IToken(token).sendOnReceiptRoute(chainKey, halfKey, MessageTypesLib.Message.TICKET, body);
+            IToken(token).sendOnReceiptBridge(chainKey, halfKey, MessageTypesLib.Message.TICKET, body);
             return;
         }
-        IToken(token).sendOnTicketRoute(chainKey, ticketId, body);
+        IToken(token).sendOnTicketBridge(chainKey, ticketId, body);
     }
 
     /// @dev Keeps a recorded ticket waiting for the approval module, and tells the module. The validity window
-    ///  of the receipt route from now is the deadline for the answer only: the first send after it comes at any
+    ///  of the receipt bridge from now is the deadline for the answer only: the first send after it comes at any
     ///  time.
     function _awaitApproval(
         bytes32 ticketId,

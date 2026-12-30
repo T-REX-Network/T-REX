@@ -259,8 +259,8 @@ contract HomeWalletAsksWithApprovalTest is SecondHalvesSuiteTest {
         assertEq(token.balanceOf(alice), MINTED - ALICE_ON_A, "nothing burned");
     }
 
-    /// @notice Close by hand reads only an away chain whose receipt route a human closed. A home wallet's move
-    ///         waiting for approval reads home, which has no receipt route, so a reading whose clock claims its valid
+    /// @notice Close by hand reads only an away chain whose receipt bridge a human closed. A home wallet's move
+    ///         waiting for approval reads home, which has no receipt bridge, so a reading whose clock claims its valid
     ///         until passed cancels nothing, and the approver still answers it.
     function test_closeByHand_reverts_when_theTicketIsAHomeWalletsMoveWaitingForApproval() public {
         vm.prank(alice);
@@ -269,7 +269,7 @@ contract HomeWalletAsksWithApprovalTest is SecondHalvesSuiteTest {
         ITickets.AwayChainReading memory readingPastItsValidUntil = _readingAt(boundCompliance.ticketOf(id).validUntil);
 
         vm.prank(deployer);
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ReceiptRouteNotClosed.selector, homeChainKey));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ReceiptBridgeNotRemoved.selector, homeChainKey));
         boundCompliance.closeByHand(id, bobOnB, readingPastItsValidUntil);
 
         _assertStatus(id, ITickets.TicketStatus.WaitingForApproval);
@@ -287,7 +287,7 @@ contract HomeWalletAsksWithApprovalTest is SecondHalvesSuiteTest {
         ITickets.AwayChainReading memory readingPastItsValidUntil = _readingAt(boundCompliance.ticketOf(id).validUntil);
 
         vm.prank(deployer);
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ReceiptRouteNotClosed.selector, homeChainKey));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ReceiptBridgeNotRemoved.selector, homeChainKey));
         boundCompliance.closeByHand(id, bobOnB, readingPastItsValidUntil);
 
         _assertStatus(id, ITickets.TicketStatus.Open);

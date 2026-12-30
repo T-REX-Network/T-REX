@@ -48,17 +48,17 @@ with no first half: home burns at the ask and sends the `MOVE_OUT`. Away tokens 
 
 An ask is refused while new tickets are paused for the whole token or on any chain it involves, the sender's or the
 receiver's (`setNewTicketsPaused(chainKey, true)`, `NewTicketsPaused`). The chain its first message goes to must be open, a
-receipt route with a peer, checked at the ask itself, also when the ticket waits for an approval (`ChainNotOpen`).
+receipt bridge with a peer, checked at the ask itself, also when the ticket waits for an approval (`ChainNotOpen`).
 A receiver on another away chain needs that chain unblocked, under no hostile change, with a waiting time and open
 (`AwayChainBlocked`, `HostileChangeNotOver`, `WaitingTimeNotSet`, `ChainNotOpen`). Every later send, the first send
 of an approved ticket, a resend or an ask for the receipt, needs that chain only unblocked (`AwayChainBlocked`): its
-route may have closed, or its peer been replaced as hostile, since the ask, and the ticket and its answer travel
-between home and the sender's chain only, so an unanswered ask can still cancel the ticket.
+receipt bridge may have been removed, or its peer been replaced as hostile, since the ask, and the ticket and its answer
+travel between home and the sender's chain only, so an unanswered ask can still cancel the ticket.
 
 A bring home is a ticket too, of kind `BRING_HOME`, written by an agent with `bringHome(awayWallet, amount,
 homeWallet, salt)` on the compliance for two wallets of one identity. It reserves `amount` on the away wallet in the
 same table as every ticket, so no ticket and no bring home count on the same tokens, and at most one is open per
-away wallet. Its half is a `BRING_HOME` with its own valid until, sent on the receipt route. The Lite's receipt for
+away wallet. Its half is a `BRING_HOME` with its own valid until, sent on the receipt bridge. The Lite's receipt for
 that half is applied as any receipt: what was burned is minted at the home wallet, or sent back to the away wallet
 by a `MOVE_OUT` when the home wallet is no longer the identity's; a zero answer ends the bring home with nothing
 moved.
@@ -89,7 +89,7 @@ chain id 0. On any chain type a wallet names both a chain reference and an addre
 empty names no wallet and is refused the same way. A spender's
 key is `keccak256` of its envelope, and zero when the ticket names no spender. A chain's key is `keccak256` of the
 envelope with an empty address, `0x0001 0000 02 2105 00` for Base (`MessageTypesLib.chainKey`). Home checks the
-spelling of EVM envelopes only: no non-EVM chain type has its exact encoding listed here, so no receipt route is set
+spelling of EVM envelopes only: no non-EVM chain type has its exact encoding listed here, so no receipt bridge is set
 for a non-EVM chain until it is.
 
 ## Rules
@@ -105,31 +105,31 @@ for a non-EVM chain until it is.
    away ticket bridge, which takes tickets, and the away receipt bridge, which takes tickets and every other message.
    It accepts a `MOVE_OUT` or a `BRING_HOME` from the away receipt bridge only, and never acts on a message from
    another away token.
-2a. **Send every receipt on the receipt route, at full finality.** The Lite sends every `RECEIPT` through its away
+2a. **Send every receipt on the receipt bridge, at full finality.** The Lite sends every `RECEIPT` through its away
    receipt bridge at full finality (`0x00000000`), a setting that is immutable, with the gas limit the receipt's
    delivery at home needs (see the reaction table). When that send fails, the whole delivery that asked for it
    reverts, so it stays deliverable and nothing executes without its receipt. The fee account that pays the sends is
    kept funded, with alarms before it runs dry. The away receipt bridge shares no reentrancy lock between the call
    that receives a message and the call that sends one, or the receipt sent inside a delivery would revert.
-   On the reference side, a chain may have two routes: a ticket route, set with `setTicketRoute` to a trusted bridge, that carries tickets out ahead of finality and
-   nothing else, and the receipt route, set with `setReceiptRoute` to a receipt bridge, that carries money messages out
-   and is the only one receipts are taken from. A receipt bridge is a bridge the registry trusts at depth zero
-   (`setTrustedGateway(bridge, true, 0)`, `depthOf`); the depth may be set again and is read on every send of a money
-   message and every receipt. `depthOf` never reverts: an unknown bridge reads zero, so the token asks `isTrusted`
-   first. The token takes deliveries from receipt bridges only,
+   On the reference side, a chain may have two routes: a ticket bridge, set with `setTicketBridge` to a trusted bridge,
+   that carries tickets out ahead of finality and nothing else, and the receipt bridge, set with `setReceiptBridge` to a
+   receipt bridge, that carries money messages out and is the only one receipts are taken from. A receipt bridge is a
+   bridge the registry trusts at depth zero (`setTrustedGateway(bridge, true, 0)`, `depthOf`); the depth may be set
+   again and is read on every send of a money message and every receipt. `depthOf` never reverts: an unknown bridge
+   reads zero, so the token asks `isTrusted` first. The token takes deliveries from receipt bridges only,
    so a ticket bridge's delivery is refused (`ERC7786RecipientUnauthorizedGateway`, OZ's `WrongRoute`: the message stays
    deliverable through a receipt bridge), and it reads the receipt
    bridge's receiving policy for this chain's receipt bridge when the route is set and on every receipt, refusing
    one that admits less than full finality (`WrongFinality`). Every money message it sends, and every ticket it puts
-   on the receipt route, reads the finality the receipt bridge itself requests (`requestedFinality()`) and is refused
+   on the receipt bridge, reads the finality the receipt bridge itself requests (`requestedFinality()`) and is refused
    with `WrongFinality` when it is not full finality: the depth is only a label. Zero is full finality: a token takes
-   its receipt route, and every money message and receipt, only from a trusted bridge at depth zero. A ticket rides
-   the ticket route at that bridge's own depth, which the token does not check. Home cannot tell which away bridge
+   its receipt bridge, and every money message and receipt, only from a trusted bridge at depth zero. A ticket rides
+   the ticket bridge at that bridge's own depth, which the token does not check. Home cannot tell which away bridge
    sent a receipt, and does not need to: the home receipt bridge's receiving policy is immutable at full finality for
    every source, so a receipt it delivers was sent at full finality whichever away bridge sent it. Each half is
-   pinned to the receipt route
+   pinned to the receipt bridge
    and the peer it left through (`pinOf`), and its receipt is taken from that pair or the current one, so a ticket
-   that arrived on the ticket bridge is answered through the receipt route, not back through the bridge that
+   that arrived on the ticket bridge is answered through the receipt bridge, not back through the bridge that
    delivered it.
 
 ### Tickets
@@ -188,7 +188,7 @@ mints on home's move out only (rule 9), and never acts on a message from another
 
 11. **Expose what close by hand reads.** The Lite exposes, as views any RPC reader can call on a final block, the
     receipt it stored for each `(type, halfKey)` (`storedReceipt(type, halfKey)`, rule 7) and the valid until of the
-    ticket copy it holds for each `ticketId`, zero when it holds none. When a chain's receipt route is closed, home
+    ticket copy it holds for each `ticketId`, zero when it holds none. When a chain's receipt bridge is removed, home
     decides its tickets and halves from exactly these two reads and the block's timestamp (`closeByHand`, see "When a
     half is never answered"), never from its own clock.
 
@@ -199,17 +199,17 @@ depends on which block, or in which order, its transaction landed. That holds fo
 
 | Type | Lane | Why |
 |---|---|---|
-| `TICKET` | may ride before finality | `ticketId` is built from the whole request, never from the chain's ordering or clock; a receipt never stops the token. A ticket an approval opened, a ticket above the chain's per-ticket cap, and one that would take the ticket route above its per-window cap travel at full finality: a reorg could otherwise drop the approval after the away token executed the ticket, and the caps bound what a dropped block can cost. The compliance chooses the route at the ask and writes it on the ticket |
+| `TICKET` | may ride before finality | `ticketId` is built from the whole request, never from the chain's ordering or clock; a receipt never stops the token. A ticket an approval opened, a ticket above the chain's per-ticket cap, and one that would take the ticket bridge above its per-window cap travel at full finality: a reorg could otherwise drop the approval after the away token executed the ticket, and the caps bound what a dropped block can cost. The compliance chooses the route at the ask and writes it on the ticket |
 | `RECEIPT` | MUST wait for the away chain's finality | the home chain applies a report once and cannot take it back; a receipt or a burn its chain later reorgs away would stay on the ledger for a movement that never happened |
-| `MOVE_OUT`, `BRING_HOME` | MUST wait for finality | they move value: home sends them only on its receipt route, at full finality |
+| `MOVE_OUT`, `BRING_HOME` | MUST wait for finality | they move value: home sends them only on its receipt bridge, at full finality |
 
 Sizing the ticket caps (`setTicketLimits(chainKey, perTicketCap, perWindowCap)`): set the per-window cap to half the
 exposure the issuer accepts from one home reorg on that chain, since a reorg that spans the end of one window and the
 start of the next can expose twice the per-window cap, and set the per-ticket cap below the per-window cap. Both only
-matter once the ticket route leaves finality: a ticket sent at full finality cannot be dropped by a home reorg.
+matter once the ticket bridge leaves finality: a ticket sent at full finality cannot be dropped by a home reorg.
 
-With an approval module bound, a ticket waits for its approver before it is sent, on the receipt route, and its
-valid until is still counted from the ask. The receipt route's validity window (`setValidityWindows`) must therefore
+With an approval module bound, a ticket waits for its approver before it is sent, on the receipt bridge, and its
+valid until is still counted from the ask. The receipt bridge's validity window (`setValidityWindows`) must therefore
 also cover the time the approvers take to answer, or approved tickets expire before the away token can execute them.
 
 A Lite that executes a ticket before finality owns the reorg exposure, and the home chain bounds it to
@@ -261,19 +261,19 @@ only compares it later, so it never reads a block hash older than the chain serv
 This is the recommended setup for a new token, and what a token does until it is configured otherwise. A ticket travels
 ahead of finality only when both of these are set for the sender's chain, so leave both unset:
 
-- the ticket route (`setTicketRoute`): with none, tickets travel the receipt route;
-- the ticket caps (`setTicketLimits`): at zero, tickets travel the receipt route even if a ticket route is set.
+- the ticket bridge (`setTicketBridge`): with none, tickets travel the receipt bridge;
+- the ticket caps (`setTicketLimits`): at zero, tickets travel the receipt bridge even if a ticket bridge is set.
 
 Home then never sends a ticket from a block a reorg can still drop, so no honest receipt comes back for a ticket home
 forgot, or for an older copy of one. The holder pays for it in time: the ticket waits for home's finality before the
-away token can execute it, and the receipt waits for the away chain's finality as always. The receipt route's validity
+away token can execute it, and the receipt waits for the away chain's finality as always. The receipt bridge's validity
 window (`setValidityWindows`) must cover that delivery, or tickets expire before they can be executed.
 
 It does not remove every failure. Two lost messages on one ticket, a hostile away token, a hostile receipt bridge and
 a chain that stops for good are still possible, see "Assumptions and accepted limitations". Home therefore keeps its
 handling of a receipt with no ticket.
 
-Turn the ticket route on later, one away chain at a time, with small caps, where holders need the speed.
+Turn the ticket bridge on later, one away chain at a time, with small caps, where holders need the speed.
 
 ## Retries
 
@@ -281,7 +281,7 @@ Nothing is written off; a lost message is sent again.
 
 | Lost | Who retries | How |
 |---|---|---|
-| ticket (a resend, or an ask for its receipt) | anyone | `sendTicket(ticketId, to, spender)`: while `Open`, before `validUntil` a resend of a lost ticket that counts as no ask, and from one waiting time after the later of `validUntil` and `seenValidUntil` an ask, three asks at most; one send per waiting time either way; sent to the sender's chain read from the record; rebuilt from the record, `to` and `spender` checked against the ones asked with, and the recorded ask block hash sent again; goes out on the route chosen at the ask (the ticket route falls back to the receipt route when its bridge is no longer trusted), to the pinned pair while it is the current pair or the former pair inside its window, and to the current pair otherwise; refused while that away chain is blocked, under a hostile change, or the token is paused, and for a receiver on another away chain while that chain is blocked, not while it is closed or under a hostile change; the Lite answers this later copy with its stored receipt, a zero receipt (`Expired`) or a still open answer |
+| ticket (a resend, or an ask for its receipt) | anyone | `sendTicket(ticketId, to, spender)`: while `Open`, before `validUntil` a resend of a lost ticket that counts as no ask, and from one waiting time after the later of `validUntil` and `seenValidUntil` an ask, three asks at most; one send per waiting time either way; sent to the sender's chain read from the record; rebuilt from the record, `to` and `spender` checked against the ones asked with, and the recorded ask block hash sent again; goes out on the route chosen at the ask (the ticket bridge falls back to the receipt bridge when its bridge is no longer trusted), to the pinned pair while it is the current pair or the former pair inside its window, and to the current pair otherwise; refused while that away chain is blocked, under a hostile change, or the token is paused, and for a receiver on another away chain while that chain is blocked, not while it is closed or under a hostile change; the Lite answers this later copy with its stored receipt, a zero receipt (`Expired`) or a still open answer |
 | move out (a second half) | anyone | `sendSecondHalf(ticketId, wallet)`, `wallet` read off `SecondHalfSent`: an owed half (answered `Expired`, or its send failed inside the receipt's delivery) is sent as a new half with a fresh valid until, at most four new halves per destination of the money on hold (`NoNewHalfLeft`); the count starts again when the money turns back toward the sender or the away wallet; every half of a cancel `cancelHold` started is sent here too, its first one included; otherwise the latest half is sent again byte for byte, three sends at most, at fixed times: one waiting time of its chain after its valid until, then two more. A half sent again goes only to its pinned peer: through its pinned bridge for as long as that is a receipt bridge, whatever planned or hostile change came since, or else through the current route while that peer is still the chain's (`PeerChanged` otherwise) |
 | bring home, or its receipt | anyone | `sendSecondHalf(ticketId, awayWallet)` while the bring home is open, at the same fixed times as a move out; the Lite answers with its stored receipt or a zero receipt (`Expired`), which ends the bring home with nothing moved. Sent again only to its pinned peer, as a move out is |
 | a receipt, when home no longer asks for it | the reconciler (anyone may) | `resendReceipt(type, halfKey)` on the Lite, rule 7. An off-chain reconciler compares home's records with every Lite's stored receipts, read over RPC (`storedReceipt`), and has a stored receipt sent again when home cancelled that ticket or has no record of its id (a ticket from a home block a reorg dropped, whose receipt was lost). Home then handles it by its own rules: a late receipt for a cancelled ticket is applied as it happened (a move inside one away chain) or taken onto hold and decided (a move to another chain), and one for an id it has no record of is booked on hold (`ReceiptWithoutTicket`). Each resend is paid from the Lite's fee account, within its quota per half |
@@ -313,16 +313,16 @@ home's clock ends them: the away chain may still have minted or burned. The oper
 1. Find why the away chain does not answer (its away token, its bridge, the fee balance) and fix it if it can be
    fixed: a half sent again inside its three sends, or a stored receipt sent again with `resendReceipt`, ends it the
    normal way.
-2. Otherwise close the chain's receipt route (`closeReceiptRoute`, the identity manager). This stops every message
+2. Otherwise remove the chain's receipt bridge (`removeReceiptBridge`, the identity manager). This stops every message
    from and to that chain, for every ticket on it.
 3. Read the away token on that chain from one final block (rule 11): its stored receipt for the half, the valid
    until of the ticket copy it holds, and the block's timestamp, its clock. Call
    `closeByHand(ticketId, receiver, reading)` on the compliance (the identity manager). It reads only an away chain
-   whose receipt route is closed: home has none, so a home wallet's move, waiting for approval or opened and never
-   sent, is refused (`ReceiptRouteNotClosed`) and ends through `cancelTickets` at its valid until. A stored receipt above zero is
-   applied as if it had arrived, and nothing is returned; a stored receipt for an id home has no record of is booked
-   on hold, as a delivered one would be. Without one, that chain's own clock decides: a receipt waiting at home on
-   the closed route can never be applied there, so it does not hold the close. For:
+   whose receipt bridge is removed: home has none, so a home wallet's move, waiting for approval or opened and never
+   sent, is refused (`ReceiptBridgeNotRemoved`) and ends through `cancelTickets` at its valid until. A stored receipt
+   above zero is applied as if it had arrived, and nothing is returned; a stored receipt for an id home has no record of
+   is booked on hold, as a delivered one would be. Without one, that chain's own clock decides: a receipt waiting at
+   home on the removed bridge can never be applied there, so it does not hold the close. For:
    - an open move, or one waiting for approval: it is cancelled once that chain's clock is past the latest valid
      until its copies can carry: home's own plus the chain's reorg slot shift, the one a still open answer reported,
      and the stored copy's. This one is closed even while the chain is blocked, and, being a cancel, never while a
@@ -330,7 +330,7 @@ home's clock ends them: the away chain may still have minted or burned. The oper
    - an open bring home: it ends with nothing moved once that chain's clock is past its half's valid until;
    - money on hold, its half going to the receiver or back to the sender: once that chain's clock is past the half's
      valid until, the money goes back to the sender by a new `MOVE_OUT` while the sender's own chain has a receipt
-     route; otherwise it is minted at home at once, to a home sender or to the sender's identity contract;
+     bridge; otherwise it is minted at home at once, to a home sender or to the sender's identity contract;
    - money on hold with no ticket whose tokens left their chain, the closed one: the carried part of an earlier hold
      is applied first, then the money is minted at home to the sender's identity contract, once its cancel is due
      and, when a return half of its cancel is out, that chain's clock is past that half's valid until;
@@ -345,7 +345,7 @@ home's clock ends them: the away chain may still have minted or burned. The oper
    Every case but the open move needs that chain unblocked, and a bring home or money on hold the sender's chain
    too; none runs under a stop of the token. A hostile change holds only the cancel of an open move or of one
    waiting for approval; every other case, a stored receipt applied included, runs under it.
-4. Set the receipt route again once every ticket of that chain is decided.
+4. Set the receipt bridge again once every ticket of that chain is decided.
 
 Nothing on chain announces a half that keeps dying. The operator's monitor alerts on the fourth `SecondHalfSent` of
 one money on hold toward one wallet that is a new half (`ticketOf(ticketId).newHalves` reaches 4): its chain's waiting time is sized
@@ -354,23 +354,24 @@ too short for its delivery and clock lead, and the waiting time is raised before
 
 ## Changing a route or a peer
 
-There is one setter per change, and no event of its own for the former pair: `ReceiptRouteSet` and `PeerSet` say a
+There is one setter per change, and no event of its own for the former pair: `ReceiptBridgeSet` and `PeerSet` say a
 change happened.
 
-A planned change (`setReceiptRoute` on an open route, or `setPeer(chainKey, peer, false)`) is made on home first.
+A planned change (`setReceiptBridge` on an open route, or `setPeer(chainKey, peer, false)`) is made on home first.
 Home keeps the route and peer the chain had as its former pair and takes every receipt from it for four waiting times
 of that away chain: home keeps the time of the change and reads the waiting time from the compliance on every use,
 so changing the waiting time moves the end of a window already running, and of a hostile change's freeze too. The
 Lite switches only after home's change is final, early enough that its last receipts on the old pair land inside
 those four waiting times. A second planned change of route or peer on that chain inside the window would drop the
 former pair, so the token refuses it (`RouteChangedTooRecently(chainKey, allowedAt)`). Moving a chain to a new bridge
-and a new away token is therefore two planned changes, four waiting times apart: `setReceiptRoute` first, then
+and a new away token is therefore two planned changes, four waiting times apart: `setReceiptBridge` first, then
 `setPeer` once its window ended, or the other way round. The same bridge or the same peer set again is no change: it
-is never refused and keeps the former pair (`setReceiptRoute` with the same bridge only writes its away side again).
+is never refused and keeps the former pair (`setReceiptBridge` with the same bridge only writes its away side again).
 The peer compared is the one receipts come from, so a chain's default peer written out in full, or a peer equal to the
 default emptied, is the same peer. A
-change while the route is closed keeps no former pair, and a closed route is set again at once. The pair open at the
-close is dropped, and its halves go to close by hand: closing and reopening is not a quick way to swap a route.
+change while the receipt bridge is removed keeps no former pair, and a chain with no receipt bridge is set again at
+once. The pair open at the close is dropped, and its halves go to close by hand: closing and reopening is not a quick
+way to swap a route.
 
 A planned peer change to a new away token address that does not carry the old one's stored receipts needs one more
 step: every open ticket pinned to the old peer is reconciled (its receipt applied, or the ticket cancelled after an
@@ -380,7 +381,7 @@ expired unexecuted. Home would then end a ticket the old away token executed, an
 later, is refused as another body for that half and blocks the chain. A receipt
 that came on the former pair inside the window and then waited (chain blocked, token stopped) stays applicable after
 the window ends. The accepted cost: an old peer that turns hostile inside the window can have home apply receipts it
-forges, for any ticket of that chain. When an away chain is first opened, set its peer before its receipt route: a
+forges, for any ticket of that chain. When an away chain is first opened, set its peer before its receipt bridge: a
 change on a chain that has a route starts a change window.
 
 A hostile peer is replaced with the same setter, `setPeer(chainKey, peer, true)`. Home keeps no former pair, the one
@@ -394,7 +395,7 @@ the hostile peer are still sent to it and keep their receipt from it while its b
 the operator also distrusts its bridge, and those halves are then refused (`PeerChanged`), see "When a half is never
 answered".
 
-Closing a receipt route that is already closed changes nothing and emits `ReceiptRouteClosed` again.
+Removing a receipt bridge that is already removed changes nothing and emits `ReceiptBridgeRemoved` again.
 
 ## What the home chain does with a Lite that breaks a rule
 
@@ -429,15 +430,15 @@ to it is returned to the sender instead), no bring home is written or sent again
 issues a ticket toward it nor asks for a receipt there, nor cancels any of its tickets on its own clock, a ticket
 waiting for approval included, since the waiting receipts may answer them and acting on their absence would release
 what they move. Native transfers and every other chain are unaffected. To abandon a chain for good: close its receipt
-route (`closeReceiptRoute`), refuse the receipts it left waiting, and close what it holds by hand from a read of
+bridge (`removeReceiptBridge`), refuse the receipts it left waiting, and close what it holds by hand from a read of
 that chain (`closeByHand`, see "When a half is never answered"): an open move is closed even while the chain is
-blocked, everything else once the block is lifted. A distrusted gateway alone does not close a route: no ticket of
-that chain is cancelled then, and only `closeReceiptRoute` opens close by hand.
+blocked, everything else once the block is lifted. A distrusted gateway alone does not remove a receipt bridge: no
+ticket of that chain is cancelled then, and only `removeReceiptBridge` opens close by hand.
 
 Close by hand has its own role, `AWAY_CHAIN_ATTESTER`: its holder attests what a final block of the closed chain says,
-so it must not be the one who closes the route. Nobody holds it at setup. The day a chain dies, the issuer grants it to
-another key than the identity manager's, with an AccessManager execution delay long enough for the team to check the
-read, and cancel it if it is false, before it runs.
+so it must not be the one who removes the receipt bridge. Nobody holds it at setup. The day a chain dies, the issuer
+grants it to another key than the identity manager's, with an AccessManager execution delay long enough for the team to
+check the read, and cancel it if it is false, before it runs.
 
 Threat model, stated plainly. A trusted gateway, or the registered peer behind it, can stop its own chain's inbound
 with one bad receipt. A receipt that answers a ticket is applied as it happened on its own chain, in full, and is not
@@ -455,8 +456,8 @@ distrust its gateway.
 | block an away chain, `blockAwayChain` on the compliance | applying one chain's receipts (they wait at home); move outs, bring homes, new tickets and asks for receipts toward it; cancels of its tickets on home's clock, and every close by hand on it but an open move's | the pauser; the compliance itself on a bad receipt from that chain or a receipt that breaks its terms | the pauser, `unblockAwayChain` |
 | new tickets paused, `setNewTicketsPaused(chainKey, true)` on the compliance | new tickets `askToMove` writes that involve that chain, as the sender's or the receiver's; zero pauses every one; receipts, asks for receipts and cancels go on (`NewTicketsPaused`) | the compliance manager | the compliance manager, `setNewTicketsPaused(chainKey, false)` |
 | hostile peer replaced, `setPeer(chainKey, peer, true)` | asks, ticket sends, asks for receipts and cancels for one away chain, for four of its waiting times (`HostileChangeNotOver`); receipts still land, halves and bring homes still go out | the identity manager | nobody: it ends by itself at `hostileChangeEndsAt` |
-| receipt route close, `closeReceiptRoute` | every send toward one chain and every message from it, a receipt of a half already sent included (`ChainNotOpen`); they stay deliverable and land once a route is set again; no ticket toward that chain is cancelled on home's clock meanwhile: the `AWAY_CHAIN_ATTESTER` closes it by hand, `closeByHand` on the compliance, from a read of that chain's stored receipt and clock in one final block | the identity manager | the identity manager, `setReceiptRoute` with a receipt bridge |
-| bridge distrust, `setTrustedGateway(bridge, false, 0)` on `TrustedGatewayRegistry` | every message through that bridge, pinned or not, for every token; no ticket whose receipt route it is is cancelled on home's clock meanwhile: the route is closed, then the ticket is closed by hand from a read of its chain | the registry's interop manager | never: a distrusted bridge is never trusted again, so the receipt route is set to a new receipt bridge |
+| receipt bridge removed, `removeReceiptBridge` | every send toward one chain and every message from it, a receipt of a half already sent included (`ChainNotOpen`); they stay deliverable and land once a route is set again; no ticket toward that chain is cancelled on home's clock meanwhile: the `AWAY_CHAIN_ATTESTER` closes it by hand, `closeByHand` on the compliance, from a read of that chain's stored receipt and clock in one final block | the identity manager | the identity manager, `setReceiptBridge` with a receipt bridge |
+| bridge distrust, `setTrustedGateway(bridge, false, 0)` on `TrustedGatewayRegistry` | every message through that bridge, pinned or not, for every token; no ticket whose receipt bridge it is is cancelled on home's clock meanwhile: the receipt bridge is removed, then the ticket is closed by hand from a read of its chain | the registry's interop manager | never: a distrusted bridge is never trusted again, so the receipt bridge is set to a new receipt bridge |
 
 Before lifting the token pause or the block of a chain, the operator refuses the receipts that waited and should
 never be applied, with `refuseWaitingReceipt(halfKey)` while the chain is still blocked: once lifted, anyone applies
@@ -470,7 +471,7 @@ on the bridge and peer that brought it, so one from a bridge distrusted meanwhil
   wallets and relies on this.
 - **Gateway fees.** The token forwards no value to the gateway, so only gateway adapters that require no value from
   the sender are supported in this release.
-- **A chain that cannot be read.** A lost bridge or away token is handled by closing the receipt route and closing by
+- **A chain that cannot be read.** A lost bridge or away token is handled by removing the receipt bridge and closing by
   hand (see "When a half is never answered"). A chain that is really dead, with no RPC and no final block, cannot be
   read, and what it holds then stays a human decision.
 - **A home wallet unlinked or no longer verified after a bring home was written:** what the away token burned goes
@@ -489,12 +490,12 @@ The residues OpenZeppelin's model accepts, which no rule here removes:
   Two (the ask and its answer, say, while the receipt is lost), or a route that stops delivering for good, can make
   home cancel a ticket the away token already executed, and leave a ledger that does not settle until the
   reconciler has the stored receipt sent again. No waiting time absorbs two lost messages on one ticket.
-- **The same-chain cap residue (S4b).** After a home reorg deeper than the ticket route's depth, a move inside one
+- **The same-chain cap residue (S4b).** After a home reorg deeper than the ticket bridge's depth, a move inside one
   away chain can pass a compliance cap, bounded by what the dropped tickets carried.
 - **A hostile away token or ticket bridge on its own chain (S8).** It can pass a cap on its own chain by up to the
   per-ticket cap per ticket without a block; above that, the receipt blocks its chain, but it is applied first, up to
   the sender's whole away balance.
-- **Reorg exposure across a window boundary (S12).** What a reorg deeper than the ticket route's depth can expose
+- **Reorg exposure across a window boundary (S12).** What a reorg deeper than the ticket bridge's depth can expose
   stays within the per-window cap, and reaches twice the per-window cap when the reorg spans the end of one window
   and the start of the next.
 - **A hostile receipt bridge** in front of an honest away token breaks the ledger; every receipt bridge is trusted.

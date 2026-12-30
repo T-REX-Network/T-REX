@@ -49,7 +49,7 @@ import { InteropSuiteTest } from "test/integration/helpers/InteropSuiteTest.sol"
 import { ERC7786GatewayMock } from "test/integration/mocks/ERC7786GatewayMock.sol";
 
 /// @dev A half is pinned to the receipt bridge and the peer it was sent to. Its receipt is taken from that pair or
-///      from the current one, so a peer change does not strand it, and closing the receipt route stops it like every
+///      from the current one, so a peer change does not strand it, and removing the receipt bridge stops it like every
 ///      other message from that chain.
 ///      The tickets are sent by the token alone, never written by the compliance, so a receipt that passes the
 ///      transport reaches `receiveReceipt`, which announces it whatever becomes of it: that announcement is what
@@ -73,7 +73,7 @@ contract PinnedOriginTest is InteropSuiteTest {
         _openEvmChain(token, POLYGON, address(gateway));
 
         vm.prank(compliance);
-        token.sendOnTicketRoute(satellite, inFlight, abi.encode("ticket"));
+        token.sendOnTicketBridge(satellite, inFlight, abi.encode("ticket"));
 
         vm.prank(agent);
         token.unpause();
@@ -138,7 +138,7 @@ contract PinnedOriginTest is InteropSuiteTest {
         _changePeer();
 
         vm.prank(compliance);
-        token.sendOnTicketRoute(satellite, inFlight, abi.encode("ticket"));
+        token.sendOnTicketBridge(satellite, inFlight, abi.encode("ticket"));
 
         uint256 last = gateway.queueLength() - 1;
         assertEq(gateway.queuedMessage(last).recipient, InteroperableAddress.formatEvmV1(POLYGON, address(token)));

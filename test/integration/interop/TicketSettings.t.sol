@@ -88,8 +88,8 @@ contract TicketSettingsTest is InteropSuiteTest {
         vm.prank(deployer);
         boundCompliance.setValidityWindows(oneMinute, oneMinute);
 
-        assertEq(boundCompliance.validityWindows().onTicketRoute, oneMinute);
-        assertEq(boundCompliance.validityWindows().onReceiptRoute, oneMinute);
+        assertEq(boundCompliance.validityWindows().onTicketBridge, oneMinute);
+        assertEq(boundCompliance.validityWindows().onReceiptBridge, oneMinute);
     }
 
     /// @notice The longest allowed window, one day, is taken on both routes.
@@ -99,8 +99,8 @@ contract TicketSettingsTest is InteropSuiteTest {
         vm.prank(deployer);
         boundCompliance.setValidityWindows(ONE_DAY, ONE_DAY);
 
-        assertEq(boundCompliance.validityWindows().onTicketRoute, ONE_DAY);
-        assertEq(boundCompliance.validityWindows().onReceiptRoute, ONE_DAY);
+        assertEq(boundCompliance.validityWindows().onTicketBridge, ONE_DAY);
+        assertEq(boundCompliance.validityWindows().onReceiptBridge, ONE_DAY);
     }
 
     /* ----- The measured times ----- */
@@ -118,7 +118,7 @@ contract TicketSettingsTest is InteropSuiteTest {
     }
 
     /// @notice New times never check the validity windows already set: a full finality delivery longer than the
-    ///         receipt route's window is taken.
+    ///         receipt bridge's window is taken.
     function test_setMeasuredTimes_leavesTheValidityWindowsAlone() public {
         ITickets.MeasuredTimes memory times = _measuredTimes();
         times.fullFinalityDelivery = VALIDITY_WINDOW + 1;
@@ -127,7 +127,7 @@ contract TicketSettingsTest is InteropSuiteTest {
         boundCompliance.setMeasuredTimes(polygon, times);
 
         assertEq(boundCompliance.measuredTimesOf(polygon).fullFinalityDelivery, VALIDITY_WINDOW + 1);
-        assertEq(boundCompliance.validityWindows().onReceiptRoute, VALIDITY_WINDOW);
+        assertEq(boundCompliance.validityWindows().onReceiptBridge, VALIDITY_WINDOW);
     }
 
     /* ----- The unbind ----- */

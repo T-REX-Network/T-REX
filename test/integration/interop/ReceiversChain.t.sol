@@ -13,7 +13,7 @@ import { HoldsSuiteTest } from "test/integration/helpers/HoldsSuiteTest.sol";
 /// @dev A move from one away chain to another involves both: Alice on Polygon to Bob on Optimism is refused while
 ///      Optimism is blocked, closed or under a hostile change at the ask, as it would be for Polygon. The first send
 ///      of an approved ticket, a resend and an ask for the receipt go to Polygon: they are refused while Optimism is
-///      blocked, never because Optimism's route closed or its peer was replaced as hostile since the ask.
+///      blocked, never because Optimism's receipt bridge was removed or its peer was replaced as hostile since the ask.
 contract ReceiversChainTest is HoldsSuiteTest {
 
     uint256 internal constant FOUR = 4;
@@ -56,7 +56,7 @@ contract ReceiversChainTest is HoldsSuiteTest {
         bytes32 base = _evmChainKey(BASE);
         _openEvmChain(token, BASE, address(_newReceiptBridge(BASE)));
         bytes memory bobBaseSat = _linkSatelliteWallet(bobIdentity, BASE, makeAccount("bobOnBase"));
-        assertTrue(token.isChainOpen(base), "the route is open");
+        assertTrue(token.isChainOpen(base), "a receipt bridge is set");
 
         vm.prank(address(aliceIdentity));
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.WaitingTimeNotSet.selector, base));

@@ -335,7 +335,7 @@ contract MaxBalancePerIdentityModuleTest is InteropSuiteTest {
 
     /// @notice A receipt turns the reservation into a position, and the rule narrows against it afterwards.
     function test_receiveReceipt_Success_WhenTheExecutedAmountBecomesAPosition() public {
-        ERC7786GatewayMock gateway = ERC7786GatewayMock(token.receiptRouteFor(polygon));
+        ERC7786GatewayMock gateway = ERC7786GatewayMock(token.receiptBridgeFor(polygon));
         bytes32 id = _issue(10, 600);
 
         gateway.relay(_liteSendsReceipt(gateway, token, _receipt(id, aliceSat, bobSat, 400)));
@@ -347,7 +347,7 @@ contract MaxBalancePerIdentityModuleTest is InteropSuiteTest {
 
     /// @notice A late receipt above what the rule allows now is applied and announced; nothing stops by itself.
     function test_receiveReceipt_Success_WhenALateReceiptBreachesTheCap() public {
-        ERC7786GatewayMock gateway = ERC7786GatewayMock(token.receiptRouteFor(polygon));
+        ERC7786GatewayMock gateway = ERC7786GatewayMock(token.receiptBridgeFor(polygon));
         bytes32 late = _issue(10, CAP);
         _cancelUnanswered(late, bobSat, "");
 

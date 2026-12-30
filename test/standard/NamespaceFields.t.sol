@@ -217,7 +217,7 @@ contract NamespaceFieldsTest is Test {
         }
 
         messagingStorage.registry = ITrustedGatewayRegistry(address(0x1));
-        messagingStorage.receiptRoutes[KEY] = address(0x2);
+        messagingStorage.receiptBridges[KEY] = address(0x2);
         messagingStorage.peers[KEY] = hex"01";
         messagingStorage.received[ALICE][KEY] = true;
         messagingStorage.chains[KEY].chainType = 0xabcd;
@@ -225,23 +225,23 @@ contract NamespaceFieldsTest is Test {
         messagingStorage.pins[KEY].bridge = address(0x3);
         messagingStorage.pins[KEY].peerKey = bytes32(uint256(0x4));
         messagingStorage.pins[KEY].peer = hex"0b";
-        messagingStorage.ticketRoutes[KEY] = address(0x5);
+        messagingStorage.ticketBridges[KEY] = address(0x5);
         messagingStorage.awayReceiptBridges[KEY][ALICE].chainSelector = 0x6;
         messagingStorage.awayReceiptBridges[KEY][ALICE].bridge = hex"07";
-        TREXMessagingLib.FormerRoute storage formerRoute = messagingStorage.formerReceiptRoutes[KEY];
+        TREXMessagingLib.FormerRoute storage formerRoute = messagingStorage.formerReceiptBridges[KEY];
         formerRoute.bridge = address(0x8);
         formerRoute.changedAt = 0x9;
         formerRoute.peer = hex"0a";
         messagingStorage.hostileChangedAt[KEY] = 0xd;
 
         assertEq(_word(_field(base, 0)), 0x1, "registry");
-        assertEq(_word(_entry(_field(base, 1), KEY)), 0x2, "receiptRoutes");
+        assertEq(_word(_entry(_field(base, 1), KEY)), 0x2, "receiptBridges");
         assertEq(_slot(_entry(_field(base, 2), KEY)), _shortBytes(0x01), "peers");
         assertEq(_word(_entry(_entry(_field(base, 3), _key(ALICE)), KEY)), 1, "received");
         bytes32 chain = _entry(_field(base, 4), KEY);
         assertEq(_word(_field(chain, 0)), 0xabcd, "chains.chainType");
         assertEq(_slot(_field(chain, 1)), _shortBytes(0x02), "chains.chainReference");
-        assertEq(_word(_entry(_field(base, 5), KEY)), 0x5, "ticketRoutes");
+        assertEq(_word(_entry(_field(base, 5), KEY)), 0x5, "ticketBridges");
         bytes32 pin = _entry(_field(base, 6), KEY);
         assertEq(_word(_field(pin, 0)), 0x3, "pins.bridge");
         assertEq(_word(_field(pin, 1)), 0x4, "pins.peerKey");
@@ -251,8 +251,8 @@ contract NamespaceFieldsTest is Test {
         assertEq(_slot(_field(awaySide, 1)), _shortBytes(0x07), "awayReceiptBridges.bridge");
         bytes32 former = _entry(_field(base, 8), KEY);
         // bridge fills bytes 0 to 19, changedAt bytes 20 to 27.
-        assertEq(_word(_field(former, 0)), 0x8 | (0x9 << 160), "formerReceiptRoutes.bridge and changedAt");
-        assertEq(_slot(_field(former, 1)), _shortBytes(0x0a), "formerReceiptRoutes.peer");
+        assertEq(_word(_field(former, 0)), 0x8 | (0x9 << 160), "formerReceiptBridges.bridge and changedAt");
+        assertEq(_slot(_field(former, 1)), _shortBytes(0x0a), "formerReceiptBridges.peer");
         assertEq(_word(_entry(_field(base, 9), KEY)), 0xd, "hostileChangedAt");
     }
 
@@ -334,7 +334,7 @@ contract NamespaceFieldsTest is Test {
             ticketStorage.slot := base
         }
 
-        ticketStorage.validityWindows = ITickets.ValidityWindows({ onTicketRoute: 10, onReceiptRoute: 11 });
+        ticketStorage.validityWindows = ITickets.ValidityWindows({ onTicketBridge: 10, onReceiptBridge: 11 });
         ticketStorage.waitingTimes[KEY] = 12;
         _writeTicket(ticketStorage.tickets[bytes32(NUMBER)]);
         ITickets.WaitingReceipt storage waiting = ticketStorage.waitingReceipts[KEY];
@@ -359,7 +359,7 @@ contract NamespaceFieldsTest is Test {
             TicketLib.IdentityAsks({ openTickets: 50, asksInWindow: 51, windowStartedAt: 52 });
         ticketStorage.openBringHome[KEY] = bytes32(uint256(53));
         ticketStorage.uncountedCreditFrom[KEY] = bytes32(uint256(55));
-        ticketStorage.ticketRouteVolumes[KEY] = TicketLib.TicketRouteVolume({ windowStart: 56, amount: 57 });
+        ticketStorage.ticketBridgeVolumes[KEY] = TicketLib.TicketBridgeVolume({ windowStart: 56, amount: 57 });
         ticketStorage.newTicketsPausedOn[KEY] = true;
         ticketStorage.formerPerTicketCaps[KEY] = TicketLib.FormerCap({ perTicketCap: 38, loweredAt: 39 });
 
@@ -391,8 +391,8 @@ contract NamespaceFieldsTest is Test {
         assertEq(_word(_entry(_field(base, 13), KEY)), 53, "openBringHome");
         assertEq(_word(_entry(_field(base, 14), KEY)), 55, "uncountedCreditFrom");
         bytes32 volume = _entry(_field(base, 15), KEY);
-        assertEq(_word(_field(volume, 0)), 56, "ticketRouteVolumes.windowStart");
-        assertEq(_word(_field(volume, 1)), 57, "ticketRouteVolumes.amount");
+        assertEq(_word(_field(volume, 0)), 56, "ticketBridgeVolumes.windowStart");
+        assertEq(_word(_field(volume, 1)), 57, "ticketBridgeVolumes.amount");
         assertEq(_word(_entry(_field(base, 16), KEY)), 1, "newTicketsPausedOn");
         bytes32 formerCap = _entry(_field(base, 17), KEY);
         assertEq(_word(_field(formerCap, 0)), 38, "formerPerTicketCaps.perTicketCap");
@@ -434,7 +434,7 @@ contract NamespaceFieldsTest is Test {
         ticket.carriedAmount = 70;
         ticket.carriedBy = bytes32(uint256(71));
         ticket.shortCancel = true;
-        ticket.onReceiptRoute = true;
+        ticket.onReceiptBridge = true;
         ticket.waitedForApproval = true;
         ticket.lastHalfToTheReceiver = 72;
         ticket.sent = true;
@@ -480,7 +480,7 @@ contract NamespaceFieldsTest is Test {
         assertEq(_word(_field(entry, 19)), 69, "tickets.carriedFrom");
         assertEq(_word(_field(entry, 20)), 70, "tickets.carriedAmount");
         assertEq(_word(_field(entry, 21)), 71, "tickets.carriedBy");
-        // shortCancel byte 0, onReceiptRoute byte 1, waitedForApproval byte 2, lastHalfToTheReceiver byte 3, sent
+        // shortCancel byte 0, onReceiptBridge byte 1, waitedForApproval byte 2, lastHalfToTheReceiver byte 3, sent
         // byte 4.
         assertEq(
             _word(_field(entry, 22)),

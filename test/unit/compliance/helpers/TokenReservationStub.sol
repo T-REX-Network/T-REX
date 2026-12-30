@@ -91,25 +91,25 @@ contract TokenReservationStub {
     /// @dev When a hostile change of each away chain's peer ends; zero for a chain never replaced.
     mapping(bytes32 chainKey => uint64) public hostileChangeEndsAt;
     /// @dev The ticket bridge each away chain's tickets go out on; zero when it has none.
-    mapping(bytes32 chainKey => address) public ticketRouteFor;
-    /// @dev How many messages went out on the receipt route, and the last one, so a test can tell where a ticket went.
-    uint256 public receiptRouteSends;
-    bytes32 public lastReceiptRouteChainKey;
-    bytes32 public lastReceiptRouteHalfKey;
+    mapping(bytes32 chainKey => address) public ticketBridgeFor;
+    /// @dev How many messages went out on the receipt bridge, and the last one, so a test can tell where a ticket went.
+    uint256 public receiptBridgeSends;
+    bytes32 public lastReceiptBridgeChainKey;
+    bytes32 public lastReceiptBridgeHalfKey;
 
-    /// @dev Whether each away chain has an open receipt route; a test opens the chains a move involves.
+    /// @dev Whether each away chain has a receipt bridge set; a test opens the chains a move involves.
     mapping(bytes32 chainKey => bool) public isChainOpen;
 
     function setChainOpen(bytes32 chainKey, bool open) external {
         isChainOpen[chainKey] = open;
     }
 
-    /// @dev The receipt bridge each away chain's receipt route goes through; zero once the route is closed.
-    mapping(bytes32 chainKey => address bridge) public receiptRouteFor;
+    /// @dev The receipt bridge each away chain's receipt bridge goes through; zero once the receipt bridge is removed.
+    mapping(bytes32 chainKey => address bridge) public receiptBridgeFor;
 
-    /// @dev Opens the receipt route of `chainKey` through `bridge`, as `setReceiptRoute` on the token would.
-    function openReceiptRoute(bytes32 chainKey, address bridge) external {
-        receiptRouteFor[chainKey] = bridge;
+    /// @dev Opens the receipt bridge of `chainKey` through `bridge`, as `setReceiptBridge` on the token would.
+    function openReceiptBridge(bytes32 chainKey, address bridge) external {
+        receiptBridgeFor[chainKey] = bridge;
         isChainOpen[chainKey] = true;
     }
 
@@ -117,8 +117,8 @@ contract TokenReservationStub {
         hostileChangeEndsAt[chainKey] = endsAt;
     }
 
-    function setTicketRoute(bytes32 chainKey, address bridge) external {
-        ticketRouteFor[chainKey] = bridge;
+    function setTicketBridge(bytes32 chainKey, address bridge) external {
+        ticketBridgeFor[chainKey] = bridge;
     }
 
     /// @dev The first half landed: the wallet no longer holds the amount, the ticket does.
@@ -143,12 +143,12 @@ contract TokenReservationStub {
         finishedOf[ticketId] += amount;
     }
 
-    /// @dev A message on the receipt route, recorded; nothing is delivered.
-    function sendOnReceiptRoute(bytes32 chainKey, bytes32 halfKey, uint8, bytes calldata) external returns (bytes32) {
-        receiptRouteSends += 1;
-        lastReceiptRouteChainKey = chainKey;
-        lastReceiptRouteHalfKey = halfKey;
-        return bytes32(receiptRouteSends);
+    /// @dev A message on the receipt bridge, recorded; nothing is delivered.
+    function sendOnReceiptBridge(bytes32 chainKey, bytes32 halfKey, uint8, bytes calldata) external returns (bytes32) {
+        receiptBridgeSends += 1;
+        lastReceiptBridgeChainKey = chainKey;
+        lastReceiptBridgeHalfKey = halfKey;
+        return bytes32(receiptBridgeSends);
     }
 
 }

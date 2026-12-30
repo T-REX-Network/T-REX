@@ -53,8 +53,8 @@ import { SatelliteLiteMock } from "test/integration/mocks/SatelliteLiteMock.sol"
 
 /// @dev The reference chain run against Lites that follow `docs/satellite-lite.md`: every inbound message is produced
 ///      by a Lite acting on what the token sent it, never hand-built. Each receipt bridge mock carries both directions
-///      of one chain and is the token's receipt route there; each Lite is the token's registered peer. Polygon's Lite
-///      also has an away ticket bridge, which the token takes as its ticket route only where a test sets it.
+///      of one chain and is the token's receipt bridge there; each Lite is the token's registered peer. Polygon's Lite
+///      also has an away ticket bridge, which the token takes as its ticket bridge only where a test sets it.
 contract LiteDrivenMovesTest is InteropSuiteTest {
 
     uint256 internal constant MINTED = 1000;
@@ -136,10 +136,10 @@ contract LiteDrivenMovesTest is InteropSuiteTest {
         return boundCompliance.bringHome(aliceSat, amount, alice, _salt());
     }
 
-    function _setPolygonTicketRoute(address bridge) private {
+    function _setPolygonTicketBridge(address bridge) private {
         (bytes2 chainType, bytes memory chainReference) = _evmChain(POLYGON);
         vm.prank(deployer);
-        token.setTicketRoute(chainType, chainReference, bridge);
+        token.setTicketBridge(chainType, chainReference, bridge);
     }
 
     /// @dev Queues `payload`, as the token wrote it, on Polygon's away ticket bridge toward its Lite.
@@ -343,14 +343,14 @@ contract LiteDrivenMovesTest is InteropSuiteTest {
 
     /* ----- Two receivers ----- */
 
-    /// @notice A ticket rides the ticket route through the away ticket bridge; the Lite holds it, executes it once and
+    /// @notice A ticket rides the ticket bridge through the away ticket bridge; the Lite holds it, executes it once and
     ///         sends its receipt back through the away receipt bridge, which home takes it from.
     function test_receiveMessage_holdsATicketFromTheTicketBridge_andAnswersThroughTheReceiptBridge() public {
-        _setPolygonTicketRoute(address(polygonTicketGateway));
+        _setPolygonTicketBridge(address(polygonTicketGateway));
         uint256 receiptBridgeQueueBefore = polygonGateway.queueLength();
         bytes32 id = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 100, 100);
-        assertEq(polygonTicketGateway.queueLength(), 1, "the ticket left on the ticket route");
-        assertEq(polygonGateway.queueLength(), receiptBridgeQueueBefore, "and not on the receipt route");
+        assertEq(polygonTicketGateway.queueLength(), 1, "the ticket left on the ticket bridge");
+        assertEq(polygonGateway.queueLength(), receiptBridgeQueueBefore, "and not on the receipt bridge");
 
         polygonTicketGateway.relay(0);
         assertTrue(polygonLite.known(id), "the Lite holds the ticket the ticket bridge delivered");

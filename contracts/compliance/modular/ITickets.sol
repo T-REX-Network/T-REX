@@ -103,7 +103,7 @@ interface ITickets {
     event ReceiptOnOlderTerms(bytes32 indexed ticketId, bytes32 indexed chainKey, uint256 seenMax);
     event MoveBreachedRule(bytes32 indexed ticketId, bytes32 indexed chainKey, uint256 amount);
     event TicketLimitsSet(bytes32 indexed chainKey, uint256 perTicketCap, uint256 perWindowCap);
-    event ValidityWindowsSet(uint64 onTicketRoute, uint64 onReceiptRoute);
+    event ValidityWindowsSet(uint64 onTicketBridge, uint64 onReceiptBridge);
     event WaitingTimeSet(bytes32 indexed chainKey, uint64 duration);
     event MeasuredTimesSet(bytes32 indexed chainKey, MeasuredTimes times);
     event NewTicketsPausedSet(bytes32 indexed chainKey, bool paused);
@@ -167,7 +167,7 @@ interface ITickets {
     error LaterHoldStillCarries(bytes32 ticketId, bytes32 laterTicketId);
     error HeldReceiptBreaksItsTerms(bytes32 ticketId);
     error AwayClockBeforeValidUntil(bytes32 ticketId, uint64 awayClockTime, uint64 validUntil);
-    error ReceiptRouteNotClosed(bytes32 chainKey);
+    error ReceiptBridgeNotRemoved(bytes32 chainKey);
 
     /// @dev Why a receipt was refused as bad, announced in `ReceiptRefused`.
     enum ReceiptRefusal {
@@ -331,9 +331,9 @@ interface ITickets {
 
         /* ----- The route, chosen at the ask; last for the layout's sake ----- */
 
-        /// The ticket and every ask for its receipt travel the receipt route, at full finality: it waited for an
+        /// The ticket and every ask for its receipt travel the receipt bridge, at full finality: it waited for an
         /// approver, it is above a cap, or its chain has no trusted ticket bridge. Never chosen again.
-        bool onReceiptRoute;
+        bool onReceiptBridge;
         /// An approval module was bound at the ask, so the ticket waited for its answer. Its only honest copy is
         /// home's own: a first-half receipt on any other ask block hash breaks its terms.
         bool waitedForApproval;
@@ -380,15 +380,15 @@ interface ITickets {
 
     /// @dev The two validity windows: a ticket is valid until the ask's time plus the window of the route it travels.
     struct ValidityWindows {
-        /// For a ticket on the ticket route. It must cover a delivery at full finality whenever the ticket bridge
+        /// For a ticket on the ticket bridge. It must cover a delivery at full finality whenever the ticket bridge
         /// can run at full finality: before the rollout gates are live, and during a health gate trip.
-        uint64 onTicketRoute;
-        /// For a ticket on the receipt route, sent at full finality, which takes longer to arrive.
-        uint64 onReceiptRoute;
+        uint64 onTicketBridge;
+        /// For a ticket on the receipt bridge, sent at full finality, which takes longer to arrive.
+        uint64 onReceiptBridge;
     }
 
     /// @dev The times measured for one away chain, in seconds: the floor of its waiting time, the cap of a still
-    /// open answer, and the shift a cancel on its closed route waits for.
+    /// open answer, and the shift a cancel on a chain with no receipt bridge waits for.
     struct MeasuredTimes {
         /// How far this chain's clock may run ahead of home's.
         uint64 clockLead;
@@ -415,11 +415,11 @@ interface ITickets {
         /// The most one ticket toward the away chain may carry. A receipt on older terms whose `seenMax` is above it
         /// blocks the away chain.
         uint256 perTicketCap;
-        /// The most the ticket route toward the away chain may carry in one window of one waiting time.
+        /// The most the ticket bridge toward the away chain may carry in one window of one waiting time.
         uint256 perWindowCap;
     }
 
-    /// @dev What a human read from an away chain whose receipt route is closed, all from one final block of that
+    /// @dev What a human read from an away chain whose receipt bridge is removed, all from one final block of that
     /// chain, at or after the valid until of the half or the ticket being closed. The role that may close by hand
     /// attests it; nothing on chain proves it.
     struct AwayChainReading {
@@ -496,7 +496,7 @@ interface ITickets {
     /// - A non-empty final range with a positive maximum; otherwise `EmptyAmountRange` or `ZeroValue`.
     /// - A home `from` not frozen where it is burned: in the ask with no `APPROVAL` module bound, otherwise at the
     ///   first send, see {sendTicket}; otherwise `FrozenWallet`.
-    /// - The chain the first message goes to open on the token, a receipt route with a peer, checked at the ask even
+    /// - The chain the first message goes to open on the token, a receipt bridge with a peer, checked at the ask even
     ///   when it waits for approval; otherwise `ChainNotOpen`.
     /// - For a receiver on another away chain, that chain too not blocked, with no hostile change running, with a
     ///   waiting time, and open on the token; otherwise `AwayChainBlocked`, `HostileChangeNotOver`,
@@ -505,10 +505,10 @@ interface ITickets {
     /// Emits `TicketWritten`, then the token's `HalfPinned` and `ProtocolMessageSent`. For a home `from`: the token's
     /// `PutOnHold` and `Transfer`, `SecondHalfSent`, then the token's `HalfPinned` and `ProtocolMessageSent`.
     ///
-    /// The route is chosen here and written on the ticket, see {Ticket-onReceiptRoute}: the receipt route, at full
+    /// The route is chosen here and written on the ticket, see {Ticket-onReceiptBridge}: the receipt bridge, at full
     /// finality, while an `APPROVAL` module is bound, for a home `from`, when the chain has no trusted ticket bridge,
-    /// above the chain's per-ticket cap, or when the ticket would take the ticket route above its per-window cap in
-    /// the current window of one waiting time; the ticket route otherwise. `validUntil` is the ask's time plus the
+    /// above the chain's per-ticket cap, or when the ticket would take the ticket bridge above its per-window cap in
+    /// the current window of one waiting time; the ticket bridge otherwise. `validUntil` is the ask's time plus the
     /// validity window of that route.
     ///
     /// While an `APPROVAL` module is bound, nothing is issued or sent yet: the ticket is recorded and
@@ -557,11 +557,11 @@ interface ITickets {
     function answerApproval(bytes32 ticketId, uint256 approvedMax) external;
 
     /// @dev Sets the two validity windows: a ticket is valid until the ask's time plus the window of the route it
-    /// travels. A ticket at full finality takes longer to arrive, so it needs the longer window. The ticket route's
+    /// travels. A ticket at full finality takes longer to arrive, so it needs the longer window. The ticket bridge's
     /// bridge runs at full finality before the rollout gates are live and during a health gate trip, so
-    /// `onTicketRoute` covers that delivery whenever it can. A ticket that waits for an approver travels the receipt
-    /// route, and its answer and first send come out of that window too: the approvers' answer time is not measured
-    /// on chain, so `onReceiptRoute` is sized off chain to cover it.
+    /// `onTicketBridge` covers that delivery whenever it can. A ticket that waits for an approver travels the receipt
+    /// bridge, and its answer and first send come out of that window too: the approvers' answer time is not measured
+    /// on chain, so `onReceiptBridge` is sized off chain to cover it.
     ///
     /// Requirements:
     /// - The caller must hold the role bound to this selector by the AccessManager.
@@ -569,9 +569,9 @@ interface ITickets {
     ///   floors of the windows are sized off chain. A window of zero refuses every ask on that route.
     ///
     /// Emits `ValidityWindowsSet`.
-    /// @param onTicketRoute The window, in seconds, of a ticket on the ticket route.
-    /// @param onReceiptRoute The window, in seconds, of a ticket on the receipt route.
-    function setValidityWindows(uint64 onTicketRoute, uint64 onReceiptRoute) external;
+    /// @param onTicketBridge The window, in seconds, of a ticket on the ticket bridge.
+    /// @param onReceiptBridge The window, in seconds, of a ticket on the receipt bridge.
+    function setValidityWindows(uint64 onTicketBridge, uint64 onReceiptBridge) external;
 
     /// @dev Sets the waiting time of the away chain `chainKey`: one waiting time after valid until anyone may ask for
     /// a ticket's receipt, and one more after an unanswered ask anyone may cancel it. Read at every send and cancel,
@@ -589,7 +589,7 @@ interface ITickets {
     function setWaitingTime(bytes32 chainKey, uint64 duration) external;
 
     /// @dev Sets the times measured for the away chain `chainKey`: the floor of its waiting time, the cap of a still
-    /// open answer, and the shift a cancel on its closed route waits for. Set when the chain is added.
+    /// open answer, and the shift a cancel on a chain with no receipt bridge waits for. Set when the chain is added.
     ///
     /// Requirements:
     /// - The caller must hold the role bound to this selector by the AccessManager.
@@ -677,11 +677,11 @@ interface ITickets {
     /// lowering, copies from dropped home blocks and money on hold are still judged against the former cap, until
     /// `LONGEST_VALIDITY_WINDOW` plus four waiting times later: an honest copy sent under the higher cap would
     /// otherwise echo a `seenMax` above the new one and block an honest chain. The per-window cap is read at each ask:
-    /// a ticket that would take the ticket route above it in the current window of one waiting time travels the
-    /// receipt route. The cap is shared by every
-    /// holder: one identity can fill it, within its own ask limits, and the others then travel the receipt route,
+    /// a ticket that would take the ticket bridge above it in the current window of one waiting time travels the
+    /// receipt bridge. The cap is shared by every
+    /// holder: one identity can fill it, within its own ask limits, and the others then travel the receipt bridge,
     /// slower but never refused, until the window ends. A cap of zero sends every ticket toward the chain on the
-    /// receipt route.
+    /// receipt bridge.
     ///
     /// Requirements:
     /// - The caller must hold the role bound to this selector by the AccessManager.
@@ -689,7 +689,7 @@ interface ITickets {
     /// Emits `TicketLimitsSet`.
     /// @param chainKey The away chain, keyed as `MessageTypesLib.chainKey` computes it.
     /// @param perTicketCap The most one ticket toward the chain may carry.
-    /// @param perWindowCap The most the ticket route toward the chain may carry in one window of one waiting time.
+    /// @param perWindowCap The most the ticket bridge toward the chain may carry in one window of one waiting time.
     function setTicketLimits(bytes32 chainKey, uint256 perTicketCap, uint256 perWindowCap) external;
 
     /// @dev Cancels overdue tickets in a batch, for anyone: releases their reservations, so the next ask is computed as
@@ -720,9 +720,9 @@ interface ITickets {
     /// - No hostile change running on the sender's away chain; otherwise reverts with `HostileChangeNotOver`: an
     ///   honest receipt still on the replaced pair may answer the ticket. This holds for a ticket `WaitingForApproval`
     ///   too.
-    /// - The sender's away chain open on the token: a receipt route set, through a bridge still trusted at depth
+    /// - The sender's away chain open on the token: a receipt bridge set, through a bridge still trusted at depth
     ///   zero; otherwise reverts with `ChainNotOpen`. Its receipt cannot land meanwhile, so it is not
-    ///   taken as missing: once the route is closed, {closeByHand} decides it from a read of that chain.
+    ///   taken as missing: once the receipt bridge is removed, {closeByHand} decides it from a read of that chain.
     /// - No receipt for the ticket waiting that can be applied now; otherwise reverts with
     ///   `ApplyWaitingReceiptFirst`: the receipt is already here, and {applyWaitingReceipt} applies it first. A
     ///   waiting receipt that cannot be applied, because its route check fails or the sender cannot cover it, does not
@@ -767,8 +767,8 @@ interface ITickets {
     /// - The sender's chain must not be blocked; otherwise reverts with `AwayChainBlocked`.
     /// - No hostile change may run on the sender's chain; otherwise reverts with `HostileChangeNotOver`.
     /// - A receiver on another away chain: that chain not blocked; otherwise reverts with `AwayChainBlocked`. Its
-    ///   route may have closed, or its peer been replaced as hostile, since the ask: the copy still goes to the
-    ///   sender's chain, so an unanswered ask can still cancel the ticket.
+    ///   receipt bridge may have been removed, or its peer been replaced as hostile, since the ask: the copy still goes
+    ///   to the sender's chain, so an unanswered ask can still cancel the ticket.
     /// - `to` must have the recorded key and `spender` must be the recorded spender; otherwise reverts with
     ///   `TicketMismatch`.
     ///
@@ -821,7 +821,7 @@ interface ITickets {
 
     /// @dev Brings an away wallet's tokens home to a home wallet of the same identity: a move of place, never of owner.
     /// Writes an `Open` ticket of kind `BRING_HOME`, reserves `amount` on the away wallet in the same table as every
-    /// ticket, and sends its half, a `BRING_HOME`, on the receipt route with its own valid until: now plus the waiting
+    /// ticket, and sends its half, a `BRING_HOME`, on the receipt bridge with its own valid until: now plus the waiting
     /// time of the wallet's chain. The away token burns what the wallet still holds, up to `amount`, and its receipt
     /// is applied as any receipt: what it burned is minted to `homeWallet` when that wallet is still linked to the
     /// identity and verified, and sent back to `awayWallet` by a `MOVE_OUT` otherwise; a zero answer ends the bring
@@ -880,7 +880,7 @@ interface ITickets {
     /// @param ticketId The id the money on hold is kept under.
     function cancelHold(bytes32 ticketId) external;
 
-    /// @dev Closes by hand what waits on an away chain whose receipt route was closed with `closeReceiptRoute`, the
+    /// @dev Closes by hand what waits on an away chain whose receipt bridge was removed with `removeReceiptBridge`, the
     /// only way there (a distrusted bridge is not): no receipt can land from it, and its silence cannot tell a dead
     /// chain from a lost message. So home decides from `reading`, the away chain's own state in one final block, never
     /// from home's clock.
@@ -895,7 +895,7 @@ interface ITickets {
     /// - an open bring home: it ends `Done` with nothing moved once that chain's clock is past its half's valid until;
     /// - money on hold, its second half going to the receiver or back to the sender: once that chain's clock is past
     ///   the half's valid until, the money goes back to the sender by a new `MOVE_OUT` while the sender's chain has a
-    ///   receipt route; otherwise it is minted at once to a home sender, or to the sender's identity contract;
+    ///   receipt bridge; otherwise it is minted at once to a home sender, or to the sender's identity contract;
     /// - money on hold with no ticket whose tokens left their chain, the closed one: the carried part of an earlier
     ///   hold is applied first, then the money is minted to the sender's identity contract, once its cancel is due
     ///   and that chain's clock is past the valid until of a return half that is out;
@@ -912,13 +912,13 @@ interface ITickets {
     /// - The caller must hold the role bound to this selector by the AccessManager.
     /// - `ticketId` recorded, or a stored receipt above zero read for it; otherwise reverts with `UnknownTicket`.
     /// - The chain of the latest half, or of the stored receipt's sender for an id with no record, is an away chain
-    ///   whose receipt route is closed; otherwise reverts with `ReceiptRouteNotClosed`. Home has no receipt route: a
-    ///   home wallet's move, waiting for approval or opened and never sent, ends through `cancelTickets`.
+    ///   whose receipt bridge is removed; otherwise reverts with `ReceiptBridgeNotRemoved`. Home has no receipt bridge:
+    ///   a home wallet's move, waiting for approval or opened and never sent, ends through `cancelTickets`.
     /// - The token not paused; otherwise reverts with `TokenPaused`.
     /// - A stored receipt for `ticketId`, which home applies, with that chain not blocked; otherwise reverts with
     ///   `TicketMismatch` (a receipt home would refuse as bad, or keep waiting, is never taken from a read) or
     ///   `AwayChainBlocked`.
-    /// With no stored receipt, the away chain's own clock decides; a receipt waiting at home on the closed route can
+    /// With no stored receipt, the away chain's own clock decides; a receipt waiting at home on the removed bridge can
     /// never be applied, so it does not hold the close:
     /// - `receiver` with the key of the ticket's receiver; otherwise reverts with `TicketMismatch`.
     /// - One of the cases above; otherwise reverts with `TicketNotCancellable`.
@@ -971,10 +971,10 @@ interface ITickets {
     /// @dev Applies the receipt waiting under `halfKey`, as it would have been applied at delivery, see
     /// {IReceiptHandler-receiveReceipt}: `WaitingReceiptApplied` is emitted, and the away chain is blocked when the
     /// receipt breaks its terms. Anyone may call it once the receipt can be applied. The route check runs again on
-    /// the bridge and peer that delivered it, so a bridge distrusted, a route closed or a peer replaced meanwhile
-    /// refuses it. The receipt is judged again first, against the record as it is now, as a delivery is: a ticket
-    /// written since it arrived makes a receipt that names other wallets a bad receipt, refused, deleted and blocking
-    /// its chain. A receipt that reverts here, a tracker module that refuses it for instance, stays waiting.
+    /// the bridge and peer that delivered it, so a bridge distrusted, a receipt bridge removed or a peer replaced
+    /// meanwhile refuses it. The receipt is judged again first, against the record as it is now, as a delivery is: a
+    /// ticket written since it arrived makes a receipt that names other wallets a bad receipt, refused, deleted and
+    /// blocking its chain. A receipt that reverts here, a tracker module that refuses it for instance, stays waiting.
     ///
     /// Requirements:
     /// - `receipt` must be the one waiting under `halfKey`; otherwise reverts with `NoWaitingReceipt`.

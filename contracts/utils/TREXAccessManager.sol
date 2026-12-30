@@ -272,9 +272,9 @@ contract TREXAccessManager is AccessManagerUpgradeable {
         _setTargetFunctionRole(token, IERC3643.setOnchainID.selector, identityManagerRole);
         _setTargetFunctionRole(token, IERC3643.setIdentityRegistry.selector, identityManagerRole);
         _setTargetFunctionRole(token, IERC3643.setCompliance.selector, identityManagerRole);
-        _setTargetFunctionRole(token, ITREXMessaging.setReceiptRoute.selector, identityManagerRole);
-        _setTargetFunctionRole(token, ITREXMessaging.closeReceiptRoute.selector, identityManagerRole);
-        _setTargetFunctionRole(token, ITREXMessaging.setTicketRoute.selector, identityManagerRole);
+        _setTargetFunctionRole(token, ITREXMessaging.setReceiptBridge.selector, identityManagerRole);
+        _setTargetFunctionRole(token, ITREXMessaging.removeReceiptBridge.selector, identityManagerRole);
+        _setTargetFunctionRole(token, ITREXMessaging.setTicketBridge.selector, identityManagerRole);
         _setTargetFunctionRole(token, ITREXMessaging.setPeer.selector, identityManagerRole);
 
         // From here on, one agent verb per role. Each batch has a row of its own, on the role of its single-item
@@ -399,9 +399,9 @@ contract TREXAccessManager is AccessManagerUpgradeable {
         _setTargetFunctionRole(compliance, ITickets.unblockAwayChain.selector, pauserRole);
         _setTargetFunctionRole(compliance, ITickets.refuseWaitingReceipt.selector, pauserRole);
 
-        // Closing by hand what waits on an away chain whose receipt route is closed, from a read of that chain the
-        // caller attests. Its own role: whoever attests the read is not the one who closes the route, and the grant
-        // can carry an execution delay that holds back nothing else.
+        // Closing by hand what waits on an away chain whose receipt bridge is removed, from a read of that chain the
+        // caller attests. Its own role: whoever attests the read is not the one who removes the receipt bridge, and the
+        // grant can carry an execution delay that holds back nothing else.
         uint64 awayChainAttesterRole = RolesLib.forDomain(domainId, RolesLib.Role.AWAY_CHAIN_ATTESTER);
         _setTargetFunctionRole(compliance, ITickets.closeByHand.selector, awayChainAttesterRole);
     }

@@ -288,9 +288,9 @@ library ErrorsLib {
     /// @dev The block read from the closed away chain is at `awayClockTime` on that chain's clock, before `validUntil`:
     ///  the half or the ticket of `ticketId` could still be executed there, so close by hand does not decide yet.
     error AwayClockBeforeValidUntil(bytes32 ticketId, uint64 awayClockTime, uint64 validUntil);
-    /// @dev Close by hand is only for an away chain whose receipt route was closed with `closeReceiptRoute`:
-    ///  `chainKey` still has a receipt route.
-    error ReceiptRouteNotClosed(bytes32 chainKey);
+    /// @dev Close by hand is only for an away chain whose receipt bridge was removed with `removeReceiptBridge`:
+    ///  `chainKey` still has a receipt bridge.
+    error ReceiptBridgeNotRemoved(bytes32 chainKey);
     /// @dev Less gas is left than a second half's send needs: the whole delivery reverts and stays deliverable.
     error NotEnoughGasForTheSecondHalf(uint256 left, uint256 needed);
     /// @dev The waiting time `duration` of `chainKey` is not above `mustBeAbove`: one hour less a second, or the full
@@ -324,11 +324,11 @@ library ErrorsLib {
     error HostileChangeNotOver(bytes32 chainKey, uint64 endsAt);
     error ChainNotOpen(bytes32 chainKey);
     error ChainNotRegistered(bytes32 chainKey);
-    /// @dev `gateway` is not the receipt route of `chainKey` as set now.
+    /// @dev `gateway` is not the receipt bridge of `chainKey` as set now.
     error BridgeNotOnRoute(address gateway, bytes32 chainKey);
     /// @dev The trusted gateway registry does not list `gateway`, or no longer does.
     error BridgeNotTrusted(address gateway);
-    /// @dev `bridge` is not trusted at depth zero, the only bridge a receipt route may use.
+    /// @dev `bridge` is not trusted at depth zero, as a receipt bridge must be.
     error NotAReceiptBridge(address bridge);
     /// @dev `bridge` was distrusted, and a distrusted bridge is never trusted again.
     error BridgeDistrusted(address bridge);

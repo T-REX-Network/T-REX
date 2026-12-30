@@ -74,7 +74,7 @@ interface IReceiptHandler {
     ///
     /// The token guarantees three things:
     /// - the delivering bridge is a receipt bridge of the network,
-    /// - it is the bridge the half was pinned to, or the chain's current receipt route,
+    /// - it is the bridge the half was pinned to, or the chain's current receipt bridge,
     /// - the message's author is the token's peer on that chain.
     ///
     /// Home records what the receipt reports, because the away token's balances already moved. In order:

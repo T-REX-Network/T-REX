@@ -259,8 +259,8 @@ contract ModularCompliance is
     /* ----- Ticket settings ----- */
 
     /// @inheritdoc ITickets
-    function setValidityWindows(uint64 onTicketRoute, uint64 onReceiptRoute) external restricted {
-        TicketLib.setValidityWindows(onTicketRoute, onReceiptRoute);
+    function setValidityWindows(uint64 onTicketBridge, uint64 onReceiptBridge) external restricted {
+        TicketLib.setValidityWindows(onTicketBridge, onReceiptBridge);
     }
 
     /// @inheritdoc ITickets

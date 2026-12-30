@@ -16,7 +16,7 @@ import { InteropSuiteTest } from "test/integration/helpers/InteropSuiteTest.sol"
 import { ERC7786GatewayMock } from "test/integration/mocks/ERC7786GatewayMock.sol";
 
 /// @dev A ticket that waits for an approver: the answer only narrows and opens it, anyone makes the first send, it
-///      travels the receipt route at full finality whatever ticket bridge the chain has, and its only honest copy is
+///      travels the receipt bridge at full finality whatever ticket bridge the chain has, and its only honest copy is
 ///      home's own, so a receipt on any other ask block hash blocks its chain. Polygon has a trusted ticket bridge
 ///      here, so every receipt-route send below is the approval's doing.
 contract ApprovalTicketsTest is InteropSuiteTest {
@@ -41,7 +41,7 @@ contract ApprovalTicketsTest is InteropSuiteTest {
         _openEvmChain(token, OPTIMISM, address(_newReceiptBridge(OPTIMISM)));
         (bytes2 chainType, bytes memory chainReference) = _evmChain(POLYGON);
         vm.prank(deployer);
-        token.setTicketRoute(chainType, chainReference, address(ticketBridge));
+        token.setTicketBridge(chainType, chainReference, address(ticketBridge));
 
         aliceSat =
             _fundSatelliteWallet(aliceIdentity, alice, POLYGON, makeAccount("aliceOnPolygon"), ALICE_AWAY_BALANCE);
@@ -100,7 +100,7 @@ contract ApprovalTicketsTest is InteropSuiteTest {
 
     /* ----- The first send ----- */
 
-    /// @notice After the yes anyone sends the ticket: it is pinned to the receipt route, written with the ask block
+    /// @notice After the yes anyone sends the ticket: it is pinned to the receipt bridge, written with the ask block
     ///         hash of the ask, and its last send is now.
     function test_sendTicket_canBeCalledByAnyone_afterTheApproverSaidYes() public {
         bytes32 ticketId = _ask(bobSat, 1, 50);
@@ -122,16 +122,16 @@ contract ApprovalTicketsTest is InteropSuiteTest {
         assertEq(sent.lastSentAt, block.timestamp);
     }
 
-    /// @notice A ticket that waited for an approver travels the receipt route, its first send and every ask for its
+    /// @notice A ticket that waited for an approver travels the receipt bridge, its first send and every ask for its
     ///         receipt, even though the chain has a trusted ticket bridge: a home reorg short of finality could drop
     ///         the answer after the away token acted.
-    function test_sendTicket_usesTheReceiptRoute_whenTheTicketWaitedForApproval() public {
+    function test_sendTicket_usesTheReceiptBridge_whenTheTicketWaitedForApproval() public {
         uint64 askedAt = uint64(block.timestamp);
         bytes32 ticketId = _ask(bobSat, 1, 50);
         ITickets.Ticket memory waiting = boundCompliance.ticketOf(ticketId);
         assertTrue(waiting.waitedForApproval);
-        assertTrue(waiting.onReceiptRoute);
-        assertEq(waiting.validUntil, askedAt + VALIDITY_WINDOW, "the receipt route's window");
+        assertTrue(waiting.onReceiptBridge);
+        assertEq(waiting.validUntil, askedAt + VALIDITY_WINDOW, "the receipt bridge's window");
 
         _approve(ticketId, 50);
         boundCompliance.sendTicket(ticketId, bobSat, "");

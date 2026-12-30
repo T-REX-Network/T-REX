@@ -101,7 +101,7 @@ contract SpenderPolicyCrossChainTest is InteropSuiteTest {
         bytes32 id = boundCompliance.askToMove(aliceSat, bobSat, 10, 100, operator, _salt());
 
         assertEq(boundCompliance.ticketOf(id).amountMax, 100);
-        ERC7786GatewayMock gateway = ERC7786GatewayMock(token.receiptRouteFor(polygon));
+        ERC7786GatewayMock gateway = ERC7786GatewayMock(token.receiptBridgeFor(polygon));
         assertEq(_decodeQueuedTicket(gateway, 0).spender, operator, "the operator travels");
     }
 

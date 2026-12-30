@@ -141,7 +141,7 @@ contract ComplianceLibrariesAbiUnitTest is Test {
         assertEq(ITickets.LaterHoldStillCarries.selector, ErrorsLib.LaterHoldStillCarries.selector);
         assertEq(ITickets.HeldReceiptBreaksItsTerms.selector, ErrorsLib.HeldReceiptBreaksItsTerms.selector);
         assertEq(ITickets.AwayClockBeforeValidUntil.selector, ErrorsLib.AwayClockBeforeValidUntil.selector);
-        assertEq(ITickets.ReceiptRouteNotClosed.selector, ErrorsLib.ReceiptRouteNotClosed.selector);
+        assertEq(ITickets.ReceiptBridgeNotRemoved.selector, ErrorsLib.ReceiptBridgeNotRemoved.selector);
         assertEq(
             ITickets.InteroperableAddressEmptyReferenceAndAddress.selector,
             InteroperableAddress.InteroperableAddressEmptyReferenceAndAddress.selector

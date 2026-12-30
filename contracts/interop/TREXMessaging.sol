@@ -76,8 +76,8 @@ import { TREXMessagingLib } from "./TREXMessagingLib.sol";
  * there.
  *
  * A token and its Lite on each away chain are messaging peers, and nothing sits between them. Each away chain
- * has two routes: tickets go out on its ticket route (or its receipt route when none is set), and money
- * messages go out on its receipt route, addressed to the peer. A receipt is taken only from a receipt bridge:
+ * has two routes: tickets go out on its ticket bridge (or its receipt bridge when none is set), and money
+ * messages go out on its receipt bridge, addressed to the peer. A receipt is taken only from a receipt bridge:
  * the bridge and peer its half was pinned to, the chain's current ones, or, for four waiting times after a
  * planned change, its former ones. There is no shared per-chain intermediary on either side.
  *
@@ -101,13 +101,13 @@ abstract contract TREXMessaging is ITREXMessaging, ERC7786Recipient {
     }
 
     /// @inheritdoc ITREXMessaging
-    function receiptRouteFor(bytes32 chainKey) public view returns (address) {
-        return TREXMessagingLib.layout().receiptRoutes[chainKey];
+    function receiptBridgeFor(bytes32 chainKey) public view returns (address) {
+        return TREXMessagingLib.layout().receiptBridges[chainKey];
     }
 
     /// @inheritdoc ITREXMessaging
-    function ticketRouteFor(bytes32 chainKey) public view returns (address) {
-        return TREXMessagingLib.layout().ticketRoutes[chainKey];
+    function ticketBridgeFor(bytes32 chainKey) public view returns (address) {
+        return TREXMessagingLib.layout().ticketBridges[chainKey];
     }
 
     /// @inheritdoc ITREXMessaging
@@ -192,25 +192,25 @@ abstract contract TREXMessaging is ITREXMessaging, ERC7786Recipient {
         TREXMessagingLib.setTrustedGatewayRegistry(registry);
     }
 
-    /// @dev See {ITREXMessaging-setReceiptRoute}. Callers gate it.
-    function _setReceiptRoute(
+    /// @dev See {ITREXMessaging-setReceiptBridge}. Callers gate it.
+    function _setReceiptBridge(
         bytes2 chainType,
         bytes calldata chainReference,
         address bridge,
         uint64 awayChainSelector,
         bytes calldata awayReceiptBridge
     ) internal {
-        TREXMessagingLib.setReceiptRoute(chainType, chainReference, bridge, awayChainSelector, awayReceiptBridge);
+        TREXMessagingLib.setReceiptBridge(chainType, chainReference, bridge, awayChainSelector, awayReceiptBridge);
     }
 
-    /// @dev See {ITREXMessaging-closeReceiptRoute}. Callers gate it.
-    function _closeReceiptRoute(bytes32 chainKey) internal {
-        TREXMessagingLib.closeReceiptRoute(chainKey);
+    /// @dev See {ITREXMessaging-removeReceiptBridge}. Callers gate it.
+    function _removeReceiptBridge(bytes32 chainKey) internal {
+        TREXMessagingLib.removeReceiptBridge(chainKey);
     }
 
-    /// @dev See {ITREXMessaging-setTicketRoute}. Callers gate it.
-    function _setTicketRoute(bytes2 chainType, bytes calldata chainReference, address bridge) internal {
-        TREXMessagingLib.setTicketRoute(chainType, chainReference, bridge);
+    /// @dev See {ITREXMessaging-setTicketBridge}. Callers gate it.
+    function _setTicketBridge(bytes2 chainType, bytes calldata chainReference, address bridge) internal {
+        TREXMessagingLib.setTicketBridge(chainType, chainReference, bridge);
     }
 
     /// @dev See {ITREXMessaging-setPeer}. Callers gate it.
@@ -218,8 +218,8 @@ abstract contract TREXMessaging is ITREXMessaging, ERC7786Recipient {
         TREXMessagingLib.setPeer(chainKey, peer, replacesAHostilePeer);
     }
 
-    /// @dev Sends a ticket to this token's peer on `chainKey`, on its ticket route when set, pinning the half to
-    /// its receipt route and peer.
+    /// @dev Sends a ticket to this token's peer on `chainKey`, on its ticket bridge when set, pinning the half to
+    /// its receipt bridge and peer.
     function _sendComplianceTicket(bytes32 chainKey, bytes32 ticketId, bytes memory body)
         internal
         returns (bytes32 sendId)

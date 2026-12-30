@@ -98,9 +98,9 @@ contract ReceiptHandlerRegressionsTest is InteropSuiteTest {
     }
 
     /// @notice The away token executed the ticket and its receipt is on its way when the issuer closes the receipt
-    ///         route. A stranger past the cancel time cannot cancel: the receipt cannot land meanwhile. Once the
+    ///         bridge. A stranger past the cancel time cannot cancel: the receipt cannot land meanwhile. Once the
     ///         route opens again the receipt lands and home agrees with the away token.
-    function test_cancelTickets_reverts_forAnExecutedTicket_whileItsReceiptRouteIsClosed() public {
+    function test_cancelTickets_reverts_forAnExecutedTicket_whileItsReceiptBridgeIsRemoved() public {
         bytes32 ticketId = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 10, 50);
         _relayAll(polygonBridge);
         vm.prank(aliceOnPolygon.addr);

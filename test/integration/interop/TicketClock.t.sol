@@ -305,22 +305,22 @@ contract TicketClockTest is InteropSuiteTest {
 
     /* ----- The validity window of the route ----- */
 
-    /// @notice A chain with no ticket route takes every ticket on the receipt route, valid for that route's window;
-    ///         with a trusted ticket bridge the ticket takes the ticket route and its shorter window.
-    function test_askToMove_usesTheReceiptRouteWindow_whenNoTicketRouteIsSet() public {
+    /// @notice A chain with no ticket bridge takes every ticket on the receipt bridge, valid for that route's window;
+    ///         with a trusted ticket bridge the ticket takes the ticket bridge and its shorter window.
+    function test_askToMove_usesTheReceiptBridgeWindow_whenNoTicketBridgeIsSet() public {
         uint64 askedAt = uint64(block.timestamp);
-        assertEq(validUntil, askedAt + VALIDITY_WINDOW, "the receipt route's window");
-        assertTrue(boundCompliance.ticketOf(id).onReceiptRoute);
+        assertEq(validUntil, askedAt + VALIDITY_WINDOW, "the receipt bridge's window");
+        assertTrue(boundCompliance.ticketOf(id).onReceiptBridge);
 
         ERC7786GatewayMock ticketBridge = _newTicketBridge(POLYGON, 3);
         (bytes2 chainType, bytes memory chainReference) = _evmChain(POLYGON);
         vm.prank(deployer);
-        token.setTicketRoute(chainType, chainReference, address(ticketBridge));
+        token.setTicketBridge(chainType, chainReference, address(ticketBridge));
 
-        bytes32 onTheTicketRoute = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 10, ASKED_MAX);
+        bytes32 onTheTicketBridge = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 10, ASKED_MAX);
 
-        assertEq(boundCompliance.ticketOf(onTheTicketRoute).validUntil, askedAt + TICKET_ROUTE_WINDOW);
-        assertFalse(boundCompliance.ticketOf(onTheTicketRoute).onReceiptRoute);
+        assertEq(boundCompliance.ticketOf(onTheTicketBridge).validUntil, askedAt + TICKET_ROUTE_WINDOW);
+        assertFalse(boundCompliance.ticketOf(onTheTicketBridge).onReceiptBridge);
         assertEq(ticketBridge.queueLength(), 1, "sent on the ticket bridge");
     }
 

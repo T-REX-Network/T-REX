@@ -66,16 +66,16 @@ abstract contract InteropSuiteTest is TREXSuiteTest {
     /// @dev CCIP's finality value that admits fully finalized messages only.
     bytes4 constant FULL_FINALITY = bytes4(0);
 
-    /// @dev The validity window of a ticket on the ticket route, sent before home's finality.
+    /// @dev The validity window of a ticket on the ticket bridge, sent before home's finality.
     uint64 constant TICKET_ROUTE_WINDOW = 15 minutes;
-    /// @dev The validity window of a ticket on the receipt route, at full finality: every ticket of a chain with no
+    /// @dev The validity window of a ticket on the receipt bridge, at full finality: every ticket of a chain with no
     ///  trusted ticket bridge, so the window most tests see.
     uint64 constant VALIDITY_WINDOW = 25 minutes;
     /// @dev The waiting times of the two away chains, above every floor their measured times give.
     uint64 constant POLYGON_WINDOW = 95 minutes;
     uint64 constant OPTIMISM_WINDOW = 100 minutes;
 
-    /// @dev The most one ticket toward an away chain, and the ticket route in one window, may carry: above every
+    /// @dev The most one ticket toward an away chain, and the ticket bridge in one window, may carry: above every
     ///  amount the tests move, so the route is chosen by the bridges a test trusts.
     uint256 constant TICKET_CAP = 1e30;
 
@@ -261,20 +261,20 @@ abstract contract InteropSuiteTest is TREXSuiteTest {
         trustedGatewayRegistry.setTrustedGateway(address(bridge), true, depth);
     }
 
-    /// @dev Sets `_token`'s receipt route for the EVM chain `chainId` to `bridge`, as the issuer.
+    /// @dev Sets `_token`'s receipt bridge for the EVM chain `chainId` to `bridge`, as the issuer.
     function _openEvmChain(Token _token, uint256 chainId, address bridge) internal {
         (bytes2 chainType, bytes memory chainReference) = _evmChain(chainId);
 
         vm.prank(deployer);
-        _token.setReceiptRoute(
+        _token.setReceiptBridge(
             chainType, chainReference, bridge, _awayChainSelector(chainId), _awayReceiptBridge(chainId)
         );
     }
 
-    /// @dev Closes `_token`'s receipt route for the EVM chain `chainId`, as the issuer.
+    /// @dev Closes `_token`'s receipt bridge for the EVM chain `chainId`, as the issuer.
     function _closeEvmChain(Token _token, uint256 chainId) internal {
         vm.prank(deployer);
-        _token.closeReceiptRoute(_evmChainKey(chainId));
+        _token.removeReceiptBridge(_evmChainKey(chainId));
     }
 
     /// @dev Queues `payload` for `_token` through `gateway`, authored by `author`, returning its index.

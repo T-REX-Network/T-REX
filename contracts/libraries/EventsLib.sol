@@ -146,17 +146,17 @@ library EventsLib {
     event TrustedGatewayRegistrySet(address trustedGatewayRegistry);
     /// @notice Emitted the first time a token learns the ERC-7930 prefix behind a `chainKey`.
     event ChainRegistered(bytes32 indexed chainKey, bytes2 chainType, bytes chainReference);
-    /// @notice Emitted when the receipt route of `chainKey` is set to `bridge`. The away chain's CCIP selector and
+    /// @notice Emitted when the receipt bridge of `chainKey` is set to `bridge`. The away chain's CCIP selector and
     ///  its receipt bridge are what the token asks `bridge`'s receiving policy about.
-    event ReceiptRouteSet(
+    event ReceiptBridgeSet(
         bytes32 indexed chainKey, address indexed bridge, uint64 awayChainSelector, bytes awayReceiptBridge
     );
-    /// @notice Emitted when the receipt route of `chainKey` is closed: nothing is sent to or taken from that chain.
-    event ReceiptRouteClosed(bytes32 indexed chainKey);
-    /// @notice Emitted when the ticket route of `chainKey`, which carries tickets only, is set; zero unsets it.
-    event TicketRouteSet(bytes32 indexed chainKey, address indexed gateway);
+    /// @notice Emitted when the receipt bridge of `chainKey` is removed: nothing is sent to or taken from that chain.
+    event ReceiptBridgeRemoved(bytes32 indexed chainKey);
+    /// @notice Emitted when the ticket bridge of `chainKey`, which carries tickets only, is set; zero unsets it.
+    event TicketBridgeSet(bytes32 indexed chainKey, address indexed gateway);
     event PeerSet(bytes32 indexed chainKey, bytes peer);
-    /// @notice Emitted when the half `halfKey` toward `chainKey` is pinned to `gateway`, the chain's receipt route
+    /// @notice Emitted when the half `halfKey` toward `chainKey` is pinned to `gateway`, the chain's receipt bridge
     ///         when it left, and to the peer it went to, whichever route carried it out. Half 0's key is the ticket
     ///         id, see {MessageTypesLib-halfKeyOf}.
     event HalfPinned(bytes32 indexed halfKey, bytes32 indexed chainKey, address gateway);
@@ -173,8 +173,8 @@ library EventsLib {
     );
 
     // Tickets Events
-    /// @notice The two validity windows were set: for tickets on the ticket route, and on the receipt route.
-    event ValidityWindowsSet(uint64 onTicketRoute, uint64 onReceiptRoute);
+    /// @notice The two validity windows were set: for tickets on the ticket bridge, and on the receipt bridge.
+    event ValidityWindowsSet(uint64 onTicketBridge, uint64 onReceiptBridge);
     /// @notice The waiting time of `chainKey`, in seconds, was set.
     event WaitingTimeSet(bytes32 indexed chainKey, uint64 duration);
     /// @notice The measured times of the away chain `chainKey` were set.

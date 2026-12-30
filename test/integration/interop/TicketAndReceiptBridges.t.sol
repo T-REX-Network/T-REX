@@ -13,11 +13,11 @@ import { MessageTypesLib } from "contracts/libraries/MessageTypesLib.sol";
 import { InteropSuiteTest } from "test/integration/helpers/InteropSuiteTest.sol";
 import { ERC7786GatewayMock } from "test/integration/mocks/ERC7786GatewayMock.sol";
 
-/// @dev Each away chain has two routes. The ticket route carries tickets out and nothing else, through any trusted
-///      bridge; the receipt route carries money messages out and is the only one receipts and burn proofs are taken
+/// @dev Each away chain has two routes. The ticket bridge carries tickets out and nothing else, through any trusted
+///      bridge; the receipt bridge carries money messages out and is the only one receipts and burn proofs are taken
 ///      from, through a receipt bridge: one the registry trusts at depth zero, read again on every use. Every message
 ///      type is tried on each route.
-contract TicketAndReceiptRoutesTest is InteropSuiteTest {
+contract TicketAndReceiptBridgesTest is InteropSuiteTest {
 
     /// @dev The depth the ticket bridges here wait for before they relay.
     uint64 constant TICKET_DEPTH = 3;
@@ -38,7 +38,7 @@ contract TicketAndReceiptRoutesTest is InteropSuiteTest {
         optimismReceiptBridge = _newReceiptBridge(OPTIMISM);
         _openEvmChain(token, POLYGON, address(receiptBridge));
         _openEvmChain(token, OPTIMISM, address(optimismReceiptBridge));
-        _setTicketRoute(POLYGON, address(ticketBridge));
+        _setTicketBridge(POLYGON, address(ticketBridge));
 
         aliceSat = _fundSatelliteWallet(aliceIdentity, alice, POLYGON, makeAccount("aliceOnPolygon"), 1000);
         bobSat = _linkSatelliteWallet(bobIdentity, POLYGON, makeAccount("bobOnPolygon"));
@@ -49,10 +49,10 @@ contract TicketAndReceiptRoutesTest is InteropSuiteTest {
         vm.stopPrank();
     }
 
-    function _setTicketRoute(uint256 chainId, address bridge) private {
+    function _setTicketBridge(uint256 chainId, address bridge) private {
         (bytes2 chainType, bytes memory chainReference) = _evmChain(chainId);
         vm.prank(deployer);
-        token.setTicketRoute(chainType, chainReference, bridge);
+        token.setTicketBridge(chainType, chainReference, bridge);
     }
 
     function _issue() private returns (bytes32) {
@@ -97,96 +97,96 @@ contract TicketAndReceiptRoutesTest is InteropSuiteTest {
 
     /* ----- Configuration ----- */
 
-    function test_setTicketRoute_setsTheRoutePerAwayChain() public {
+    function test_setTicketBridge_setsTheRoutePerAwayChain() public {
         ERC7786GatewayMock otherTicketBridge = _newTicketBridge(POLYGON, TICKET_DEPTH);
 
         vm.expectEmit(true, true, false, true, address(token));
-        emit EventsLib.TicketRouteSet(polygon, address(otherTicketBridge));
-        _setTicketRoute(POLYGON, address(otherTicketBridge));
+        emit EventsLib.TicketBridgeSet(polygon, address(otherTicketBridge));
+        _setTicketBridge(POLYGON, address(otherTicketBridge));
 
-        assertEq(token.ticketRouteFor(polygon), address(otherTicketBridge));
-        assertEq(token.receiptRouteFor(polygon), address(receiptBridge), "the receipt route is untouched");
-        assertEq(token.ticketRouteFor(optimism), address(0), "another away chain is untouched");
-        assertEq(token.receiptRouteFor(optimism), address(optimismReceiptBridge));
+        assertEq(token.ticketBridgeFor(polygon), address(otherTicketBridge));
+        assertEq(token.receiptBridgeFor(polygon), address(receiptBridge), "the receipt bridge is untouched");
+        assertEq(token.ticketBridgeFor(optimism), address(0), "another away chain is untouched");
+        assertEq(token.receiptBridgeFor(optimism), address(optimismReceiptBridge));
     }
 
-    function test_setTicketRoute_zeroSendsTicketsOnTheReceiptRoute() public {
-        _setTicketRoute(POLYGON, address(0));
+    function test_setTicketBridge_zeroSendsTicketsOnTheReceiptBridge() public {
+        _setTicketBridge(POLYGON, address(0));
 
-        assertEq(token.ticketRouteFor(polygon), address(0));
-        assertTrue(token.isChainOpen(polygon), "the away chain stays open on its receipt route");
+        assertEq(token.ticketBridgeFor(polygon), address(0));
+        assertTrue(token.isChainOpen(polygon), "the away chain stays open, with a receipt bridge set,");
     }
 
-    function test_setTicketRoute_RevertWhen_TheBridgeIsNotTrusted() public {
+    function test_setTicketBridge_RevertWhen_TheBridgeIsNotTrusted() public {
         address unknownBridge = address(new ERC7786GatewayMock(POLYGON));
         (bytes2 chainType, bytes memory chainReference) = _evmChain(POLYGON);
 
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.BridgeNotTrusted.selector, unknownBridge));
         vm.prank(deployer);
-        token.setTicketRoute(chainType, chainReference, unknownBridge);
+        token.setTicketBridge(chainType, chainReference, unknownBridge);
     }
 
-    /// @dev The ticket route's depth is not checked: a ticket may ride a bridge at full finality, the receipt route's
+    /// @dev The ticket bridge's depth is not checked: a ticket may ride a bridge at full finality, the receipt bridge's
     ///  own included.
-    function test_setTicketRoute_takesTheReceiptRoute() public {
-        _setTicketRoute(POLYGON, address(receiptBridge));
+    function test_setTicketBridge_takesTheReceiptBridge() public {
+        _setTicketBridge(POLYGON, address(receiptBridge));
 
-        assertEq(token.ticketRouteFor(polygon), address(receiptBridge));
+        assertEq(token.ticketBridgeFor(polygon), address(receiptBridge));
     }
 
-    function test_setTicketRoute_takesTheReceiptBridgeOfAnotherAwayChain() public {
-        _setTicketRoute(POLYGON, address(optimismReceiptBridge));
+    function test_setTicketBridge_takesTheReceiptBridgeOfAnotherAwayChain() public {
+        _setTicketBridge(POLYGON, address(optimismReceiptBridge));
 
-        assertEq(token.ticketRouteFor(polygon), address(optimismReceiptBridge));
+        assertEq(token.ticketBridgeFor(polygon), address(optimismReceiptBridge));
     }
 
-    function test_setReceiptRoute_RevertWhen_TheBridgeIsTheTicketRoute() public {
+    function test_setReceiptBridge_RevertWhen_TheBridgeIsTheTicketBridge() public {
         (bytes2 chainType, bytes memory chainReference) = _evmChain(POLYGON);
 
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.NotAReceiptBridge.selector, address(ticketBridge)));
         vm.prank(deployer);
-        token.setReceiptRoute(
+        token.setReceiptBridge(
             chainType, chainReference, address(ticketBridge), _awayChainSelector(POLYGON), _awayReceiptBridge(POLYGON)
         );
     }
 
-    /// @dev One bridge cannot be the ticket route of one away chain and the receipt route of another: a bridge that
+    /// @dev One bridge cannot be the ticket bridge of one away chain and the receipt bridge of another: a bridge that
     ///  relays before finality would then deliver receipts.
-    function test_setReceiptRoute_RevertWhen_TheBridgeIsATicketBridgeOfAnotherAwayChain() public {
+    function test_setReceiptBridge_RevertWhen_TheBridgeIsATicketBridgeOfAnotherAwayChain() public {
         ERC7786GatewayMock sharedBridge = _newTicketBridge(OPTIMISM, TICKET_DEPTH);
-        _setTicketRoute(OPTIMISM, address(sharedBridge));
+        _setTicketBridge(OPTIMISM, address(sharedBridge));
         (bytes2 chainType, bytes memory chainReference) = _evmChain(POLYGON);
 
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.NotAReceiptBridge.selector, address(sharedBridge)));
         vm.prank(deployer);
-        token.setReceiptRoute(
+        token.setReceiptBridge(
             chainType, chainReference, address(sharedBridge), _awayChainSelector(POLYGON), _awayReceiptBridge(POLYGON)
         );
 
-        assertEq(token.receiptRouteFor(polygon), address(receiptBridge), "the receipt route is untouched");
+        assertEq(token.receiptBridgeFor(polygon), address(receiptBridge), "the receipt bridge is untouched");
     }
 
-    function test_setTicketRoute_RevertWhen_TheCallerHasNoRole() public {
+    function test_setTicketBridge_RevertWhen_TheCallerHasNoRole() public {
         (bytes2 chainType, bytes memory chainReference) = _evmChain(POLYGON);
 
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, alice));
         vm.prank(alice);
-        token.setTicketRoute(chainType, chainReference, address(0));
+        token.setTicketBridge(chainType, chainReference, address(0));
     }
 
     /* ----- Ticket ----- */
 
-    function test_askToMove_sendsTheTicketOnTheTicketRouteAndPinsTheReceiptRoute() public {
+    function test_askToMove_sendsTheTicketOnTheTicketBridgeAndPinsTheReceiptBridge() public {
         bytes32 id = _issue();
 
-        assertEq(ticketBridge.queueLength(), 1, "the ticket took the ticket route");
+        assertEq(ticketBridge.queueLength(), 1, "the ticket took the ticket bridge");
         assertEq(receiptBridge.queueLength(), 0);
         assertEq(_decodeQueuedTicket(ticketBridge, 0).ticketId, id);
-        assertEq(_pinnedBridgeOf(id), address(receiptBridge), "its receipt comes back on the receipt route");
+        assertEq(_pinnedBridgeOf(id), address(receiptBridge), "its receipt comes back on the receipt bridge");
     }
 
-    function test_askToMove_sendsTheTicketOnTheReceiptRoute_whenNoTicketRouteIsSet() public {
-        _setTicketRoute(POLYGON, address(0));
+    function test_askToMove_sendsTheTicketOnTheReceiptBridge_whenNoTicketBridgeIsSet() public {
+        _setTicketBridge(POLYGON, address(0));
 
         bytes32 id = _issue();
 
@@ -195,8 +195,8 @@ contract TicketAndReceiptRoutesTest is InteropSuiteTest {
         assertEq(_pinnedBridgeOf(id), address(receiptBridge));
     }
 
-    /// @dev The registry distrusted the ticket bridge: tickets fall back to the receipt route rather than stopping.
-    function test_askToMove_sendsTheTicketOnTheReceiptRoute_whenTheTicketBridgeIsDistrusted() public {
+    /// @dev The registry distrusted the ticket bridge: tickets fall back to the receipt bridge rather than stopping.
+    function test_askToMove_sendsTheTicketOnTheReceiptBridge_whenTheTicketBridgeIsDistrusted() public {
         trustedGatewayRegistry.setTrustedGateway(address(ticketBridge), false, 0);
 
         _issue();
@@ -205,8 +205,8 @@ contract TicketAndReceiptRoutesTest is InteropSuiteTest {
         assertEq(ticketBridge.queueLength(), 0);
     }
 
-    /// @dev Without a receipt route nothing could answer the ticket, so the ticket route alone opens nothing.
-    function test_askToMove_RevertWhen_TheReceiptRouteIsClosed() public {
+    /// @dev Without a receipt bridge nothing could answer the ticket, so the ticket bridge alone opens nothing.
+    function test_askToMove_RevertWhen_TheReceiptBridgeIsRemoved() public {
         _closeEvmChain(token, POLYGON);
 
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ChainNotOpen.selector, polygon));
@@ -216,7 +216,7 @@ contract TicketAndReceiptRoutesTest is InteropSuiteTest {
     }
 
     /// @dev An ask for the receipt goes out on the route chosen at the ask, the same copy byte for byte.
-    function test_sendTicket_sendsOnTheTicketRouteAgain() public {
+    function test_sendTicket_sendsOnTheTicketBridgeAgain() public {
         bytes32 id = _issue();
         ITickets.Ticket memory ticket = boundCompliance.ticketOf(id);
         vm.warp(ticket.validUntil + boundCompliance.waitingTimeOf(ticket.fromChainKey));
@@ -231,17 +231,17 @@ contract TicketAndReceiptRoutesTest is InteropSuiteTest {
 
     /* ----- Money messages ----- */
 
-    function test_askToMove_sendsAHomeWalletsMoveOutOnTheReceiptRouteOnly() public {
+    function test_askToMove_sendsAHomeWalletsMoveOutOnTheReceiptBridgeOnly() public {
         vm.prank(alice);
         boundCompliance.askToMove(_aliceHome(), aliceSat, 100, 100, "", _salt());
 
         assertEq(receiptBridge.queueLength(), 1);
-        assertEq(ticketBridge.queueLength(), 0, "never on the ticket route");
+        assertEq(ticketBridge.queueLength(), 0, "never on the ticket bridge");
         (MessageTypesLib.Message messageType,) = MessageTypesLib.decode(receiptBridge.queuedMessage(0).payload);
         assertEq(uint8(messageType), uint8(MessageTypesLib.Message.MOVE_OUT));
     }
 
-    function test_askToMove_reverts_when_theMoveOutsReceiptRouteIsClosed() public {
+    function test_askToMove_reverts_when_theMoveOutsReceiptBridgeIsRemoved() public {
         _closeEvmChain(token, POLYGON);
 
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ChainNotOpen.selector, polygon));
@@ -249,16 +249,16 @@ contract TicketAndReceiptRoutesTest is InteropSuiteTest {
         boundCompliance.askToMove(_aliceHome(), aliceSat, 100, 100, "", _salt());
     }
 
-    function test_bringHome_sendsItsHalfOnTheReceiptRouteOnly() public {
+    function test_bringHome_sendsItsHalfOnTheReceiptBridgeOnly() public {
         _bringHome(100);
 
         assertEq(receiptBridge.queueLength(), 1);
-        assertEq(ticketBridge.queueLength(), 0, "never on the ticket route");
+        assertEq(ticketBridge.queueLength(), 0, "never on the ticket bridge");
         (MessageTypesLib.Message messageType,) = MessageTypesLib.decode(receiptBridge.queuedMessage(0).payload);
         assertEq(uint8(messageType), uint8(MessageTypesLib.Message.BRING_HOME));
     }
 
-    function test_bringHome_reverts_when_theReceiptRouteIsClosed() public {
+    function test_bringHome_reverts_when_theReceiptBridgeIsRemoved() public {
         _closeEvmChain(token, POLYGON);
 
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ChainNotOpen.selector, polygon));
@@ -286,26 +286,26 @@ contract TicketAndReceiptRoutesTest is InteropSuiteTest {
         boundCompliance.askToMove(_aliceHome(), aliceSat, 100, 100, "", _salt());
     }
 
-    function test_askToMove_RevertWhen_ATicketOnTheReceiptRouteWouldLeaveBeforeFullFinality() public {
-        _setTicketRoute(POLYGON, address(0));
+    function test_askToMove_RevertWhen_ATicketOnTheReceiptBridgeWouldLeaveBeforeFullFinality() public {
+        _setTicketBridge(POLYGON, address(0));
         receiptBridge.setRequestedFinality(TICKET_FINALITY);
 
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.WrongFinality.selector, address(receiptBridge), polygon));
         _issue();
     }
 
-    /// @dev The ticket route's finality is not checked by the token: a ticket moves nothing on its own.
+    /// @dev The ticket bridge's finality is not checked by the token: a ticket moves nothing on its own.
     function test_askToMove_sendsTheTicketOnATicketBridgeThatRequestsLessThanFullFinality() public {
         ticketBridge.setRequestedFinality(TICKET_FINALITY);
 
         _issue();
 
-        assertEq(ticketBridge.queueLength(), 1, "the ticket took the ticket route");
+        assertEq(ticketBridge.queueLength(), 1, "the ticket took the ticket bridge");
     }
 
     /* ----- Receipt ----- */
 
-    function test_receiveReceipt_landsFromTheReceiptRoute() public {
+    function test_receiveReceipt_landsFromTheReceiptBridge() public {
         bytes32 id = _issue();
 
         receiptBridge.relay(_liteSendsReceipt(receiptBridge, token, _receipt(id, aliceSat, bobSat, 60)));
@@ -314,7 +314,7 @@ contract TicketAndReceiptRoutesTest is InteropSuiteTest {
         assertEq(token.awayBalanceOf(bobSat), 60);
     }
 
-    function test_receiveReceipt_RevertWhen_ItArrivesThroughTheTicketRoute() public {
+    function test_receiveReceipt_RevertWhen_ItArrivesThroughTheTicketBridge() public {
         bytes32 id = _issue();
         uint256 index = _liteSendsReceipt(ticketBridge, token, _receipt(id, aliceSat, bobSat, 60));
 
@@ -329,7 +329,7 @@ contract TicketAndReceiptRoutesTest is InteropSuiteTest {
     ///  delivers a receipt, whichever away chain it serves.
     function test_receiveReceipt_RevertWhen_ItArrivesThroughTheTicketBridgeOfAnotherAwayChain() public {
         ERC7786GatewayMock optimismTicketBridge = _newTicketBridge(POLYGON, TICKET_DEPTH);
-        _setTicketRoute(OPTIMISM, address(optimismTicketBridge));
+        _setTicketBridge(OPTIMISM, address(optimismTicketBridge));
         bytes32 id = _issue();
         uint256 index = _liteSendsReceipt(optimismTicketBridge, token, _receipt(id, aliceSat, bobSat, 60));
 
@@ -359,7 +359,7 @@ contract TicketAndReceiptRoutesTest is InteropSuiteTest {
 
     /* ----- A bring home's receipt ----- */
 
-    function test_receiveReceipt_landsABringHomeFromTheReceiptRoute() public {
+    function test_receiveReceipt_landsABringHomeFromTheReceiptBridge() public {
         bytes32 bringHomeId = _bringHome(100);
 
         receiptBridge.relay(_proof(receiptBridge, bringHomeId, 100));
@@ -368,7 +368,7 @@ contract TicketAndReceiptRoutesTest is InteropSuiteTest {
         assertEq(uint8(boundCompliance.statusOf(bringHomeId)), uint8(ITickets.TicketStatus.Done), "ended");
     }
 
-    function test_receiveReceipt_reverts_when_aBringHomeReceiptArrivesThroughTheTicketRoute() public {
+    function test_receiveReceipt_reverts_when_aBringHomeReceiptArrivesThroughTheTicketBridge() public {
         bytes32 bringHomeId = _bringHome(100);
         uint256 index = _proof(ticketBridge, bringHomeId, 100);
 
@@ -410,7 +410,7 @@ contract TicketAndReceiptRoutesTest is InteropSuiteTest {
         assertEq(uint8(boundCompliance.statusOf(id)), uint8(ITickets.TicketStatus.Done));
     }
 
-    /// @dev The depth is read on every money message sent: a receipt route set above depth zero carries none.
+    /// @dev The depth is read on every money message sent: a receipt bridge set above depth zero carries none.
     function test_bringHome_RevertWhen_TheReceiptBridgeDepthIsSetAboveZero() public {
         trustedGatewayRegistry.setTrustedGateway(address(receiptBridge), true, TICKET_DEPTH);
 
@@ -428,13 +428,13 @@ contract TicketAndReceiptRoutesTest is InteropSuiteTest {
     }
 
     /// @dev A bridge recorded at a depth becomes a receipt bridge once its depth is set to zero.
-    function test_setReceiptRoute_takesABridgeWhoseDepthIsSetToZero() public {
+    function test_setReceiptBridge_takesABridgeWhoseDepthIsSetToZero() public {
         ticketBridge.setReceivingPolicy(_awayChainSelector(POLYGON), _awayReceiptBridge(POLYGON), FULL_FINALITY);
         trustedGatewayRegistry.setTrustedGateway(address(ticketBridge), true, 0);
 
         _openEvmChain(token, POLYGON, address(ticketBridge));
 
-        assertEq(token.receiptRouteFor(polygon), address(ticketBridge));
+        assertEq(token.receiptBridgeFor(polygon), address(ticketBridge));
         assertTrue(token.isChainOpen(polygon));
     }
 

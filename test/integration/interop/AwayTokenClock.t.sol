@@ -111,12 +111,12 @@ contract AwayTokenClockTest is InteropSuiteTest {
 
     /* ----- Strictly before valid until ----- */
 
-    /// @notice With the receipt route's window one second above its floor, a holder executing at valid until minus
+    /// @notice With the receipt bridge's window one second above its floor, a holder executing at valid until minus
     ///         one is served, and one executing at valid until is refused by the away token.
     function test_awayToken_executesAtValidUntilMinusOne_andRefusesAtValidUntil() public {
-        uint64 receiptRouteFloor = 20 minutes + 30 seconds;
+        uint64 receiptBridgeFloor = 20 minutes + 30 seconds;
         vm.prank(deployer);
-        boundCompliance.setValidityWindows(TICKET_ROUTE_WINDOW, receiptRouteFloor + 1);
+        boundCompliance.setValidityWindows(TICKET_ROUTE_WINDOW, receiptBridgeFloor + 1);
         bytes32 servedTicket = _askAndDeliver(10, 50);
         bytes32 lateTicket = _askAndDeliver(10, 50);
         uint64 validUntil = boundCompliance.ticketOf(servedTicket).validUntil;

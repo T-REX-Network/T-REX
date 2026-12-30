@@ -14,7 +14,7 @@ import { WalletKeyLib } from "contracts/libraries/WalletKeyLib.sol";
 
 import { HoldsSuiteTest } from "test/integration/helpers/HoldsSuiteTest.sol";
 
-/// @dev Close by hand: an away chain whose receipt route is closed delivers no
+/// @dev Close by hand: an away chain whose receipt bridge is removed delivers no
 ///      receipt, and its silence cannot tell a dead chain from a lost message. Home decides from a read of that
 ///      chain's own state: a stored receipt is applied as if it had arrived; without one, the away chain's own clock
 ///      must be past every valid until the half or the ticket can carry there.
@@ -155,7 +155,7 @@ contract CloseByHandTest is HoldsSuiteTest {
         assertEq(token.uncountedCreditOf(WalletKeyLib.canonicalKey(bobSat)), FOUR);
     }
 
-    /// @notice A bring home burned in time and its receipt is stuck behind the closed route: the stored receipt
+    /// @notice A bring home burned in time and its receipt is stuck behind the removed bridge: the stored receipt
     ///         mints at home.
     function test_closeByHand_mintsAtHome_whenTheBringHomeBurnedAndItsReceiptIsStuck() public {
         uint256 broughtHome = 3;
@@ -181,7 +181,7 @@ contract CloseByHandTest is HoldsSuiteTest {
         _assertHomeAgreesWithPolygon();
     }
 
-    /// @notice Distrusting the route's bridge does not open close by hand: only closing the receipt route does.
+    /// @notice Distrusting the route's bridge does not open close by hand: only removing the receipt bridge does.
     function test_closeByHand_reverts_when_theReceiptBridgeIsOnlyDistrusted() public {
         bytes32 ticketId = _executedTicketWhoseReceiptIsLost(FOUR);
         trustedGatewayRegistry.setTrustedGateway(address(polygonGateway), false, 0);
@@ -190,13 +190,13 @@ contract CloseByHandTest is HoldsSuiteTest {
             polygonLite.storedReceipt(uint8(MessageTypesLib.Message.TICKET), ticketId);
 
         vm.prank(deployer);
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ReceiptRouteNotClosed.selector, polygon));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ReceiptBridgeNotRemoved.selector, polygon));
         boundCompliance.closeByHand(ticketId, bobSat, _readingWith(stored));
 
         _closeEvmChain(token, POLYGON);
         _closeByHand(ticketId, bobSat, _readingWith(stored));
 
-        _assertStatus(ticketId, ITickets.TicketStatus.Done, "applied once the route is closed");
+        _assertStatus(ticketId, ITickets.TicketStatus.Done, "applied once the receipt bridge is removed");
         assertEq(token.awayBalanceOf(bobSat), FOUR);
     }
 
@@ -315,7 +315,7 @@ contract CloseByHandTest is HoldsSuiteTest {
         _assertHomeAgreesWithPolygon();
     }
 
-    function test_cancelTickets_readsTheClosedChain_whenTheReceiptRouteIsClosed() public {
+    function test_cancelTickets_readsTheClosedChain_whenTheReceiptBridgeIsRemoved() public {
         bytes32 ticketId = _requestTicket(address(aliceIdentity), aliceSat, bobSat, FOUR, FOUR);
         _relayAll(polygonGateway);
         _askAndLetTheAskGoUnanswered(ticketId, bobSat, "");
@@ -368,7 +368,8 @@ contract CloseByHandTest is HoldsSuiteTest {
     }
 
     /// @notice Anyone may not cancel a ticket the away token executed while its receipt cannot land: the cancel
-    ///         refuses a closed route, close by hand needs its role, and the honest read applies the receipt.
+    ///         refuses a chain with no receipt bridge, close by hand needs its role, and the honest read applies the
+    ///         receipt.
     function test_closeByHand_refusesToCancelAnExecutedTicket_onAClosedRoute() public {
         bytes32 ticketId = _executedTicketWhoseReceiptIsLost(FOUR);
         _askAndLetTheAskGoUnanswered(ticketId, bobSat, "");
@@ -924,21 +925,21 @@ contract CloseByHandTest is HoldsSuiteTest {
         boundCompliance.closeByHand(ticketId, charlieSat, _reading(uint64(block.timestamp)));
     }
 
-    function test_closeByHand_reverts_when_theReceiptRouteIsOpen() public {
+    function test_closeByHand_reverts_when_theReceiptBridgeIsSet() public {
         bytes32 ticketId = _requestTicket(address(aliceIdentity), aliceSat, bobSat, FOUR, FOUR);
 
         vm.prank(deployer);
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ReceiptRouteNotClosed.selector, polygon));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ReceiptBridgeNotRemoved.selector, polygon));
         boundCompliance.closeByHand(ticketId, bobSat, _reading(uint64(block.timestamp)));
     }
 
-    function test_closeByHand_reverts_when_theReceiptRouteWasOpenedAgain() public {
+    function test_closeByHand_reverts_when_theReceiptBridgeWasSetAgain() public {
         bytes32 ticketId = _requestTicket(address(aliceIdentity), aliceSat, bobSat, FOUR, FOUR);
         _closeEvmChain(token, POLYGON);
         _openEvmChain(token, POLYGON, address(polygonGateway));
 
         vm.prank(deployer);
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ReceiptRouteNotClosed.selector, polygon));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ReceiptBridgeNotRemoved.selector, polygon));
         boundCompliance.closeByHand(ticketId, bobSat, _reading(uint64(block.timestamp)));
     }
 
@@ -952,8 +953,8 @@ contract CloseByHandTest is HoldsSuiteTest {
         boundCompliance.closeByHand(ticketId, bobSat, _reading(uint64(block.timestamp)));
     }
 
-    /// @notice An open move on a closed route is cancelled from the read even while its chain is blocked: the closed
-    ///         route, not the block, decides who reads it.
+    /// @notice An open move on a chain with no receipt bridge is cancelled from the read even while its chain is
+    ///         blocked: the removed bridge, not the block, decides who reads it.
     function test_closeByHand_cancelsAnOpenMove_onAClosedAndBlockedChain() public {
         bytes32 ticketId = _requestTicket(address(aliceIdentity), aliceSat, bobSat, FOUR, FOUR);
         _closeEvmChain(token, POLYGON);
@@ -1021,7 +1022,7 @@ contract CloseByHandTest is HoldsSuiteTest {
         suiteManager.grantRole(_role(RolesLib.Role.IDENTITY_MANAGER), routeCloser, NO_EXECUTION_DELAY);
         bytes32 ticketId = _requestTicket(address(aliceIdentity), aliceSat, bobSat, FOUR, FOUR);
         vm.startPrank(routeCloser);
-        token.closeReceiptRoute(polygon);
+        token.removeReceiptBridge(polygon);
 
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, routeCloser));
         boundCompliance.closeByHand(ticketId, bobSat, _reading(uint64(block.timestamp)));
@@ -1092,9 +1093,9 @@ contract CloseByHandTest is HoldsSuiteTest {
         boundCompliance.closeByHand(ticketId, bobSat, _reading(uint64(block.timestamp)));
     }
 
-    /// @notice A ticket waiting for approval on a closed route is not cancelled on home's clock: a copy from a home
-    ///         block a reorg dropped may be held there. Close by hand reads that chain and cancels it once the away
-    ///         clock is past every valid until a copy can carry.
+    /// @notice A ticket waiting for approval on a chain with no receipt bridge is not cancelled on home's clock: a copy
+    ///         from a home block a reorg dropped may be held there. Close by hand reads that chain and cancels it once
+    ///         the away clock is past every valid until a copy can carry.
     function test_closeByHand_cancelsATicketWaitingForApproval_onTheAwayClock() public {
         _bindApprovalModule(approver);
         bytes32 ticketId = _requestTicket(address(aliceIdentity), aliceSat, bobSat, FOUR, FOUR);
@@ -1291,7 +1292,7 @@ contract CloseByHandTest is HoldsSuiteTest {
     }
 
     /// @notice Polygon dies before the bring home's receipt lands. Close by hand applies the stored receipt, and the
-    ///         move out back to alice cannot leave on the closed route: it stays owed, never sent. A second close by
+    ///         move out back to alice cannot leave on the removed bridge: it stays owed, never sent. A second close by
     ///         hand, with nothing stored, mints what burned to alice's identity contract.
     function test_closeByHand_mintsWhatTheCancelBurned_whenItsReturnCouldNeverLeave() public {
         (bytes32 ticketId,, uint256 receiptIndex) = _droppedAsk(aliceOnPolygon, aliceSat, bobSat, FOUR);
@@ -1432,7 +1433,7 @@ contract CloseByHandTest is HoldsSuiteTest {
     /* ----- Helpers ----- */
 
     /// @dev Alice on polygon moved 4 to `receiver` in a dropped ask, its receipt is booked on hold, then polygon's
-    ///  receipt route is closed and the cancel is due.
+    ///  receipt bridge is removed and the cancel is due.
     function _bookAHoldOnAClosedPolygon(bytes memory receiver) private returns (bytes32 ticketId) {
         uint256 receiptIndex;
         (ticketId,, receiptIndex) = _droppedAsk(aliceOnPolygon, aliceSat, receiver, FOUR);

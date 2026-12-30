@@ -106,7 +106,7 @@ contract AllowedAmountFuzzTest is ModularComplianceBaseUnitTest {
         reversed.setWaitingTime(polygon, 95 minutes);
         reversed.setAskLimits(limits);
 
-        // The wallet's room, the receipt route the tickets go out on and the token's pause are the stub's, with
+        // The wallet's room, the receipt bridge the tickets go out on and the token's pause are the stub's, with
         // real state; the registry is the token's.
         vm.etch(token, address(new TokenReservationStub()).code);
         TokenReservationStub(token).setChainOpen(polygon, true);

@@ -50,7 +50,7 @@ import { InteropSuiteTest } from "test/integration/helpers/InteropSuiteTest.sol"
 import { ERC7786GatewayMock } from "test/integration/mocks/ERC7786GatewayMock.sol";
 import { SatelliteLiteMock } from "test/integration/mocks/SatelliteLiteMock.sol";
 
-/// @dev A planned change of an away chain's receipt route or peer. Home changes first and keeps the pair it had as
+/// @dev A planned change of an away chain's receipt bridge or peer. Home changes first and keeps the pair it had as
 ///      the former pair for four waiting times: every receipt the away token sent before it switched still lands on
 ///      it, an ask for the receipt of a ticket pinned to it still reaches the away token that holds the ticket, and a
 ///      receipt that came on it inside the window and waits stays applicable after the window. A second planned
@@ -136,7 +136,7 @@ contract PlannedRouteChangesTest is InteropSuiteTest {
     /// @notice A second change of the route inside the window would drop the older pair while receipts on it may
     ///         still be on their way: it is refused, the older pair still lands receipts, and the change passes once
     ///         the window ends.
-    function test_setReceiptRoute_reverts_when_aSecondChangeComesInsideTheSwapWindow() public {
+    function test_setReceiptBridge_reverts_when_aSecondChangeComesInsideTheSwapWindow() public {
         uint64 acceptedUntil = uint64(block.timestamp) + 4 * POLYGON_WINDOW;
         bytes32 neverSent = keccak256("a second half home never sent");
         ERC7786GatewayMock nextBridge = _changeRoute();
@@ -148,18 +148,18 @@ contract PlannedRouteChangesTest is InteropSuiteTest {
         vm.warp(acceptedUntil - 1);
         vm.prank(deployer);
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.RouteChangedTooRecently.selector, polygon, acceptedUntil));
-        token.setReceiptRoute(
+        token.setReceiptBridge(
             chainType, chainReference, address(thirdBridge), _awayChainSelector(POLYGON), _awayReceiptBridge(POLYGON)
         );
 
-        assertEq(token.receiptRouteFor(polygon), address(nextBridge), "the route stays the new bridge");
+        assertEq(token.receiptBridgeFor(polygon), address(nextBridge), "the route stays the new bridge");
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptUnknown(MessageTypesLib.halfKeyOf(neverSent, 1), polygon);
         polygonBridge.relay(onTheOlderPair);
 
         vm.warp(acceptedUntil);
         _openEvmChain(token, POLYGON, address(thirdBridge));
-        assertEq(token.receiptRouteFor(polygon), address(thirdBridge), "the change passes once the window ends");
+        assertEq(token.receiptBridgeFor(polygon), address(thirdBridge), "the change passes once the window ends");
     }
 
     /// @notice Moving to a new bridge and a new away token is two planned changes: the peer change right after the
@@ -193,7 +193,7 @@ contract PlannedRouteChangesTest is InteropSuiteTest {
 
     /// @notice The same bridge set again changes no pair: it is not refused inside the window, it writes the away
     ///         side again, and the former pair of the earlier change keeps landing receipts.
-    function test_setReceiptRoute_keepsTheFormerPair_whenTheSameBridgeIsSetAgainInsideTheWindow() public {
+    function test_setReceiptBridge_keepsTheFormerPair_whenTheSameBridgeIsSetAgainInsideTheWindow() public {
         bytes32 neverSent = keccak256("a second half home never sent");
         ERC7786GatewayMock nextBridge = _changeRoute();
         uint256 onTheFormerPair =
@@ -204,9 +204,9 @@ contract PlannedRouteChangesTest is InteropSuiteTest {
         (bytes2 chainType, bytes memory chainReference) = _evmChain(POLYGON);
 
         vm.expectEmit(true, true, false, true, address(token));
-        emit EventsLib.ReceiptRouteSet(polygon, address(nextBridge), awayChainSelector, nextAwayReceiptBridge);
+        emit EventsLib.ReceiptBridgeSet(polygon, address(nextBridge), awayChainSelector, nextAwayReceiptBridge);
         vm.prank(deployer);
-        token.setReceiptRoute(chainType, chainReference, address(nextBridge), awayChainSelector, nextAwayReceiptBridge);
+        token.setReceiptBridge(chainType, chainReference, address(nextBridge), awayChainSelector, nextAwayReceiptBridge);
 
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptUnknown(MessageTypesLib.halfKeyOf(neverSent, 1), polygon);
@@ -242,7 +242,7 @@ contract PlannedRouteChangesTest is InteropSuiteTest {
         token.setPeer(polygon, defaultPeer, false);
         ERC7786GatewayMock nextBridge = _changeRoute();
 
-        assertEq(token.receiptRouteFor(polygon), address(nextBridge), "the route change is not refused");
+        assertEq(token.receiptBridgeFor(polygon), address(nextBridge), "the route change is not refused");
     }
 
     /// @notice The window is four of the chain's waiting times after the change, the waiting time read as it is at
@@ -270,9 +270,9 @@ contract PlannedRouteChangesTest is InteropSuiteTest {
         polygonBridge.relay(afterTheEnd);
     }
 
-    /// @notice A closed route has no pair a change could drop: inside the window of an earlier change, its peer and
+    /// @notice A removed bridge has no pair a change could drop: inside the window of an earlier change, its peer and
     ///         its route are set again at once, and the former pair kept by that earlier change still lands receipts.
-    function test_setReceiptRoute_setsAClosedRouteAgain_insideTheWindowOfAnEarlierChange() public {
+    function test_setReceiptBridge_setsAClosedRouteAgain_insideTheWindowOfAnEarlierChange() public {
         uint256 executed = 40;
         bytes32 sentOnTheFirstPair = _ask(10, 50);
         _changeRoute();
@@ -283,8 +283,12 @@ contract PlannedRouteChangesTest is InteropSuiteTest {
         token.setPeer(polygon, nextPeerEnvelope, false);
         _openEvmChain(token, POLYGON, address(thirdBridge));
 
-        assertEq(token.peerFor(polygon), nextPeerEnvelope, "the peer of a closed route is set inside the window");
-        assertEq(token.receiptRouteFor(polygon), address(thirdBridge), "and so is the route");
+        assertEq(
+            token.peerFor(polygon),
+            nextPeerEnvelope,
+            "the peer of a chain with no receipt bridge is set inside the window"
+        );
+        assertEq(token.receiptBridgeFor(polygon), address(thirdBridge), "and so is the route");
         uint256 index = _formerLiteSends(polygonBridge, _receipt(sentOnTheFirstPair, executed));
         vm.expectEmit(true, true, false, true, address(boundCompliance));
         emit EventsLib.ReceiptApplied(sentOnTheFirstPair, polygon, executed);
@@ -389,7 +393,7 @@ contract PlannedRouteChangesTest is InteropSuiteTest {
 
     /* ----- What a change keeps ----- */
 
-    /// @notice A chain with no receipt route takes no receipt, so a change there has nothing to keep.
+    /// @notice A chain with no receipt bridge takes no receipt, so a change there has nothing to keep.
     function test_setPeer_passesASecondChangeAtOnce_whenTheChainHasNoRoute() public {
         bytes32 base = _evmChainKey(BASE);
         bytes memory secondPeer = InteroperableAddress.formatEvmV1(BASE, makeAddr("nextBaseLite"));
@@ -435,7 +439,7 @@ contract PlannedRouteChangesTest is InteropSuiteTest {
         trustedGatewayRegistry.setTrustedGateway(address(nextBridge), true, 0);
         (bytes2 chainType, bytes memory chainReference) = _evmChain(POLYGON);
         vm.prank(deployer);
-        token.setReceiptRoute(chainType, chainReference, address(nextBridge), awayChainSelector, nextAwayReceiptBridge);
+        token.setReceiptBridge(chainType, chainReference, address(nextBridge), awayChainSelector, nextAwayReceiptBridge);
         bytes32 throughTheFormerSide = _ask(10, 50);
         bytes32 throughTheNewSide = _ask(10, 50);
 
@@ -628,13 +632,13 @@ contract PlannedRouteChangesTest is InteropSuiteTest {
         return _requestTicket(address(aliceIdentity), aliceSat, bobSat, amountMin, requestedMax);
     }
 
-    /// @dev A planned change of Polygon's receipt route to a new bridge, the peer kept.
+    /// @dev A planned change of Polygon's receipt bridge to a new bridge, the peer kept.
     function _changeRoute() private returns (ERC7786GatewayMock nextBridge) {
         nextBridge = _newReceiptBridge(POLYGON);
         _openEvmChain(token, POLYGON, address(nextBridge));
     }
 
-    /// @dev A planned change of Polygon's receipt route to a new bridge whose receiving policy admits
+    /// @dev A planned change of Polygon's receipt bridge to a new bridge whose receiving policy admits
     ///  `awayReceiptBridge` only, the peer kept.
     function _changeRouteWithItsAwaySide(bytes memory awayReceiptBridge) private {
         uint64 awayChainSelector = _awayChainSelector(POLYGON);
@@ -643,7 +647,7 @@ contract PlannedRouteChangesTest is InteropSuiteTest {
         trustedGatewayRegistry.setTrustedGateway(address(nextBridge), true, 0);
         (bytes2 chainType, bytes memory chainReference) = _evmChain(POLYGON);
         vm.prank(deployer);
-        token.setReceiptRoute(chainType, chainReference, address(nextBridge), awayChainSelector, awayReceiptBridge);
+        token.setReceiptBridge(chainType, chainReference, address(nextBridge), awayChainSelector, awayReceiptBridge);
     }
 
     /// @dev A planned change of Polygon's peer, the route kept.

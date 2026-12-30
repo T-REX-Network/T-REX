@@ -179,13 +179,13 @@ While an `APPROVAL` module is bound (one at most), `askToMove` does everything i
 resolving the route, checking that the chain its first message goes to is open (`ChainNotOpen`), narrowing the
 range by every rule and reserving it, but records the ticket as
 `WaitingForApproval` instead of issuing it. Nothing is signed and nothing is sent. The module is told through
-`approvalRequested`. A ticket that waits for an approver always travels the receipt route, at full finality: a home
+`approvalRequested`. A ticket that waits for an approver always travels the receipt bridge, at full finality: a home
 reorg short of finality could otherwise drop the approver's answer after the away token executed the ticket. The
-request's `validUntil`, the receipt route's validity window from now, is the deadline for the answer and the
+request's `validUntil`, the receipt bridge's validity window from now, is the deadline for the answer and the
 away chain's deadline: the time spent waiting comes out of the time to execute, so the rules are never older than one
 validity window when the away chain executes. The first send of an away wallet's ticket has no deadline of its own; a home
 wallet's move out must be sent before its valid until, since home itself executes it (`TicketExpired`). The approvers' answer time is not measured on
-chain: the receipt route's validity window is sized off chain to cover it.
+chain: the receipt bridge's validity window is sized off chain to cover it.
 
 Only the module answers, with `answerApproval(bytes32 ticketId, approvedMax)`, before the deadline. An approval
 lowers the maximum when the answer is lower, releases the difference and opens the ticket; no rule runs again,
@@ -261,7 +261,7 @@ Limits, stated plainly:
 
 ## A limit per away chain
 
-The caps on the ticket route bound what a home reorg can cost. They do not bound a hostile away token, which can
+The caps on the ticket bridge bound what a home reorg can cost. They do not bound a hostile away token, which can
 still report a move made on a home block that was dropped. `AwayChainVolumeModule` bounds what one away chain can
 make leave in a window, per compliance:
 

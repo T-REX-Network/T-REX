@@ -166,7 +166,7 @@ abstract contract HoldsSuiteTest is InteropSuiteTest {
     }
 
     /// @dev The copy of the ask `from` to `to` a home block sent before a reorg dropped it: the asked range is not
-    ///  narrowed, and it is valid for the receipt route's window from now.
+    ///  narrowed, and it is valid for the receipt bridge's window from now.
     function _droppedCopy(bytes memory from, bytes memory to, uint256 amount, bytes32 salt)
         internal
         view
