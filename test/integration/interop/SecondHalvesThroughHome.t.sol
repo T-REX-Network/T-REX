@@ -335,7 +335,7 @@ contract SecondHalvesThroughHomeTest is SecondHalvesSuiteTest {
     function test_receiveReceipt_revertsTheWholeDelivery_whenTooLittleGasIsLeftForTheMoveOut() public {
         bytes32 id = _askAToB(MOVED);
         uint256 index = _liteSendsReceipt(polygonGateway, token, _receipt(id, aliceOnA, bobOnB, MOVED));
-        uint256 gasForTheReceiptButNotTheSend = 800_000;
+        uint256 gasForTheReceiptButNotTheSend = _gasForTheReceiptButNotTheSend(index);
 
         vm.expectPartialRevert(ErrorsLib.NotEnoughGasForTheSecondHalf.selector);
         polygonGateway.relay{ gas: gasForTheReceiptButNotTheSend }(index);
@@ -840,6 +840,21 @@ contract SecondHalvesThroughHomeTest is SecondHalvesSuiteTest {
     }
 
     /* ----- Helpers ----- */
+
+    /// @dev The first gas, in steps of 100,000, that is enough to reach the check of the send's gas and not to pass it.
+    ///      What a delivery uses before that check changes with the Forge version and in the coverage build, so it is
+    ///      looked for and never written down. The check refuses a range several steps wide: no step can jump over it.
+    function _gasForTheReceiptButNotTheSend(uint256 index) private returns (uint256) {
+        uint256 mostGasTried = 3_000_000;
+        for (uint256 relayGas = 500_000; relayGas <= mostGasTried; relayGas += 100_000) {
+            try polygonGateway.relay{ gas: relayGas }(index) {
+                break;
+            } catch (bytes memory reason) {
+                if (bytes4(reason) == ErrorsLib.NotEnoughGasForTheSecondHalf.selector) return relayGas;
+            }
+        }
+        revert("no gas was refused by the check");
+    }
 
     uint256 internal constant BASE = 8453;
 
