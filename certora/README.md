@@ -63,9 +63,9 @@ This branch diverged from the spec's original target. The following were changed
 - `ModularCompliance.spec` follows the typed module interface: `checkTransfer`, `checkSpender` and
   `afterTransfer` take one `TransferContext`, `moduleTypes` replaces the capability bitmask, and the
   restricted selector set is the compliance's `restricted` surface today: the module setters, `setValidityWindows`,
-  `setWaitingTime`, `setMeasuredTimes`, `setAsksPaused`, `setAskLimits`, `setAskLimitOf`, `setTicketLimits`,
+  `setWaitingTime`, `setMeasuredTimes`, `setNewTicketsPaused`, `setAskLimits`, `setAskLimitOf`, `setTicketLimits`,
   `blockAwayChain`, `unblockAwayChain`, `refuseWaitingReceipt`, `bringHome` and `closeByHand`. `setIssuancePaused`
-  is gone, and `cancelTickets` is open to anyone, so neither is in the set. `Token.spec` lists `setTicketRoute`
+  is gone, and `cancelTickets` is open to anyone, so neither is in the set. `Token.spec` lists `setTicketBridge`
   and the three-parameter `setPeer(bytes32,bytes,bool)`. Neither spec has been re-run since these changes.
 
 ## Modelling assumptions

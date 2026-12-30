@@ -284,7 +284,7 @@ definition isRestricted(method f) returns bool =
     || f.selector == sig:forcedTransfer(address,address,uint256).selector
     || f.selector == sig:pause().selector
     || f.selector == sig:unpause().selector
-    || f.selector == sig:setReceiptRoute(bytes2,bytes,address,uint64,bytes).selector
-    || f.selector == sig:closeReceiptRoute(bytes32).selector
-    || f.selector == sig:setTicketRoute(bytes2,bytes,address).selector
+    || f.selector == sig:setReceiptBridge(bytes2,bytes,address,uint64,bytes).selector
+    || f.selector == sig:removeReceiptBridge(bytes32).selector
+    || f.selector == sig:setTicketBridge(bytes2,bytes,address).selector
     || f.selector == sig:setPeer(bytes32,bytes,bool).selector;

@@ -95,7 +95,7 @@ definition isRestricted(method f) returns bool =
     || f.selector == sig:setValidityWindows(uint64,uint64).selector
     || f.selector == sig:setWaitingTime(bytes32,uint64).selector
     || f.selector == sig:setMeasuredTimes(bytes32,ITickets.MeasuredTimes).selector
-    || f.selector == sig:setAsksPaused(bytes32,bool).selector
+    || f.selector == sig:setNewTicketsPaused(bytes32,bool).selector
     || f.selector == sig:setAskLimits(ITickets.AskLimits).selector
     || f.selector == sig:setAskLimitOf(address,uint32).selector
     || f.selector == sig:setTicketLimits(bytes32,uint256,uint256).selector
