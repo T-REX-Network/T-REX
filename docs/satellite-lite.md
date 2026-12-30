@@ -404,7 +404,7 @@ Removing a receipt bridge that is already removed changes nothing and emits `Rec
 |---|---|
 | 3, 7: another receipt for a half that already has one, applied or waiting | `ReceiptRefused` (`AnotherBody`), consumed, nothing applied, the compliance blocks that away chain (`blockAwayChain`) |
 | the receipt home holds for a half, delivered again byte for byte (a bridge redelivery, or the Lite resending its receipt) | `ReceiptDuplicate`, consumed, nothing applied, nothing blocked; a chain blocked over the first delivery and reopened stays open |
-| a first-half receipt for an id home has no record of, or for a ticket home never sent | put on hold under the sender with no destination (`ReceiptWithoutTicket`), nothing blocked; refused and the chain blocked when its sender is not on that chain or, for a ticket home wrote, its wallets are not the ticket's; taken by the ask mined again, or cancelled with `cancelHold`, whose halves `sendSecondHalf` sends |
+| a first-half receipt for an id home has no record of, or for a ticket home never sent | put on hold under the sender with no destination (`ReceiptWithoutTicket`), nothing blocked; refused and the chain blocked when its id is another chain's, when its sender is not on that chain or, for a ticket home wrote, when its wallets are not the ticket's; taken by the ask mined again, or cancelled with `cancelHold`, whose halves `sendSecondHalf` sends |
 | a second-half receipt for an id home has no record of | `ReceiptUnknown`, consumed, nothing written, nothing blocked |
 | a good receipt that cannot be applied yet: the token stopped, its away chain blocked, or the sender's away balance too low (for a receipt with no ticket, its away balance and the uncounted credit it may carry) | `ReceiptWaiting`, consumed and kept under its half with the bridge and peer that brought it, nothing blocked; anyone applies it with `applyWaitingReceipt` once it can be, after the route check runs again on that bridge and peer; the same receipt delivered again then applies it too |
 | 6: wrong wallets, a chain the ticket was not sent to, or a half home never sent | `ReceiptRefused` (`WrongWallets`, `WrongChain`, `HalfNotSent`), consumed, nothing applied, the compliance blocks that away chain; the ticket stands |
@@ -416,8 +416,9 @@ Removing a receipt bridge that is already removed changes nothing and emits `Rec
 | 10: a bring home's receipt from another chain, for another wallet, naming a receiver, burning more than the bring home's amount, or burning for an older half; or any receipt naming a burned wallet, a zero answer included, for the latest half of money on hold with no bring home out (a move out, sent or not) | `ReceiptRefused` (`WrongChain`, `WrongWallets`, `AboveTheBringHome`, `HalfNotSent`), consumed, nothing applied, the compliance blocks that away chain |
 
 A receipt for a ticket home knows never reverts for what it carries: it is applied as it happened or refused, and
-consumed either way, see "Lanes". A receipt for an id home does not know blocks nobody: a first half is put on
-hold under its sender, a second half is announced (`ReceiptUnknown`) and consumed. A delivery reverts after
+consumed either way, see "Lanes". A good receipt for an id home does not know blocks nobody: a first half is put on
+hold under its sender, a second half is announced (`ReceiptUnknown`) and consumed. A first half under an id of another
+chain is a bad one: it is refused, and the chain that sent it is blocked. A delivery reverts after
 admission only for two causes: too little gas for the second half it sends (above), or a module that reverts. A
 reverted delivery stays deliverable, on the assumption that the ERC-7786 gateway keeps a reverted execution
 retryable; a gateway that marks it failed for good loses the message, and its author has to send it again. When a
@@ -446,8 +447,10 @@ with one bad receipt. A receipt that answers a ticket is applied as it happened 
 bounded by `requestedMax` or by the per-ticket cap: one that breaks its terms blocks its chain only after it is
 applied. So one false receipt can move the whole away balance of a sender who has a ticket open on that chain, once
 each time the chain is open. A receipt for an id the token never issued is put on hold
-under its sender, blocks nobody, and is cancelled after four waiting times if nobody takes it. Nothing a message says stops the whole token. The remedy against a peer abusing its chain is to
-distrust its gateway.
+under its sender, blocks nobody, and is cancelled after four waiting times if nobody takes it. An away token can only
+invent ids of its own chain: a first half under an id of another chain is refused, and the chain that sent it is
+blocked. Nothing a message says stops the whole token. The remedy against a peer abusing its chain is to distrust its
+gateway.
 
 ### The brakes
 
