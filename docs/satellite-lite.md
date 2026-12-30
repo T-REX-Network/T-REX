@@ -234,7 +234,8 @@ that chain. Three things can happen to an issuance after the Lite acted on it, a
   that half is a `BRING_HOME` on the receiver for at most its uncounted credit, sent even when that credit is zero,
   then a `MOVE_OUT` of what burned back to the sender; when the tokens left the sender's chain, it is a `MOVE_OUT`
   back to the sender. A bring home that burns less than it asked, zero included, leaves the rest on hold
-  (`CancelHoldShort`) and is not sent again until credit comes back to the receiver. A cancel already started is not
+  (`CancelHoldShort`). It is sent again only when credit that a later hold carried comes back to the receiver;
+  otherwise the rest stays on hold until it is closed by hand. A cancel already started is not
   started again (`TicketNotCancellable`). A receiver that spends its uncounted credit in a dropped ask of its own
   gives a receipt whose money on hold carries that credit from the earlier hold, and the two are linked. One money on
   hold carries credit from at most one earlier hold, and an earlier hold is carried by at most one later one: a second
