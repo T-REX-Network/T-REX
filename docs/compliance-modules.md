@@ -203,13 +203,14 @@ the approvers stop answering. Requests already waiting keep waiting until their 
 - A relocation between one identity's own wallets changes no position, so the module approves it at once,
   inside the request, and asks nobody.
 - Setting a new approver list stops the requests already waiting, since what was approved so far was approved
-  under the old list. They are discarded at their deadline.
+  under the old list. A request the old approvers fully approved stops too: `finalize` reverts with
+  `ApproversChanged`. Stopped requests are discarded at their deadline.
 - Native transfers cannot wait, since the investor executes them in one call. Any approver can store an approval
   of one exact transfer (sender, recipient, amount) with an expiry, under an `approvalId` of its own, so a
   decision delivered twice approves one transfer. Ids are kept per approver, so two approvers never block each
   other's decisions. `checkTransfer` passes it, `afterTransfer` uses it up, and
   `revokeApproval` withdraws one. Approving the same transfer again adds to the count, and the newest expiry
-  applies to all of its approvals.
+  applies to all of its approvals. Approvals already expired are dropped first: they never come back.
 - The approvers are the compliance's own, so on a module shared by several issuers, one issuer's approver
   cannot answer for another.
 

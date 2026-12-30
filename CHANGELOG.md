@@ -43,9 +43,11 @@ All notable changes to this project will be documented in this file.
   `refuseValidation`); the last approval marks the request fully approved and anyone issues it with
   `finalize`, so a callback approver never reverts on a paused chain. Approver contracts are told through
   `IAsyncApprover.approvalAsked`, so a rule computed with FHE answers from its decryption callback.
-  Relocations are approved at once; a new approver list stops the requests already waiting. Native transfers
+  Relocations are approved at once; a new approver list stops the requests already waiting, fully approved ones
+  included (`finalize` reverts with `ApproversChanged`). Native transfers
   use stored approvals of an exact transfer with an expiry, under an approver's `approvalId`
-  (`approveTransfer`, `revokeApproval`, `approvalOf`, `isApprovalIdUsed`). Errors `ApproversNotSet`,
+  (`approveTransfer`, `revokeApproval`, `approvalOf`, `isApprovalIdUsed`); a new approval never brings expired ones
+  back. Errors `ApproversNotSet`,
   `ApproversChanged`, `NotAnApprover`, `NotTheNextApprover`, `NotFullyApproved`, `AlreadyFullyApproved`, `UnknownApprovalRequest`,
   `ApprovalIdAlreadyUsed`, `ExpiryInPast`, `TransferNotApproved`.
 - **`resendValidation(validationId, chainKey, to, spender)`** sends the leg of an issued validation again, byte

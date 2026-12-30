@@ -95,8 +95,8 @@ interface IAsyncApprover {
 ///  A relocation between one identity's own wallets changes no position, so it is approved at once, in the
 ///  request's own transaction, and nobody is asked.
 ///
-///  Changing the approvers stops the requests already waiting: their answers so far were given under the old
-///  list, so they can no longer progress and are discarded at their deadline.
+///  Changing the approvers stops the requests already waiting, fully approved ones included: their answers so
+///  far were given under the old list, so they can no longer progress and are discarded at their deadline.
 ///
 ///  A native transfer cannot wait: the investor executes it in one call. An approver stores an approval of that
 ///  exact transfer instead, with an expiry, under an id of its own so a decision delivered twice approves one
@@ -266,11 +266,16 @@ contract AsyncApprovalModule is AbstractModuleUpgradeable, AccessManagedOwnableU
     /// @dev Issues a request every approver approved, at the lowest maximum approved, by answering the
     ///  compliance. Anyone may call it. A failure, a chain paused since the request for instance, reverts and
     ///  leaves the request fully approved, so it can be tried again before the deadline.
+    ///  Refused once the approvers changed: a replaced approver, its key leaked for example, issues nothing.
     function finalize(address compliance, bytes32 validationId) external {
-        Request storage request = _getAsyncApprovalStorage().requests[compliance][validationId];
+        AsyncApprovalStorage storage store = _getAsyncApprovalStorage();
+        Request storage request = store.requests[compliance][validationId];
         require(request.fullyApproved, ErrorsLib.NotFullyApproved(validationId));
+        require(
+            request.approversVersion == store.approversVersion[compliance], ErrorsLib.ApproversChanged(validationId)
+        );
         uint256 approvedMax = request.amountMax;
-        delete _getAsyncApprovalStorage().requests[compliance][validationId];
+        delete store.requests[compliance][validationId];
         ITransferValidation(compliance).answerApproval(validationId, approvedMax);
     }
 
@@ -283,7 +288,8 @@ contract AsyncApprovalModule is AbstractModuleUpgradeable, AccessManagedOwnableU
 
     /// @dev Approves one native transfer of exactly `amount` from `from` to `to`, usable until `expiry`, by
     ///  any approver of `compliance`. Approving the same transfer again, under another `approvalId`, adds one
-    ///  to its count, and the newest expiry applies to all of them. Emits `TransferApproved`.
+    ///  to its count, and the newest expiry applies to all of them. Approvals already expired are dropped
+    ///  first, so a new one never brings them back. Emits `TransferApproved`.
     /// @param approvalId the approver's own id for this decision, refused if it was used before, so a decision
     ///  delivered twice approves one transfer, not two
     function approveTransfer(
@@ -303,14 +309,17 @@ contract AsyncApprovalModule is AbstractModuleUpgradeable, AccessManagedOwnableU
 
         Approval storage approval =
             _approval(compliance, WalletKeyLib.walletId(from), WalletKeyLib.walletId(to), amount);
+        bool earlierApprovalsExpired = approval.expiry <= block.timestamp;
+        if (earlierApprovalsExpired) approval.count = 0;
         approval.count++;
         approval.expiry = expiry;
 
         emit TransferApproved(compliance, from, to, approvalId, amount, expiry, approval.count);
     }
 
-    /// @dev Withdraws one approval of a native transfer, expired or not, by any approver of `compliance`.
-    ///  Emits `ApprovalRevoked`.
+    /// @dev Withdraws one approval of a native transfer, expired or not, by any approver of `compliance`. Read
+    ///  {approvalOf} first: a newer approval already dropped the expired ones, so this would withdraw the newer
+    ///  one. Emits `ApprovalRevoked`.
     function revokeApproval(address compliance, address from, address to, uint256 amount)
         external
         onlyBoundCompliance(compliance)

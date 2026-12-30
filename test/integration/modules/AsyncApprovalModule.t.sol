@@ -311,6 +311,31 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
         module.finalize(address(boundCompliance), id);
     }
 
+    /// @notice Replacing the approvers stops a request they fully approved too: it can no longer be finalized, and
+    ///         anyone discards it at its deadline, which gives the reserved tokens back.
+    function test_finalize_RevertWhen_TheApproversChangedAfterTheLastApproval() public {
+        uint256 availableBeforeRequest = token.availableOf(aliceSat);
+        bytes32 id = _request(10, 150);
+        _approve(backend, id, 150);
+        _setApprovers(riskDesk, address(0));
+
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ApproversChanged.selector, id));
+        module.finalize(address(boundCompliance), id);
+        assertEq(
+            uint8(boundCompliance.statusOf(id)),
+            uint8(ITransferValidation.ValidationStatus.AwaitingApproval),
+            "not issued"
+        );
+        assertEq(token.availableOf(aliceSat), availableBeforeRequest - 150, "still reserved until the deadline");
+
+        vm.warp(boundCompliance.validationOf(id).expiry);
+        vm.prank(makeAddr("anyone"));
+        boundCompliance.discardExpiredValidations(_ids(id));
+        assertEq(uint8(boundCompliance.statusOf(id)), uint8(ITransferValidation.ValidationStatus.Discarded));
+        assertEq(token.availableOf(aliceSat), availableBeforeRequest, "nothing stays reserved");
+        assertEq(_ledger().pendingInOf(address(bobIdentity)), 0, "nor counted against the recipient");
+    }
+
     /// @notice A chain paused while the request waited makes `finalize` revert, never an approver. The request
     ///         stays fully approved, and `finalize` goes through once the chain is open again.
     function test_finalize_Success_WhenRetriedAfterAPausedChainReopens() public {
@@ -693,6 +718,48 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
         vm.prank(backend);
         module.revokeApproval(address(boundCompliance), charlie, bob, 100);
         assertEq(module.approvalOf(address(boundCompliance), charlie, bob, 100).count, 0);
+    }
+
+    /// @notice An unused approval that expired stays expired: approving the same transfer again, from the very
+    ///         second of the old expiry, allows one transfer and not two.
+    function test_approveTransfer_startsTheCountAgain_whenTheEarlierApprovalExpired() public {
+        _mintTo(charlie, 200);
+        uint64 firstExpiry = uint64(block.timestamp + 1 hours);
+        _approveNative(charlie, bob, 100, firstExpiry);
+        vm.warp(firstExpiry);
+
+        uint64 secondExpiry = firstExpiry + 1 hours;
+        _approveNative(charlie, bob, 100, secondExpiry);
+        AsyncApprovalModule.Approval memory approval = module.approvalOf(address(boundCompliance), charlie, bob, 100);
+        assertEq(approval.count, 1, "only the new approval");
+        assertEq(approval.expiry, secondExpiry);
+
+        vm.prank(charlie);
+        token.transfer(bob, 100);
+        vm.prank(charlie);
+        vm.expectRevert(ERC3643ErrorsLib.ComplianceNotFollowed.selector);
+        token.transfer(bob, 100);
+        assertEq(token.balanceOf(bob), 100, "one approval, one transfer");
+    }
+
+    /// @notice One second before its expiry an approval is still usable, so a new one adds to it and the newest
+    ///         expiry applies to both.
+    function test_approveTransfer_addsToTheCount_whenTheEarlierApprovalHasNotExpired() public {
+        _mintTo(charlie, 200);
+        uint64 firstExpiry = uint64(block.timestamp + 1 hours);
+        _approveNative(charlie, bob, 100, firstExpiry);
+        vm.warp(firstExpiry - 1);
+
+        uint64 secondExpiry = firstExpiry + 1 hours;
+        _approveNative(charlie, bob, 100, secondExpiry);
+        assertEq(module.approvalOf(address(boundCompliance), charlie, bob, 100).count, 2, "both approvals");
+
+        vm.warp(secondExpiry - 1);
+        vm.startPrank(charlie);
+        token.transfer(bob, 100);
+        token.transfer(bob, 100);
+        vm.stopPrank();
+        assertEq(token.balanceOf(bob), 200, "two approvals, two transfers");
     }
 
     function test_revokeApproval_RevertWhen_TheComplianceIsNotBound() public {
