@@ -1530,6 +1530,30 @@ contract HoldWithoutTicketTest is HoldsSuiteTest {
         assertEq(token.uncountedCreditOf(WalletKeyLib.canonicalKey(bobSat)), FOUR);
     }
 
+    /// @notice A receipt with no ticket waits while its chain is blocked. Once the chain is unblocked, the away token
+    ///         sending it again books it on hold, instead of being dropped as a duplicate.
+    function test_receiveReceipt_booksAWaitingReceiptWithNoTicket_whenItComesAgain() public {
+        (bytes32 ticketId,, uint256 receiptIndex) = _droppedAsk(aliceOnPolygon, aliceSat, bobSat, FOUR);
+        _blockPolygon();
+        polygonGateway.relay(receiptIndex);
+        assertEq(token.onHoldOf(ticketId), 0, "waits while its chain is blocked");
+        _unblockPolygon();
+        vm.warp(block.timestamp + polygonLite.receiptResendWait());
+        polygonLite.resendReceipt(uint8(MessageTypesLib.Message.TICKET), ticketId);
+        uint256 repeatIndex = _nextUndelivered(polygonGateway);
+
+        vm.expectEmit(true, true, false, true, address(boundCompliance));
+        emit EventsLib.WaitingReceiptApplied(MessageTypesLib.halfKeyOf(ticketId, 0), polygon);
+        vm.expectEmit(true, true, false, true, address(boundCompliance));
+        emit EventsLib.ReceiptWithoutTicket(ticketId, polygon, aliceSat, bobSat, FOUR);
+        polygonGateway.relay(repeatIndex);
+
+        _assertStatus(ticketId, ITickets.TicketStatus.OnHold, "booked on hold");
+        assertEq(token.onHoldOf(ticketId), FOUR);
+        assertEq(token.uncountedCreditOf(WalletKeyLib.canonicalKey(bobSat)), FOUR);
+        assertEq(boundCompliance.waitingReceiptOf(ticketId).bodyHash, bytes32(0), "nothing waits anymore");
+    }
+
     /// @notice What one receipt with no ticket costs to deliver: its hash is written before it is booked.
     function test_receiveReceipt_gasOfAReceiptWithNoTicket() public {
         (,, uint256 receiptIndex) = _droppedAsk(aliceOnPolygon, aliceSat, bobSat, FOUR);
