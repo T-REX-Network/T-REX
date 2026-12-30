@@ -317,7 +317,8 @@ home's clock ends them: the away chain may still have minted or burned. The oper
    from and to that chain, for every ticket on it.
 3. Read the away token on that chain from one final block (rule 11): its stored receipt for the half, the valid
    until of the ticket copy it holds, and the block's timestamp, its clock. Call
-   `closeByHand(ticketId, receiver, reading)` on the compliance (the identity manager). It reads only an away chain
+   `closeByHand(ticketId, receiver, reading)` on the compliance (the `AWAY_CHAIN_ATTESTER`: nobody holds that role
+   until the issuer grants it, to another key than the identity manager's). It reads only an away chain
    whose receipt bridge is removed: home has none, so a home wallet's move, waiting for approval or opened and never
    sent, is refused (`ReceiptBridgeNotRemoved`) and ends through `cancelTickets` at its valid until. A stored receipt
    above zero is applied as if it had arrived, and nothing is returned; a stored receipt for an id home has no record of
