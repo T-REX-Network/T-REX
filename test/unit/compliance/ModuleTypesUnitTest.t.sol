@@ -122,11 +122,19 @@ contract ModuleTypesUnitTest is Test {
         assertTrue(module.checkSpender(_context(1)), "allowed by default");
     }
 
+    /// @notice The bound compliance may call the action a module did not override: it runs, and writes nothing.
     function test_defaults_Success_WhenTheActionIsNotOverridden() public {
         IModule module = IModule(_deploy(address(new RuleOnlyModule())));
         module.bindCompliance(address(this));
 
-        module.afterTransfer(_context(1));
+        IModule.TransferContext memory context = _context(1);
+
+        vm.expectCall(address(module), abi.encodeCall(IModule.afterTransfer, (context)));
+        vm.record();
+        module.afterTransfer(context);
+
+        (, bytes32[] memory slotsWritten) = vm.accesses(address(module));
+        assertEq(slotsWritten.length, 0, "the default writes nothing");
     }
 
     /// @notice The action is the compliance's to call. Its default carries the guard too, so a module that

@@ -46,6 +46,23 @@ import { IERC3643Compliance } from "contracts/ERC-3643/IERC3643Compliance.sol";
 
 import { ComplianceMock } from "./mocks/Mocks.sol";
 
+/// @dev The base with its transfer hook recorded, so a test sees that the public entry point reached it.
+contract TransferRecordingCompliance is ComplianceMock {
+
+    uint256 public transferHookCalls;
+    address public lastFrom;
+    address public lastTo;
+    uint256 public lastAmount;
+
+    function _transferred(address from, address to, uint256 amount) internal override {
+        transferHookCalls++;
+        lastFrom = from;
+        lastTo = to;
+        lastAmount = amount;
+    }
+
+}
+
 /// @dev ERC-3643 standard: Compliance.
 ///
 ///  Runs against the standard base alone (issue #65), so this file must pass unchanged when
@@ -161,10 +178,16 @@ contract ComplianceBaseTest is Test {
     }
 
     function test_transferred_Succeeds_WhenValueIsZero() public {
-        compliance.bindToken(token);
+        TransferRecordingCompliance recordingCompliance = new TransferRecordingCompliance();
+        recordingCompliance.bindToken(token);
 
         vm.prank(token);
-        compliance.transferred(alice, bob, 0);
+        recordingCompliance.transferred(alice, bob, 0);
+
+        assertEq(recordingCompliance.transferHookCalls(), 1, "the hook heard the zero-value transfer");
+        assertEq(recordingCompliance.lastFrom(), alice);
+        assertEq(recordingCompliance.lastTo(), bob);
+        assertEq(recordingCompliance.lastAmount(), 0);
     }
 
 }
