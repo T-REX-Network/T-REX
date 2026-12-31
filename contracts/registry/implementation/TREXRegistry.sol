@@ -232,19 +232,19 @@ contract TREXRegistry is
     /// @dev Attribution lookup. A wallet on this chain is what the storage binds it to; every other wallet is known
     ///  to the IdentityFactory only, and a revoked binding still answers so a position never loses its owner.
     function resolveIdentity(bytes calldata wallet) external view override returns (IERC3643Identity) {
-        (bool onReferenceChain, address userAddress) = WalletKeyLib.isReferenceChain(wallet);
-        if (onReferenceChain) return _identityOf(userAddress);
+        (bool atHome, address userAddress) = WalletKeyLib.isOnThisChain(wallet);
+        if (atHome) return _identityOf(userAddress);
         (address resolved,) = _IDENTITY_FACTORY.getIdentityIncludingRevoked(wallet);
         return IERC3643Identity(resolved);
     }
 
     /// @inheritdoc ITREXRegistry
     /// @dev Admission lookup. Same claim check as {isVerified}, over the active binding only: a revoked wallet,
-    ///  on this chain or a satellite one, keeps its position but is not eligible for new activity.
+    ///  on this chain or on an away chain, keeps its position but is not eligible for new activity.
     function isWalletVerified(bytes calldata wallet) external view override returns (bool) {
-        (bool onReferenceChain, address userAddress) = WalletKeyLib.isReferenceChain(wallet);
+        (bool atHome, address userAddress) = WalletKeyLib.isOnThisChain(wallet);
         IERC3643Identity userIdentity =
-            onReferenceChain ? _activeIdentityOf(userAddress) : IERC3643Identity(_IDENTITY_FACTORY.getIdentity(wallet));
+            atHome ? _activeIdentityOf(userAddress) : IERC3643Identity(_IDENTITY_FACTORY.getIdentity(wallet));
         if (_getStorage().checksDisabled) return address(userIdentity) != address(0);
         return _identityIsVerified(userIdentity);
     }

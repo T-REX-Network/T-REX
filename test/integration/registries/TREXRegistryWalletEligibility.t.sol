@@ -47,7 +47,7 @@ import { ITREXRegistry } from "contracts/registry/interface/ITREXRegistry.sol";
 import { Token } from "contracts/token/Token.sol";
 import { TREXSuiteTest } from "test/integration/helpers/TREXSuiteTest.sol";
 
-/// @dev The wallet views against the real ONCHAINID stack: a satellite wallet linked through the factory's
+/// @dev The wallet views against the real ONCHAINID stack: an away wallet linked through the factory's
 ///      cross-chain path, revoked by its identity, and never linked at all.
 contract TREXRegistryWalletEligibilityTest is TREXSuiteTest {
 
@@ -63,7 +63,7 @@ contract TREXRegistryWalletEligibilityTest is TREXSuiteTest {
         registry = ITREXRegistry(address(claimed.identityRegistry()));
     }
 
-    /// @notice A claimed identity's linked satellite wallet is attributed and admitted.
+    /// @notice A claimed identity's linked away wallet is attributed and admitted.
     function test_isWalletVerified_Success_WhenSatelliteWalletIsLinkedToAClaimedIdentity() public {
         bytes memory envelope = _linkSatelliteWallet(aliceIdentity, POLYGON, satellite);
 

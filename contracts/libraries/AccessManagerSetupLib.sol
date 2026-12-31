@@ -140,7 +140,8 @@ library AccessManagerSetupLib {
         require(role != PUBLIC_ROLE, ErrorsLib.PlatformRoleCannotBePublic());
     }
 
-    /// @notice Maps `setTrustedGateway` to `interopManagerRole`, the role governance picks for interop configuration.
+    /// @notice Maps `setTrustedGateway` to `interopManagerRole`, the role governance picks for interop
+    ///         configuration.
     function setupTrustedGatewayRegistryRoles(
         IAccessManager accessManager,
         address trustedGatewayRegistry,

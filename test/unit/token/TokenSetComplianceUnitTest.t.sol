@@ -48,7 +48,7 @@ import {
     IERC3643IdentityRegistry
 } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { IModularCompliance } from "contracts/compliance/modular/IModularCompliance.sol";
-import { ISettlementHandler } from "contracts/interop/ISettlementHandler.sol";
+import { IReceiptHandler } from "contracts/interop/IReceiptHandler.sol";
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 import { RolesLib } from "contracts/libraries/RolesLib.sol";
 
@@ -79,7 +79,7 @@ contract TokenSetComplianceUnitTest is TokenBaseUnitTest {
         // setCompliance also requires the target to advertise, via ERC-165, every interface the token calls.
         mockSupportsInterface(newCompliance, type(IERC3643Compliance).interfaceId);
         mockSupportsInterface(newCompliance, type(IModularCompliance).interfaceId);
-        mockSupportsInterface(newCompliance, type(ISettlementHandler).interfaceId);
+        mockSupportsInterface(newCompliance, type(IReceiptHandler).interfaceId);
     }
 
     function testTokenSetComplianceRevertsWhenUnauthorized(address caller) public {
@@ -130,7 +130,7 @@ contract TokenSetComplianceUnitTest is TokenBaseUnitTest {
     }
 
     /// @notice A compliance with only the standard interface is refused: the token calls `canSpenderCall` on
-    ///  every `transferFrom` and `handleSettlement` on every settlement delivery, and those would revert.
+    ///  every `transferFrom` and `receiveReceipt` on every receipt delivery, and those would revert.
     function testTokenSetComplianceRevertsWhenOnlyStandardInterface() public {
         address standardOnly = makeAddr("StandardOnlyCompliance");
         vm.mockCall(standardOnly, abi.encodeCall(IAccessManaged.authority, ()), abi.encode(address(suiteManager)));
@@ -146,19 +146,19 @@ contract TokenSetComplianceUnitTest is TokenBaseUnitTest {
         assertEq(address(token.compliance()), compliance, "rejected compliance must not be recorded");
     }
 
-    /// @notice A compliance that is modular but cannot receive settlements is refused as well.
-    function testTokenSetComplianceRevertsWhenNoSettlementHandler() public {
-        address noSettlement = makeAddr("NoSettlementCompliance");
-        vm.mockCall(noSettlement, abi.encodeCall(IAccessManaged.authority, ()), abi.encode(address(suiteManager)));
+    /// @notice A compliance that is modular but cannot receive receipts is refused as well.
+    function test_setCompliance_reverts_when_theComplianceDoesNotDeclareTheReceiptHandler() public {
+        address noReceipt = makeAddr("NoReceiptCompliance");
+        vm.mockCall(noReceipt, abi.encodeCall(IAccessManaged.authority, ()), abi.encode(address(suiteManager)));
         vm.mockCall(
-            noSettlement, abi.encodeWithSelector(IERC3643Compliance.getTokenBound.selector), abi.encode(address(0))
+            noReceipt, abi.encodeWithSelector(IERC3643Compliance.getTokenBound.selector), abi.encode(address(0))
         );
-        vm.mockCall(noSettlement, abi.encodeWithSelector(IERC3643Compliance.bindToken.selector, address(token)), "");
-        mockSupportsInterface(noSettlement, type(IERC3643Compliance).interfaceId);
-        mockSupportsInterface(noSettlement, type(IModularCompliance).interfaceId);
+        vm.mockCall(noReceipt, abi.encodeWithSelector(IERC3643Compliance.bindToken.selector, address(token)), "");
+        mockSupportsInterface(noReceipt, type(IERC3643Compliance).interfaceId);
+        mockSupportsInterface(noReceipt, type(IModularCompliance).interfaceId);
 
         vm.expectRevert(ErrorsLib.InvalidCompliance.selector);
-        token.setCompliance(noSettlement);
+        token.setCompliance(noReceipt);
 
         assertEq(address(token.compliance()), compliance, "rejected compliance must not be recorded");
     }

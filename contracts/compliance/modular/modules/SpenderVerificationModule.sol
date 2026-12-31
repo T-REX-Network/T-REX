@@ -72,7 +72,7 @@ import { AbstractModuleUpgradeable } from "./AbstractModuleUpgradeable.sol";
 import { IModule } from "./IModule.sol";
 
 /// @title SpenderVerificationModule
-/// @dev Requires the spender of a `transferFrom`, or the spender named on a validation, to be a wallet the
+/// @dev Requires the spender of a `transferFrom`, or the spender named on a ticket, to be a wallet the
 /// token's registry admits. Stateless: the registry is resolved through the compliance on every call.
 contract SpenderVerificationModule is AbstractModuleUpgradeable, AccessManagedOwnableUpgradeable {
 
@@ -90,7 +90,7 @@ contract SpenderVerificationModule is AbstractModuleUpgradeable, AccessManagedOw
     }
 
     /// @inheritdoc IModule
-    /// @dev Allowed when the spender's wallet, native or satellite, is eligible in the token's registry.
+    /// @dev Allowed when the spender's wallet, at home or on an away chain, is eligible in the token's registry.
     function checkSpender(TransferContext calldata ctx) external view override returns (bool) {
         return _identityRegistry(ctx.compliance).isWalletVerified(ctx.spender);
     }

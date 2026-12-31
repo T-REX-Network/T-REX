@@ -1,0 +1,305 @@
+// SPDX-License-Identifier: GPL-3.0
+//
+//                                             :+#####%%%%%%%%%%%%%%+
+//                                         .-*@@@%+.:+%@@@@@%%#***%@@%=
+//                                     :=*%@@@#=.      :#@@%       *@@@%=
+//                       .-+*%@%*-.:+%@@@@@@+.     -*+:  .=#.       :%@@@%-
+//                   :=*@@@@%%@@@@@@@@@%@@@-   .=#@@@%@%=             =@@@@#.
+//             -=+#%@@%#*=:.  :%@@@@%.   -*@@#*@@@@@@@#=:-              *@@@@+
+//            =@@%=:.     :=:   *@@@@@%#-   =%*%@@@@#+-.        =+       :%@@@%-
+//           -@@%.     .+@@@     =+=-.         @@#-           +@@@%-       =@@@@%:
+//          :@@@.    .+@@#%:                   :    .=*=-::.-%@@@+*@@=       +@@@@#.
+//          %@@:    +@%%*                         =%@@@@@@@@@@@#.  .*@%-       +@@@@*.
+//         #@@=                                .+@@@@%:=*@@@@@-      :%@%:      .*@@@@+
+//        *@@*                                +@@@#-@@%-:%@@*          +@@#.      :%@@@@-
+//       -@@%           .:-=++*##%%%@@@@@@@@@@@@*. :@+.@@@%:            .#@@+       =@@@@#:
+//      .@@@*-+*#%%%@@@@@@@@@@@@@@@@%%#**@@%@@@.   *@=*@@#                :#@%=      .#@@@@#-
+//      -%@@@@@@@@@@@@@@@*+==-:-@@@=    *@# .#@*-=*@@@@%=                 -%@@@*       =@@@@@%-
+//         -+%@@@#.   %@%%=   -@@:+@: -@@*    *@@*-::                   -%@@%=.         .*@@@@@#
+//            *@@@*  +@* *@@##@@-  #@*@@+    -@@=          .         :+@@@#:           .-+@@@%+-
+//             +@@@%*@@:..=@@@@*   .@@@*   .#@#.       .=+-       .=%@@@*.         :+#@@@@*=:
+//              =@@@@%@@@@@@@@@@@@@@@@@@@@@@%-      :+#*.       :*@@@%=.       .=#@@@@%+:
+//               .%@@=                 .....    .=#@@+.       .#@@@*:       -*%@@@@%+.
+//                 +@@#+===---:::...         .=%@@*-         +@@@+.      -*@@@@@%+.
+//                  -@@@@@@@@@@@@@@@@@@@@@@%@@@@=          -@@@+      -#@@@@@#=.
+//                    ..:::---===+++***###%%%@@@#-       .#@@+     -*@@@@@#=.
+//                                           @@@@@@+.   +@@*.   .+@@@@@%=.
+//                                          -@@@@@=   =@@%:   -#@@@@%+.
+//                                          +@@@@@. =@@@=  .+@@@@@*:
+//                                          #@@@@#:%@@#. :*@@@@#-
+//                                          @@@@@%@@@= :#@@@@+.
+//                                         :@@@@@@@#.:#@@@%-
+//                                         +@@@@@@-.*@@@*:
+//                                         #@@@@#.=@@@+.
+//                                         @@@@+-%@%=
+//                                        :@@@#%@%=
+//                                        +@@@@%-
+//                                        :#%%=
+//
+
+pragma solidity 0.8.31;
+
+import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
+
+import { IComplianceLedger } from "contracts/compliance/modular/IComplianceLedger.sol";
+import { ITickets } from "contracts/compliance/modular/ITickets.sol";
+import { TicketLib } from "contracts/compliance/modular/TicketLib.sol";
+import { ModuleProxy } from "contracts/compliance/modular/modules/ModuleProxy.sol";
+import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
+import { EventsLib } from "contracts/libraries/EventsLib.sol";
+import { MessageTypesLib } from "contracts/libraries/MessageTypesLib.sol";
+import { ITREXRegistry } from "contracts/registry/interface/ITREXRegistry.sol";
+import { InteropSuiteTest } from "test/integration/helpers/InteropSuiteTest.sol";
+import { CappedRecipientModule, RecordingModule } from "test/integration/mocks/CapabilityModules.sol";
+import { ERC7786GatewayMock } from "test/integration/mocks/ERC7786GatewayMock.sol";
+
+/// @dev Issuance through the real messaging layer: which legs leave toward which chain, what they carry, how
+///      the route is pinned, and how a closed chain or a pause stops everything before any write.
+contract TicketIssuanceTest is InteropSuiteTest {
+
+    uint256 internal constant BALANCE = 100;
+
+    ERC7786GatewayMock internal polygonGateway;
+    ERC7786GatewayMock internal optimismGateway;
+    bytes internal aliceSat;
+    bytes internal bobSat;
+    bytes internal bobOptimism;
+    bytes internal nativeAlice;
+
+    function setUp() public override {
+        super.setUp();
+        // Running: a paused token refuses every request (TokenPaused).
+        vm.prank(agent);
+        token.unpause();
+        polygonGateway = _newReceiptBridge(POLYGON);
+        optimismGateway = _newReceiptBridge(OPTIMISM);
+        _openEvmChain(token, POLYGON, address(polygonGateway));
+        _openEvmChain(token, OPTIMISM, address(optimismGateway));
+
+        aliceSat = _fundSatelliteWallet(aliceIdentity, alice, POLYGON, makeAccount("aliceOnPolygon"), BALANCE);
+        bobSat = _linkSatelliteWallet(bobIdentity, POLYGON, makeAccount("bobOnPolygon"));
+        bobOptimism = _linkSatelliteWallet(bobIdentity, OPTIMISM, makeAccount("bobOnOptimism"));
+        nativeAlice = InteroperableAddress.formatEvmV1(block.chainid, alice);
+    }
+
+    /* ----- Legs ----- */
+
+    function test_askToMove_Success_WhenSameChainQueuesOneLeg() public {
+        vm.warp(1_700_000_000);
+        bytes32 id = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 10, 90);
+
+        assertEq(polygonGateway.queueLength(), 1);
+        assertEq(optimismGateway.queueLength(), 0);
+        assertEq(polygonGateway.queuedMessage(0).recipient, token.peerFor(polygon));
+        assertEq(_pinnedBridgeOf(id), address(polygonGateway));
+
+        MessageTypesLib.TicketMessage memory sent = _decodeQueuedTicket(polygonGateway, 0);
+        assertEq(sent.ticketId, id);
+        assertEq(sent.from, aliceSat);
+        assertEq(sent.to, bobSat);
+        assertEq(sent.spender.length, 0);
+        assertEq(sent.amountMin, 10);
+        assertEq(sent.amountMax, 90);
+        assertEq(sent.requestedMax, 90);
+        assertEq(sent.token, address(token));
+        assertEq(sent.validUntil, 1_700_000_000 + VALIDITY_WINDOW);
+        assertEq(sent.askBlockHash, TicketLib.askBlockHashOf(90, 1_700_000_000 + VALIDITY_WINDOW));
+        assertEq(boundCompliance.ticketOf(id).askBlockHash, sent.askBlockHash);
+    }
+
+    /// @notice A move between two away chains is done in two halves: the ticket goes to the sender's chain only, and
+    ///         home sends the second half once the first is done.
+    function test_askToMove_sendsTheTicketToTheSendersChainOnly_whenTheReceiverIsOnAnotherAwayChain() public {
+        bytes32 id = _requestTicket(address(aliceIdentity), aliceSat, bobOptimism, 10, 90);
+
+        assertEq(polygonGateway.queueLength(), 1, "the ticket went to the sender's chain");
+        assertEq(optimismGateway.queueLength(), 0, "nothing goes to the receiver's chain yet");
+        assertEq(boundCompliance.ticketOf(id).toChainKey, optimism);
+    }
+
+    /// @notice A home wallet asks for no more than its unfrozen balance: the amount is burned in the ask itself.
+    function test_askToMove_reverts_when_theHomeSenderAsksAboveItsBalance() public {
+        vm.prank(agent);
+        token.mint(alice, 50);
+
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.RequestAboveBalance.selector, nativeAlice, 50, 200));
+        boundCompliance.askToMove(nativeAlice, bobSat, 10, 200, "", _salt());
+
+        assertEq(polygonGateway.queueLength(), 0);
+        _assertNothingRecorded(nativeAlice, bobSat, "", 10, 200);
+    }
+
+    function test_askToMove_Success_WhenTheSpenderTravelsWithTheObject() public {
+        bytes memory spender = InteroperableAddress.formatEvmV1(POLYGON, makeAddr("operatorOnPolygon"));
+
+        vm.prank(address(aliceIdentity));
+        boundCompliance.askToMove(aliceSat, bobSat, 10, 90, spender, _salt());
+
+        assertEq(_decodeQueuedTicket(polygonGateway, 0).spender, spender);
+    }
+
+    /// @notice One encoding per wallet on the wire too: a spender carrying trailing bytes never leaves.
+    function test_askToMove_RevertWhen_TheSpenderIsNotCanonical() public {
+        bytes memory spender =
+            bytes.concat(InteroperableAddress.formatEvmV1(POLYGON, makeAddr("operatorOnPolygon")), hex"00");
+
+        vm.prank(address(aliceIdentity));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.NonCanonicalInteroperableAddress.selector, spender));
+        boundCompliance.askToMove(aliceSat, bobSat, 10, 90, spender, _salt());
+    }
+
+    /// @notice The asked maximum is part of the id, so a request above the free balance is refused, never narrowed.
+    function test_askToMove_reverts_when_theRequestIsAboveTheFreeBalance() public {
+        vm.prank(address(aliceIdentity));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.RequestAboveBalance.selector, aliceSat, BALANCE, 110));
+        boundCompliance.askToMove(aliceSat, bobSat, 90, 110, "", _salt());
+
+        assertEq(polygonGateway.queueLength(), 0);
+    }
+
+    /* ----- Authorization ----- */
+
+    function test_askToMove_Success_WhenAnAgentAsksForAnotherWallet() public {
+        bytes32 id = _requestTicket(agent, aliceSat, bobSat, 10, 90);
+        assertEq(id, _ticketId(aliceSat, bobSat, "", 10, 90, lastSalt));
+    }
+
+    function test_askToMove_RevertWhen_AStrangerAsks() public {
+        vm.prank(another);
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.NotAuthorizedForWallet.selector, another, aliceSat));
+        boundCompliance.askToMove(aliceSat, bobSat, 10, 90, "", _salt());
+    }
+
+    /* ----- Eligibility ----- */
+
+    function test_askToMove_RevertWhen_TheRecipientWasRevoked() public {
+        _revokeWallet(bobIdentity, bobSat);
+
+        vm.prank(address(aliceIdentity));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.UnverifiedWallet.selector, bobSat));
+        boundCompliance.askToMove(aliceSat, bobSat, 10, 90, "", _salt());
+    }
+
+    /// @notice A revoked sender keeps its position and may still move it out.
+    function test_askToMove_Success_WhenTheSenderWasRevoked() public {
+        _revokeWallet(aliceIdentity, aliceSat);
+
+        bytes32 id = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 10, 90);
+        assertEq(id, _ticketId(aliceSat, bobSat, "", 10, 90, lastSalt));
+    }
+
+    /* ----- Eligibility checks disabled ----- */
+
+    function _disableEligibilityChecks() private {
+        vm.prank(deployer);
+        ITREXRegistry(address(token.identityRegistry())).disableEligibilityChecks();
+    }
+
+    /// @notice Disabling the claim checks does not disable the identity: a recipient the registry cannot
+    ///         name gets no ticket, native or away chain, so no position can land on identity zero.
+    function test_askToMove_RevertWhen_ChecksAreDisabledAndTheRecipientHasNoIdentity() public {
+        _disableEligibilityChecks();
+        bytes memory nobodyNative = InteroperableAddress.formatEvmV1(block.chainid, david);
+        bytes memory nobodySatellite = InteroperableAddress.formatEvmV1(POLYGON, david);
+
+        vm.prank(address(aliceIdentity));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.UnverifiedWallet.selector, nobodyNative));
+        boundCompliance.askToMove(aliceSat, nobodyNative, 10, 90, "", _salt());
+
+        vm.prank(address(aliceIdentity));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.UnverifiedWallet.selector, nobodySatellite));
+        boundCompliance.askToMove(aliceSat, nobodySatellite, 10, 90, "", _salt());
+    }
+
+    /// @notice With the claim checks disabled a recipient with an identity is issued against the rules, the
+    ///         cap narrows the range, and the receipt lands on that identity, not on identity zero.
+    function test_askToMove_Success_WhenChecksAreDisabledTheCapStillApplies() public {
+        _disableEligibilityChecks();
+        CappedRecipientModule cappedRule = CappedRecipientModule(
+            address(
+                new ModuleProxy(address(new CappedRecipientModule()), abi.encodeCall(RecordingModule.initialize, ()))
+            )
+        );
+        vm.startPrank(deployer);
+        boundCompliance.addModule(address(cappedRule));
+        boundCompliance.callModuleFunction(abi.encodeCall(CappedRecipientModule.setCap, (50)), address(cappedRule));
+        vm.stopPrank();
+        IComplianceLedger ledger = IComplianceLedger(address(boundCompliance));
+
+        bytes32 ticketId = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 10, 90);
+
+        ITickets.Ticket memory ticket = boundCompliance.ticketOf(ticketId);
+        assertEq(ticket.toIdentity, address(bobIdentity), "issued to bob's identity");
+        assertEq(ticket.amountMax, 50, "the cap narrowed the range");
+        assertEq(ledger.pendingInOf(address(bobIdentity)), 50);
+        assertEq(ledger.pendingInOf(address(0)), 0, "nothing promised to identity zero");
+
+        polygonGateway.relay(_liteSendsReceipt(polygonGateway, token, _receipt(ticketId, aliceSat, bobSat, 40)));
+
+        assertEq(ledger.positionOf(address(bobIdentity)), 40, "settled on bob's identity");
+        assertEq(ledger.positionOf(address(0)), 0, "nothing on identity zero");
+        assertEq(ledger.pendingInOf(address(bobIdentity)), 0, "the promise is released");
+    }
+
+    /* ----- Fail closed ----- */
+
+    function test_askToMove_RevertWhen_TheGatewayIsNoLongerTrusted() public {
+        trustedGatewayRegistry.setTrustedGateway(address(polygonGateway), false, 0);
+
+        vm.prank(address(aliceIdentity));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ChainNotOpen.selector, polygon));
+        boundCompliance.askToMove(aliceSat, bobSat, 10, 90, "", _salt());
+
+        _assertNothingRecorded(aliceSat, bobSat, "", 10, 90);
+        assertEq(boundCompliance.ticketOf(bytes32(uint256(1))).askBlockHash, bytes32(0));
+        assertEq(polygonGateway.queueLength(), 0);
+    }
+
+    function test_askToMove_Success_WhenARouteSwitchPinsTheNewGatewayForNewIdsOnly() public {
+        bytes32 first = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 10, 40);
+        ERC7786GatewayMock replacement = _newReceiptBridge(POLYGON);
+        _openEvmChain(token, POLYGON, address(replacement));
+
+        bytes32 second = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 10, 40);
+
+        assertEq(_pinnedBridgeOf(first), address(polygonGateway));
+        assertEq(_pinnedBridgeOf(second), address(replacement));
+        assertEq(replacement.queueLength(), 1);
+    }
+
+    /// @notice A blocked away chain's receipts wait unapplied, so nothing new is issued toward it; once the block
+    ///         is lifted, asks go out as before.
+    function test_askToMove_RevertWhen_AnInvolvedChainsInboundIsPaused() public {
+        vm.prank(agent);
+        boundCompliance.blockAwayChain(polygon);
+
+        vm.prank(address(aliceIdentity));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.AwayChainBlocked.selector, polygon));
+        boundCompliance.askToMove(aliceSat, bobSat, 10, 90, "", _salt());
+        assertEq(polygonGateway.queueLength(), 0);
+
+        vm.prank(agent);
+        boundCompliance.unblockAwayChain(polygon);
+        bytes32 id = _requestTicket(address(aliceIdentity), aliceSat, bobSat, 10, 90);
+        assertEq(id, _ticketId(aliceSat, bobSat, "", 10, 90, lastSalt));
+        assertEq(polygonGateway.queueLength(), 1);
+    }
+
+    function test_askToMove_Success_WhenAnnouncingBeforeDispatching() public {
+        vm.warp(1_700_000_000);
+        bytes32 salt = _salt();
+        bytes32 id = _ticketId(aliceSat, bobSat, "", 10, 90, salt);
+        uint64 validUntil = 1_700_000_000 + VALIDITY_WINDOW;
+
+        vm.expectEmit(true, false, false, true, address(boundCompliance));
+        emit EventsLib.TicketWritten(
+            id, aliceSat, bobSat, "", 10, 90, 90, validUntil, TicketLib.askBlockHashOf(90, validUntil), salt
+        );
+        vm.expectEmit(true, true, false, true, address(token));
+        emit EventsLib.HalfPinned(id, polygon, address(polygonGateway));
+        vm.prank(address(aliceIdentity));
+        boundCompliance.askToMove(aliceSat, bobSat, 10, 90, "", salt);
+    }
+
+}

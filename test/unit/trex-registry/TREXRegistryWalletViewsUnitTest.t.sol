@@ -48,7 +48,7 @@ import { TREXRegistryBaseUnitTest } from "./helpers/TREXRegistryBaseUnitTest.t.s
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 
 /// @dev The two ERC-7930 wallet views: `resolveIdentity` attributes (revoked included), `isWalletVerified`
-///      admits (active binding, then the claim check). The satellite branch is proved against a mocked
+///      admits (active binding, then the claim check). The away chain branch is proved against a mocked
 ///      IdentityFactory answer; the native branch against the registry's own storage.
 contract TREXRegistryWalletViewsUnitTest is TREXRegistryBaseUnitTest {
 
@@ -92,13 +92,13 @@ contract TREXRegistryWalletViewsUnitTest is TREXRegistryBaseUnitTest {
         );
     }
 
-    /// @notice A satellite envelope resolves through the factory, revoked bindings included.
+    /// @notice An away envelope resolves through the factory, revoked bindings included.
     function test_resolveIdentity_Success_WhenWalletIsASatelliteOne() public {
         _mockResolved(address(aliceIdentity), IIdentityFactory.AccountStatus.Revoked);
         assertEq(address(registry.resolveIdentity(satelliteWallet)), address(aliceIdentity));
     }
 
-    /// @notice A satellite envelope nobody linked resolves to zero.
+    /// @notice An away envelope nobody linked resolves to zero.
     function test_resolveIdentity_Success_WhenSatelliteWalletIsUnbound() public view {
         assertEq(address(registry.resolveIdentity(satelliteWallet)), address(0));
     }
@@ -122,7 +122,7 @@ contract TREXRegistryWalletViewsUnitTest is TREXRegistryBaseUnitTest {
         assertEq(registry.isWalletVerified(nativeCharlie), registry.isVerified(charlie));
     }
 
-    /// @notice A revoked native wallet is attributed but not admitted, like a revoked satellite one.
+    /// @notice A revoked native wallet is attributed but not admitted, like a revoked away chain one.
     function test_isWalletVerified_Success_WhenNativeWalletIsRevoked() public {
         assertTrue(registry.isWalletVerified(nativeAlice));
 
@@ -139,19 +139,19 @@ contract TREXRegistryWalletViewsUnitTest is TREXRegistryBaseUnitTest {
         assertFalse(registry.isWalletVerified(InteroperableAddress.formatEvmV1(block.chainid, another)));
     }
 
-    /// @notice A satellite wallet actively bound to a claimed identity is verified.
+    /// @notice An away wallet actively bound to a claimed identity is verified.
     function test_isWalletVerified_Success_WhenSatelliteWalletIsActiveAndClaimed() public {
         _mockActive(address(aliceIdentity));
         assertTrue(registry.isWalletVerified(satelliteWallet));
     }
 
-    /// @notice A satellite wallet bound to an identity without the claim is not verified.
+    /// @notice An away wallet bound to an identity without the claim is not verified.
     function test_isWalletVerified_Success_WhenSatelliteWalletIsActiveButUnclaimed() public {
         _mockActive(address(charlieIdentity));
         assertFalse(registry.isWalletVerified(satelliteWallet));
     }
 
-    /// @notice A revoked satellite wallet is attributed but not admitted.
+    /// @notice A revoked away wallet is attributed but not admitted.
     function test_isWalletVerified_Success_WhenSatelliteWalletIsRevoked() public {
         _mockResolved(address(aliceIdentity), IIdentityFactory.AccountStatus.Revoked);
         _mockActive(address(0));
@@ -160,7 +160,7 @@ contract TREXRegistryWalletViewsUnitTest is TREXRegistryBaseUnitTest {
         assertEq(address(registry.resolveIdentity(satelliteWallet)), address(aliceIdentity));
     }
 
-    /// @notice A satellite wallet nobody linked is not verified.
+    /// @notice An away wallet nobody linked is not verified.
     function test_isWalletVerified_Success_WhenSatelliteWalletIsUnbound() public view {
         assertFalse(registry.isWalletVerified(satelliteWallet));
     }

@@ -57,7 +57,7 @@ import {
 } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 
 import { IModularCompliance } from "contracts/compliance/modular/IModularCompliance.sol";
-import { ITransferValidation } from "contracts/compliance/modular/ITransferValidation.sol";
+import { ITickets } from "contracts/compliance/modular/ITickets.sol";
 import { ITREXMessaging } from "contracts/interop/ITREXMessaging.sol";
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 import { EventsLib } from "contracts/libraries/EventsLib.sol";
@@ -482,11 +482,10 @@ contract TREXAccessManagerUnitTest is Test {
         _assertRow(target, token, IERC3643.setOnchainID.selector, domainId, RolesLib.Role.IDENTITY_MANAGER);
         _assertRow(target, token, IERC3643.setIdentityRegistry.selector, domainId, RolesLib.Role.IDENTITY_MANAGER);
         _assertRow(target, token, IERC3643.setCompliance.selector, domainId, RolesLib.Role.IDENTITY_MANAGER);
-        _assertRow(target, token, ITREXMessaging.setRoute.selector, domainId, RolesLib.Role.IDENTITY_MANAGER);
+        _assertRow(target, token, ITREXMessaging.setReceiptBridge.selector, domainId, RolesLib.Role.IDENTITY_MANAGER);
+        _assertRow(target, token, ITREXMessaging.removeReceiptBridge.selector, domainId, RolesLib.Role.IDENTITY_MANAGER);
+        _assertRow(target, token, ITREXMessaging.setTicketBridge.selector, domainId, RolesLib.Role.IDENTITY_MANAGER);
         _assertRow(target, token, ITREXMessaging.setPeer.selector, domainId, RolesLib.Role.IDENTITY_MANAGER);
-        _assertRow(target, token, IToken.delegateOut.selector, domainId, RolesLib.Role.AGENT);
-        _assertRow(target, token, IToken.instructRecall.selector, domainId, RolesLib.Role.AGENT);
-        _assertRow(target, token, IToken.resend.selector, domainId, RolesLib.Role.AGENT);
         _assertRow(target, token, IERC3643.mint.selector, domainId, RolesLib.Role.AGENT_MINTER);
         _assertRow(target, token, IERC3643.batchMint.selector, domainId, RolesLib.Role.AGENT_MINTER);
         _assertRow(target, token, IERC3643.burn.selector, domainId, RolesLib.Role.AGENT_BURNER);
@@ -510,7 +509,6 @@ contract TREXAccessManagerUnitTest is Test {
         _assertRow(target, token, IERC3643.batchForcedTransfer.selector, domainId, RolesLib.Role.AGENT_FORCED_TRANSFER);
         _assertRow(target, token, IERC3643.pause.selector, domainId, RolesLib.Role.AGENT_PAUSER);
         _assertRow(target, token, IERC3643.unpause.selector, domainId, RolesLib.Role.AGENT_PAUSER);
-        _assertRow(target, token, ITREXMessaging.setInboundPaused.selector, domainId, RolesLib.Role.AGENT_PAUSER);
         // Registry
         _assertRow(target, registry, ITREXRegistry.disableEligibilityChecks.selector, domainId, RolesLib.Role.OWNER);
         _assertRow(target, registry, ITREXRegistry.enableEligibilityChecks.selector, domainId, RolesLib.Role.OWNER);
@@ -586,45 +584,21 @@ contract TREXAccessManagerUnitTest is Test {
         _assertRow(target, compliance, IModularCompliance.resyncModuleTypes.selector, domainId, RolesLib.Role.OWNER);
         _assertRow(target, compliance, IERC3643Compliance.bindToken.selector, domainId, RolesLib.Role.OWNER);
         _assertRow(target, compliance, IERC3643Compliance.unbindToken.selector, domainId, RolesLib.Role.OWNER);
+        _assertRow(target, compliance, ITickets.setValidityWindows.selector, domainId, RolesLib.Role.COMPLIANCE_MANAGER);
+        _assertRow(target, compliance, ITickets.setWaitingTime.selector, domainId, RolesLib.Role.COMPLIANCE_MANAGER);
+        _assertRow(target, compliance, ITickets.setMeasuredTimes.selector, domainId, RolesLib.Role.COMPLIANCE_MANAGER);
+        _assertRow(target, compliance, ITickets.setTicketLimits.selector, domainId, RolesLib.Role.COMPLIANCE_MANAGER);
         _assertRow(
-            target,
-            compliance,
-            ITransferValidation.setDefaultValidityWindow.selector,
-            domainId,
-            RolesLib.Role.COMPLIANCE_MANAGER
+            target, compliance, ITickets.setNewTicketsPaused.selector, domainId, RolesLib.Role.COMPLIANCE_MANAGER
         );
-        _assertRow(
-            target,
-            compliance,
-            ITransferValidation.setReconciliationWindow.selector,
-            domainId,
-            RolesLib.Role.COMPLIANCE_MANAGER
-        );
-        _assertRow(
-            target,
-            compliance,
-            ITransferValidation.setIssuancePaused.selector,
-            domainId,
-            RolesLib.Role.COMPLIANCE_MANAGER
-        );
-        _assertRow(
-            target, compliance, ITransferValidation.requestTransferValidation.selector, domainId, RolesLib.Role.AGENT
-        );
-        _assertRow(target, compliance, ITransferValidation.resendValidation.selector, domainId, RolesLib.Role.AGENT);
-        _assertRow(
-            target,
-            compliance,
-            ITransferValidation.discardExpiredValidations.selector,
-            domainId,
-            RolesLib.Role.VALIDATION_KEEPER
-        );
-        _assertRow(
-            target,
-            compliance,
-            ITransferValidation.resolveStuckValidation.selector,
-            domainId,
-            RolesLib.Role.VALIDATION_KEEPER
-        );
+        _assertRow(target, compliance, ITickets.setAskLimits.selector, domainId, RolesLib.Role.COMPLIANCE_MANAGER);
+        _assertRow(target, compliance, ITickets.setAskLimitOf.selector, domainId, RolesLib.Role.COMPLIANCE_MANAGER);
+        _assertRow(target, compliance, ITickets.askToMove.selector, domainId, RolesLib.Role.AGENT);
+        _assertRow(target, compliance, ITickets.bringHome.selector, domainId, RolesLib.Role.AGENT);
+        _assertRow(target, compliance, ITickets.blockAwayChain.selector, domainId, RolesLib.Role.AGENT_PAUSER);
+        _assertRow(target, compliance, ITickets.unblockAwayChain.selector, domainId, RolesLib.Role.AGENT_PAUSER);
+        _assertRow(target, compliance, ITickets.refuseWaitingReceipt.selector, domainId, RolesLib.Role.AGENT_PAUSER);
+        _assertRow(target, compliance, ITickets.closeByHand.selector, domainId, RolesLib.Role.AWAY_CHAIN_ATTESTER);
         // Who hands out which role
         _assertAdmin(target, domainId, RolesLib.Role.AGENT, RolesLib.Role.AGENT_ADMIN);
         _assertAdmin(target, domainId, RolesLib.Role.AGENT_MINTER, RolesLib.Role.AGENT_ADMIN);
@@ -635,10 +609,10 @@ contract TREXAccessManagerUnitTest is Test {
         _assertAdmin(target, domainId, RolesLib.Role.AGENT_FORCED_TRANSFER, RolesLib.Role.AGENT_ADMIN);
         _assertAdmin(target, domainId, RolesLib.Role.AGENT_PAUSER, RolesLib.Role.AGENT_ADMIN);
         _assertAdmin(target, domainId, RolesLib.Role.IRS_BINDER, RolesLib.Role.AGENT_ADMIN);
-        _assertAdmin(target, domainId, RolesLib.Role.VALIDATION_KEEPER, RolesLib.Role.AGENT_ADMIN);
         _assertAdmin(target, domainId, RolesLib.Role.TOKEN_MANAGER, RolesLib.Role.SUITE_ADMIN);
         _assertAdmin(target, domainId, RolesLib.Role.IDENTITY_MANAGER, RolesLib.Role.SUITE_ADMIN);
         _assertAdmin(target, domainId, RolesLib.Role.COMPLIANCE_MANAGER, RolesLib.Role.SUITE_ADMIN);
+        _assertAdmin(target, domainId, RolesLib.Role.AWAY_CHAIN_ATTESTER, RolesLib.Role.SUITE_ADMIN);
         assertEq(target.getRoleAdmin(RolesLib.forDomain(domainId, RolesLib.Role.OWNER)), ADMIN_ROLE);
         assertEq(target.getRoleAdmin(RolesLib.forDomain(domainId, RolesLib.Role.SUITE_ADMIN)), ADMIN_ROLE);
         assertEq(target.getRoleAdmin(RolesLib.forDomain(domainId, RolesLib.Role.AGENT_ADMIN)), ADMIN_ROLE);

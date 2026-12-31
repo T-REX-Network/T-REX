@@ -73,7 +73,7 @@ import { IModule } from "./IModule.sol";
 ///
 /// The rule keeps nothing but its cap. The position and the pending amounts it decides from are the
 /// compliance's own numbers, so it works natively and cross-chain with one function: a native transfer, a
-/// validation issuance, two validations racing for the same cap and a late reconciliation are all the same
+/// ticket issuance, two tickets racing for the same cap and a late receipt are all the same
 /// question. It needs no preset before binding to a live token, since the compliance already keeps every
 /// position.
 contract MaxBalancePerIdentityModule is AbstractModuleUpgradeable, AccessManagedOwnableUpgradeable {
@@ -118,7 +118,7 @@ contract MaxBalancePerIdentityModule is AbstractModuleUpgradeable, AccessManaged
 
     /// @inheritdoc IModule
     /// @dev The room left under the cap for the recipient: the cap less what the identity owns and what is
-    ///  already promised to it by validations that have not settled. No limit on a burn or on a relocation
+    ///  already promised to it by tickets that are still open. No limit on a burn or on a relocation
     ///  between one identity's wallets, which changes no position.
     function checkTransfer(TransferContext calldata ctx) external view override returns (uint256) {
         if (ctx.toIdentity == address(0) || ctx.fromIdentity == ctx.toIdentity) return type(uint256).max;
