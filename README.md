@@ -27,7 +27,7 @@ compliance with regulations. It ensures secure and compliant transactions for al
 
 The T-REX protocol consists of several key components:
 
-- **[ONCHAINID](https://github.com/onchain-id/solidity)**: A smart contract deployed by a user to interact with the security token or any other application
+- **[ONCHAINID](https://github.com/T-REX-Network/ONCHAINID)**: A smart contract deployed by a user to interact with the security token or any other application
   where an on-chain identity may be relevant. It stores keys and claims related to a specific identity.
 
 - **Trusted Issuers Registry**: This contract houses the addresses of all trusted claim issuers associated with a specific token.
@@ -106,10 +106,26 @@ forge flatten <contract-path>  # Flatten a contract
 ```
 ├── contracts/             # Solidity contracts
 ├── test/                 # Foundry tests (Solidity)
+├── scripts/              # Repository checks, such as contract sizes
+├── certora/              # Formal verification specs
+├── mutation/             # Mutation testing setup
 ├── foundry.toml          # Foundry configuration
 ├── soldeer.lock          # Dependency lock file
 └── docs/                 # Documentation files
 ```
+
+### Using the npm package
+
+`@t-rex-network/t-rex` ships the contract sources and the compiled artifacts in `out/`.
+
+- **ABIs** in `out/` work as they are.
+- **Bytecode** of a contract that uses external libraries, such as `Token` and `ModularCompliance`, has to be linked
+  first: deploy the libraries listed under `linkReferences` in its artifact, then put their addresses in.
+- **ONCHAINID's own contracts**, such as `IdentityFactory`, are not in the package: take them from ONCHAINID.
+- **Sources** import OpenZeppelin Contracts and ONCHAINID, which the package does not install. Take the versions
+  pinned in [foundry.toml](./foundry.toml), with [Soldeer](https://soldeer.xyz) or from git. ONCHAINID is pinned to a
+  commit of [T-REX-Network/ONCHAINID](https://github.com/T-REX-Network/ONCHAINID); the npm package
+  `@onchain-id/solidity` is an older, different version. Map the imports as [remappings.txt](./remappings.txt) does.
 
 ## Documentation
 
@@ -122,9 +138,11 @@ We welcome contributions from the community. Please refer to the [CONTRIBUTING](
 
 ## Security and audits
 
-T-REX v5 has been audited by OpenZeppelin. Read the [audit report](https://www.openzeppelin.com/news/trex-v5-audit).
+OpenZeppelin audited T-REX v5.0.0. The audit covers the code at the tag
+[`audit-2026-09-28`](https://github.com/T-REX-Network/T-REX/tree/audit-2026-09-28); changes made after that tag are not
+part of it. Read the [audit report](https://www.openzeppelin.com/news/trex-v5-audit).
 
-Please report security vulnerabilities responsibly to security@t-rex.network rather than opening a public issue.
+Please report security vulnerabilities as described in [SECURITY.md](./SECURITY.md), never in a public issue.
 
 ## License
 

@@ -15,7 +15,7 @@ We use Github to host code, to track issues and feature requests, as well as acc
 
 Pull requests are the best way to propose changes to the codebase. We actively welcome your pull requests:
 
-1. Fork the repo and create your branch from `main`.
+1. Fork the repo and create your branch from `develop`.
 2. If you've added code that should be tested, add tests. Our test suite uses Foundry (Solidity).
 3. Ensure the test suite passes. Tests are automated and any PR will trigger them automatically.
 4. Make sure your code lints. We use Foundry's built-in linting (`forge lint`) for Solidity code.
@@ -26,6 +26,8 @@ Pull requests are the best way to propose changes to the codebase. We actively w
 In short, when you submit code changes, your submissions are understood to be under the same [GNU General Public License v3.0](http://www.gnu.org/licenses/gpl-3.0.html) that covers the project. Feel free to contact the maintainers if that's a concern.
 
 ## Report bugs using Github's [issues](https://github.com/T-REX-Network/T-REX/issues)
+
+Never report a security vulnerability in a public issue: follow [SECURITY.md](./SECURITY.md) instead.
 
 We use GitHub issues to track public bugs. Report a bug by [opening a new issue](https://github.com/T-REX-Network/T-REX/issues/new); it's that easy!
 
