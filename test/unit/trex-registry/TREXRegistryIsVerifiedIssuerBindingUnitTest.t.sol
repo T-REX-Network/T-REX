@@ -113,7 +113,7 @@ contract TREXRegistryIsVerifiedIssuerBindingUnitTest is TREXRegistryBaseUnitTest
         registry.registerIdentity(another, IIdentity(address(attackerIdentity)), 250);
     }
 
-    /// @dev Previously true: the claim id came from the trusted issuer, the validation did not.
+    /// @dev Previously true: the claim id came from the trusted issuer, the ticket did not.
     function test_isVerified_ReturnsFalse_WhenIdentityReturnsSelfControlledIssuer() public view {
         assertFalse(registry.isVerified(another));
     }
