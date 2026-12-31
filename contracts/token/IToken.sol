@@ -95,6 +95,23 @@ interface IToken is IERC3643 {
     /// @param wallet the wallet to read
     function freeBalanceOf(address wallet) external view returns (uint256);
 
+    /// @notice Moves tokens out of a wallet on behalf of the investor's own identity.
+    /// @dev The caller must be the identity the registry names for `from`, reverts with `NotLinkedIdentity`
+    ///  otherwise. It is an ERC-7579 account, so the call already carries the account's own authentication; a key
+    ///  holder calling the token directly is just another caller. Emits `Transfer`, then `IdentityTransfer`.
+    ///
+    ///  The registry names an identity from the agent's binding first, which the wallet never signs. Binding a
+    ///  wallet to an identity therefore lets that identity's keys spend what the wallet holds.
+    ///
+    ///  No allowance is read or written, and the spender check never runs: it vets third-party spenders, and the
+    ///  owner's own identity is not one. A revoked wallet still names its identity here, and can still `transfer`
+    ///  out: revoked wallets are a token-wide question, not this function's.
+    /// @param from wallet the tokens are taken from, linked to the calling identity
+    /// @param to address the tokens are sent to
+    /// @param amount number of tokens moved
+    /// @return true when the transfer succeeded
+    function identityTransfer(address from, address to, uint256 amount) external returns (bool);
+
     /// @notice Returns the away balance of an away wallet.
     /// @dev A non-canonical envelope reverts rather than reading a key no transition ever wrote.
     /// @param wallet the ERC-7930 envelope of the away wallet
@@ -179,6 +196,10 @@ interface IToken is IERC3643 {
     function setUncountedCredit(bytes32 walletKey, uint256 amount) external;
 
     /// @dev Initializes a token behind its beacon proxy. Called once, by the factory.
+    ///
+    ///  The factory binds the compliance to the token's address before the token exists, so `init` does not check
+    ///  it. A token deployed any other way must be bound with `bindToken` on its compliance before the first mint:
+    ///  until then every mint reverts.
     function init(
         string calldata tokenName,
         string calldata tokenSymbol,

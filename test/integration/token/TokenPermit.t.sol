@@ -108,6 +108,29 @@ contract TokenPermitTest is TREXSuiteTest {
 
     // ============ Permit Tests ============
 
+    /// @notice The name is part of the EIP-712 domain, so renaming the token cancels every permit signed before it
+    function test_permit_RevertWhen_TheTokenWasRenamedAfterTheSignature() public {
+        address owner = aliceSigner.addr;
+        address spender = bobSigner.addr;
+        (uint8 v, bytes32 r, bytes32 s) =
+            _buildPermitSignature(owner, spender, VALUE, NONCE, MAX_DEADLINE, aliceSigner.key);
+
+        vm.prank(deployer);
+        token.setName("Renamed Token");
+
+        bytes32 permitHash = keccak256(abi.encode(PERMIT_TYPEHASH, owner, spender, VALUE, NONCE, MAX_DEADLINE));
+        bytes32 digestAfterTheRename = keccak256(abi.encodePacked("\x19\x01", _getDomainSeparator(), permitHash));
+        address recoveredSigner = ecrecover(digestAfterTheRename, v, r, s);
+        vm.expectRevert(
+            abi.encodeWithSelector(ERC20PermitUpgradeable.ERC2612InvalidSigner.selector, recoveredSigner, owner)
+        );
+        token.permit(owner, spender, VALUE, MAX_DEADLINE, v, r, s);
+
+        (v, r, s) = _buildPermitSignature(owner, spender, VALUE, NONCE, MAX_DEADLINE, aliceSigner.key);
+        token.permit(owner, spender, VALUE, MAX_DEADLINE, v, r, s);
+        assertEq(token.allowance(owner, spender), VALUE, "a permit signed under the new name works");
+    }
+
     /// @notice Accepts owner signature
     function test_permit_AcceptsOwnerSignature() public {
         // Use alice and bob from TREXFactorySetup, but we need to sign with a known private key
