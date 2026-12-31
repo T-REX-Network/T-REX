@@ -262,6 +262,11 @@ contract TREXRegistry is
         emit EventsLib.EligibilityChecksEnabled();
     }
 
+    /// @inheritdoc ITREXRegistry
+    function eligibilityChecksDisabled() external view override returns (bool) {
+        return _getStorage().checksDisabled;
+    }
+
     // ============================================================
     // ClaimTopicsRegistry — per-identity-type overrides (#25)
     // ============================================================

@@ -82,13 +82,15 @@ interface IUtilityChecker {
         bool pass;
     }
 
-    /// @dev This function verifies if the transfer is restricted due to frozen addresses or tokens.
+    /// @dev This function verifies if the transfer is restricted due to frozen addresses or tokens. A mint is never
+    ///      restricted, and a burn only by the whole balance: the token mints to and burns from a frozen wallet.
     /// @param _token The address of the token contract.
-    /// @param _from The address of the sender.
-    /// @param _to The address of the recipient.
+    /// @param _from The address of the sender, zero for a mint.
+    /// @param _to The address of the recipient, zero for a burn.
     /// @param _amount The amount of tokens to be transferred.
     /// @return _frozen bool Returns true if the transfer is affected by freeze conditions, false otherwise.
-    /// @return _availableBalance uint256 Available unfreezed balance.
+    /// @return _availableBalance uint256 Available unfreezed balance, `type(uint256).max` for a mint and the whole
+    ///      balance for a burn.
     function getFreezeStatus(address _token, address _from, address _to, uint256 _amount)
         external
         view
@@ -99,9 +101,11 @@ interface IUtilityChecker {
     ///     - check freeze conditions,
     ///     - check eligibilty,
     ///     - check compliance.
+    ///     A mint, with the zero address as sender, runs while the token is paused, so only eligibility and
+    ///     compliance can refuse it. A burn, with the zero address as recipient, is limited by the balance only.
     /// @param _token The address of the token contract.
-    /// @param _from The address of the sender.
-    /// @param _to The address of the recipient.
+    /// @param _from The address of the sender, zero for a mint.
+    /// @param _to The address of the recipient, zero for a burn.
     /// @param _amount The amount of tokens to be transferred.
     /// @return _freezeStatus bool
     ///      Returns true if the transfer would be successful according to pause/freeze conditions, false otherwise.
@@ -116,7 +120,7 @@ interface IUtilityChecker {
 
     /// @dev Check trade validity and return the status of each module for this transfer. A sender or a recipient
     ///      that resolves to no identity is refused by the compliance before any rule is asked, so every row then
-    ///      allows zero.
+    ///      allows zero. A burn gets no row, since the token asks no rule about it.
     /// @param _token The address of the token contract.
     /// @param _from Address of the sender.
     /// @param _to Address of the receiver.
@@ -129,7 +133,9 @@ interface IUtilityChecker {
 
     /// @dev This functions checks whether an identity contract corresponding to the provided user address has the required
     ///      claims or not based on the data fetched from trusted issuers registry and from the claim topics registry. It
-    ///      returns the details of each (issuer, topic).
+    ///      returns the details of each (issuer, topic). No row is returned while the registry's eligibility checks
+    ///      are disabled, since no topic is required then; the wallet still needs an active identity, so ask
+    ///      `isVerified`, not the absence of a failing row, whether it may hold the token.
     /// @param _token Address of the token contract.
     /// @param _userAddress Address of the user to be verified.
     /// @return _details Array of struct with issuer, topic, and the verified status.

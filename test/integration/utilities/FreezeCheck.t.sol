@@ -97,6 +97,31 @@ contract FreezeCheckTest is TREXSuiteTest {
         assertEq(balance, 10);
     }
 
+    /// @notice A mint takes from no wallet, so no balance or freeze limits it
+    function test_getFreezeStatus_ReturnsFalse_ForAMintToAFrozenWallet() public {
+        vm.prank(agent);
+        token.setAddressFrozen(bob, true);
+
+        (bool frozen, uint256 availableBalance) = utilityChecker.getFreezeStatus(address(token), address(0), bob, 100);
+        assertFalse(frozen, "a freeze does not stop a mint");
+        assertEq(availableBalance, type(uint256).max, "a mint has no balance to run out of");
+    }
+
+    /// @notice Only the whole balance limits a burn, frozen tokens included
+    function test_getFreezeStatus_LimitsABurnByTheWholeBalance() public {
+        uint256 wholeBalance = token.balanceOf(alice);
+        vm.prank(agent);
+        token.freezePartialTokens(alice, wholeBalance);
+
+        (bool refused, uint256 availableBalance) =
+            utilityChecker.getFreezeStatus(address(token), alice, address(0), wholeBalance);
+        assertFalse(refused, "frozen tokens can be burned");
+        assertEq(availableBalance, wholeBalance);
+
+        (refused,) = utilityChecker.getFreezeStatus(address(token), alice, address(0), wholeBalance + 1);
+        assertTrue(refused, "more than the balance cannot be burned");
+    }
+
     /// @notice Should return false in normal case
     function test_getFreezeStatus_ReturnsFalse_WhenNormalCase() public view {
         uint256 initialBalance = token.balanceOf(alice);

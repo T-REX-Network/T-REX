@@ -200,6 +200,63 @@ contract TransferCheckTest is TREXSuiteTest {
         assertTrue(complianceStatus);
     }
 
+    /// @notice A mint preview answers what the mint does: neither the pause nor a freeze of the recipient stops it
+    function test_getTransferStatus_ReturnsTrue_ForAMintToAFrozenWalletWhileTheTokenIsPaused() public {
+        uint256 mintedAmount = 100;
+        uint256 balanceBefore = token.balanceOf(bob);
+        vm.startPrank(agent);
+        token.pause();
+        token.setAddressFrozen(bob, true);
+        vm.stopPrank();
+
+        (bool freezeStatus, bool eligibilityStatus, bool complianceStatus) =
+            utilityChecker.getTransferStatus(address(token), address(0), bob, mintedAmount);
+
+        assertTrue(freezeStatus, "neither the pause nor the freeze stops a mint");
+        assertTrue(eligibilityStatus, "bob is verified");
+        assertTrue(complianceStatus, "no rule refuses the mint");
+
+        vm.prank(agent);
+        token.mint(bob, mintedAmount);
+        assertEq(token.balanceOf(bob), balanceBefore + mintedAmount, "the mint does what the preview said");
+    }
+
+    /// @notice A burn preview answers what the burn does: the pause, the freezes and the rules stop none of it
+    function test_getTransferStatus_ReturnsTrue_ForABurnOfAFrozenBalanceWhileTheTokenIsPaused() public {
+        uint256 wholeBalance = token.balanceOf(alice);
+        vm.startPrank(agent);
+        token.freezePartialTokens(alice, wholeBalance);
+        token.setAddressFrozen(alice, true);
+        token.pause();
+        vm.stopPrank();
+        vm.prank(address(compliance));
+        testModule.blockModule(true);
+
+        (bool freezeStatus, bool eligibilityStatus, bool complianceStatus) =
+            utilityChecker.getTransferStatus(address(token), alice, address(0), wholeBalance);
+
+        assertTrue(freezeStatus, "neither the pause nor a freeze stops a burn");
+        assertTrue(eligibilityStatus, "a burn has no recipient to verify");
+        assertTrue(complianceStatus, "no rule is asked about a burn");
+
+        vm.prank(agent);
+        token.burn(alice, wholeBalance);
+        assertEq(token.balanceOf(alice), 0, "the burn does what the preview said");
+    }
+
+    /// @notice A mint the rules refuse is still previewed as refused
+    function test_getTransferStatus_ReturnsFalse_ForAMintTheComplianceRefuses() public {
+        vm.prank(address(compliance));
+        testModule.blockModule(true);
+
+        (bool freezeStatus, bool eligibilityStatus, bool complianceStatus) =
+            utilityChecker.getTransferStatus(address(token), address(0), bob, 100);
+
+        assertTrue(freezeStatus, "no freeze or pause applies");
+        assertTrue(eligibilityStatus, "bob is verified");
+        assertFalse(complianceStatus, "the module refuses the mint");
+    }
+
     /// @notice Should return false when compliance check fails
     function test_getTransferStatus_ReturnsFalse_WhenComplianceCheckFails() public {
         vm.prank(address(compliance));
