@@ -52,21 +52,23 @@ import { TokenHandler } from "./handlers/TokenHandler.sol";
 /// @title Token invariants
 /// @notice Stateful fuzzing of the Token transfer/mint/burn/freeze surface and of the away ledger, reusing
 ///         the full wired suite from TREXSuiteTest with the ledger harness as token implementation. The handler
-///         restricts all balance holders to {alice, bob, charlie} (all registered & verified), each with two
-///         away wallets on two chain ids, so the invariant checker can enumerate every position.
+///         restricts all balance holders to one home wallet of each of three identities, each with two away
+///         wallets on two chain ids, so the invariant checker can enumerate every position. A wallet can be
+///         revoked, frozen, and replaced through a recovery.
 ///
 /// Invariants:
 ///   INV-1  totalSupply() == ghostMinted - ghostBurned                 (supply only moves via mint/burn)
 ///   INV-2  sum(balanceOf(actor)) == totalSupply() - totalAwayBalance() - totalOnHold()  (native balances are the
 ///          native supply)
 ///   INV-3  frozenStatus[actor].amount <= balanceOf(actor)             (free balance never negative)
-///   INV-4  compliance.getTokenBound() == address(token)               (binding is stable)
+///   INV-4  the token and its compliance name each other, and no owner parts them while tokens circulate
 ///   INV-5  no transfer ever succeeded while paused                    (pause gate holds)
-///   INV-6  no successful transfer landed on an unverified recipient   (eligibility gate holds)
+///   INV-6  no transfer, mint, forced transfer or recovery landed on an unverified recipient
 ///   INV-7  totalSupply() == Σ free + Σ frozen + Σ bridged             (conservation across buckets)
 ///   INV-8  totalAwayBalance() + totalOnHold() == ghostBridgedTotal, totalAwayBalance() == Σ awayBalanceOf
 ///          (bridged total tracks the positions plus the holds, across every transition that crosses the
 ///          native boundary: delegation, recall, both receipts and an money on hold)
+///   INV-9  a frozen wallet never sends: only an agent's forced transfer, recovery or burn takes tokens out of it
 contract TokenInvariants is StdInvariant, TREXSuiteTest {
 
     uint256 internal constant SATELLITE_CHAIN_A = 8453;
@@ -82,6 +84,10 @@ contract TokenInvariants is StdInvariant, TREXSuiteTest {
 
     function setUp() public override {
         super.setUp();
+
+        // Started, so that the pause is one more thing the fuzzer turns on rather than what refuses most steps.
+        vm.prank(agent);
+        token.unpause();
 
         // The proxy is the same as any token's: the implementation behind the beacon is the ledger harness.
         ledger = TokenLedgerHarness(address(token));
@@ -100,11 +106,12 @@ contract TokenInvariants is StdInvariant, TREXSuiteTest {
                 InteroperableAddress.formatEvmV1(SATELLITE_CHAIN_B, makeAddr(string.concat("satB", vm.toString(i))));
         }
 
-        handler = new TokenHandler(ledger, agent, actors, satellites);
+        address spareCompliance = address(_newUnboundComplianceProxy(address(trexImplementationAuthority)));
+        handler = new TokenHandler(ledger, agent, deployer, spareCompliance, actors, satellites);
 
         // Only fuzz the handler's transitions.
         targetContract(address(handler));
-        bytes4[] memory selectors = new bytes4[](14);
+        bytes4[] memory selectors = new bytes4[](18);
         selectors[0] = TokenHandler.mint.selector;
         selectors[1] = TokenHandler.burn.selector;
         selectors[2] = TokenHandler.transfer.selector;
@@ -119,6 +126,10 @@ contract TokenInvariants is StdInvariant, TREXSuiteTest {
         selectors[11] = TokenHandler.moveToHomeWallet.selector;
         selectors[12] = TokenHandler.putOnHold.selector;
         selectors[13] = TokenHandler.settleHeld.selector;
+        selectors[14] = TokenHandler.transferFrom.selector;
+        selectors[15] = TokenHandler.revokeWallet.selector;
+        selectors[16] = TokenHandler.replaceWallet.selector;
+        selectors[17] = TokenHandler.partTheCompliance.selector;
         targetSelector(FuzzSelector({ addr: address(handler), selectors: selectors }));
 
         // The handler pranks `agent` for restricted calls; exclude the named privileged addresses as senders
@@ -176,9 +187,12 @@ contract TokenInvariants is StdInvariant, TREXSuiteTest {
         }
     }
 
-    /// INV-4: the compliance stays bound to this token.
+    /// INV-4: the token keeps the compliance it started with, and that compliance keeps the token, whatever the
+    /// owner tries while tokens circulate.
     function invariant_complianceBindingStable() public view {
+        assertEq(address(token.compliance()), handler.compliance(), "INV-4 compliance swapped");
         assertEq(token.compliance().getTokenBound(), address(token), "INV-4 compliance unbound");
+        assertFalse(handler.compliancePartedLeak(), "INV-4 compliance parted from a circulating token");
     }
 
     /// INV-5: a transfer never succeeded while the token was paused.
@@ -186,9 +200,14 @@ contract TokenInvariants is StdInvariant, TREXSuiteTest {
         assertEq(handler.pausedTransferLeak(), false, "INV-5 transfer succeeded while paused");
     }
 
-    /// INV-6: a successful transfer never landed on an unverified recipient.
+    /// INV-6: tokens never landed on an unverified recipient, whichever path brought them.
     function invariant_recipientsAlwaysVerified() public view {
         assertEq(handler.unverifiedRecipientLeak(), false, "INV-6 unverified recipient received tokens");
+    }
+
+    /// INV-9: no transfer by a holder or its spender ever took tokens out of a frozen wallet.
+    function invariant_frozenWalletsNeverSend() public view {
+        assertFalse(handler.frozenSenderLeak(), "INV-9 a frozen wallet sent tokens");
     }
 
     /// INV-7: the supply is conserved across the free, frozen, bridged and in-transit buckets.
@@ -228,6 +247,16 @@ contract TokenInvariants is StdInvariant, TREXSuiteTest {
         console.log("moveToHomeWallet ", handler.callsMoveToHomeWallet());
         console.log("putOnHold  ", handler.callsHoldOnHold());
         console.log("settleHeld     ", handler.callsSettleHeld());
+        console.log("landed mints, forced transfers", handler.landedMints(), handler.landedForcedTransfers());
+        console.log("landed transfers, by a spender", handler.landedTransfers(), handler.landedSpenderTransfers());
+        console.log("out of a frozen wallet: forced", handler.landedForcedOutOfAFrozenWallet());
+        console.log(
+            "recoveries, of a frozen wallet", handler.landedRecoveries(), handler.landedRecoveriesOfAFrozenWallet()
+        );
+        console.log("revoked wallets", handler.revokedWallets());
+        console.log("refused: unverified recipient", handler.refusedForAnUnverifiedRecipient());
+        console.log("refused: frozen wallet", handler.refusedForAFrozenWallet());
+        console.log("refused: parting the compliance", handler.refusedToPartTheCompliance());
     }
 
 }
