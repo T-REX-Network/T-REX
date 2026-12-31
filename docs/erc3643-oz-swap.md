@@ -14,10 +14,21 @@ registry and claim topics registry bases, and `contracts/compliance/base/` the c
 errors live in `contracts/libraries/ERC3643ErrorsLib.sol`. The T-REX contracts inherit the bases and add
 everything T-REX-specific through internal virtual hooks.
 
-Two exceptions to "extensions never change a standard function's semantics". First, `TREXRegistry` reverts
-the inherited `setClaimTopicsRegistry` and `setTrustedIssuersRegistry` with `Deprecated`, because it is
-its own topics and issuers registry and there is nothing for either setter to point at. Second, identity
-bindings are sticky, see below.
+Four exceptions to "extensions never change a standard function's semantics":
+
+- `TREXRegistry` reverts the inherited `setClaimTopicsRegistry` and `setTrustedIssuersRegistry` with
+  `Deprecated`, because it is its own topics and issuers registry and there is nothing for either setter to
+  point at.
+- `TREXRegistry` reverts `setIdentityRegistryStorage` with `Deprecated` as well: the storage is fixed at
+  `init`, because another storage would not hold the wallets bound in this one.
+- `getClaimTopics()` returns the default topics only. An identity type can have its own topics
+  (`addClaimTopicForIdentityType`), which replace the defaults for that type, so an integrator must not read
+  `getClaimTopics()` as what every investor needs. A type left with no topic of its own follows the defaults
+  again.
+- Identity bindings are sticky, see below.
+
+One departure from the ERC-3643 text is in the OpenZeppelin base itself: a mint asks the compliance
+(`canTransfer` with a zero sender), while the standard says a mint bypasses it.
 
 ## What the token keeps from T-REX
 

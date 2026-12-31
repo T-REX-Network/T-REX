@@ -364,7 +364,8 @@ abstract contract ERC3643IdentityRegistry is IERC3643IdentityRegistry {
     /// @dev The identity a wallet may act through, or zero when it may not. This is the admission read
     ///  behind `isVerified`: it is kept apart from `_identityOf` so an extension can deny new activity to a
     ///  wallet (a revoked one, for instance) while `contains` and `identity` keep attributing its holdings.
-    ///  Defaults to `_identityOf`.
+    ///  Defaults to `_identityOf`, which is unsafe for an extension whose admission also depends on a state the
+    ///  local binding cannot see, such as a revocation in ONCHAINID: that extension must override this read.
     function _activeIdentityOf(address userAddress) internal view virtual returns (IERC3643Identity) {
         return _identityOf(userAddress);
     }
