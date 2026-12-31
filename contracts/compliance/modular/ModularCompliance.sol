@@ -59,6 +59,7 @@
 
 pragma solidity 0.8.30;
 
+import { MulticallUpgradeable } from "@openzeppelin/contracts-upgradeable/utils/MulticallUpgradeable.sol";
 import { IAccessManager } from "@openzeppelin/contracts/access/manager/IAccessManager.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 import { EnumerableSet } from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
@@ -85,6 +86,7 @@ import { SecondHalfLib } from "./SecondHalfLib.sol";
 import { TicketLib } from "./TicketLib.sol";
 import { Tickets } from "./Tickets.sol";
 import { TransferContextLib } from "./TransferContextLib.sol";
+import { IApprovalModule } from "./modules/IApprovalModule.sol";
 import { IModule } from "./modules/IModule.sol";
 
 /// @title ModularCompliance
@@ -538,7 +540,14 @@ contract ModularCompliance is
 
     /// @dev Whether the AccessManager gave `moduleFunction` a role on this compliance and `caller` holds it with no
     ///  delay. A function with no role answers `ADMIN_ROLE`, 0, which must not open it to the manager's admins.
+    ///  What the compliance itself calls on a module, and the `multicall` that wraps any other function, stay with
+    ///  the OWNER whatever role they were given.
     function _holdsModuleFunctionRole(address caller, bytes4 moduleFunction) private view returns (bool) {
+        bool staysWithTheOwner = moduleFunction == MulticallUpgradeable.multicall.selector
+            || moduleFunction == IModule.afterTransfer.selector
+            || moduleFunction == IApprovalModule.approvalRequested.selector;
+        if (staysWithTheOwner) return false;
+
         IAccessManager manager = IAccessManager(authority());
         bool functionHasItsOwnRole = manager.getTargetFunctionRole(address(this), moduleFunction) != 0;
         if (!functionHasItsOwnRole) return false;

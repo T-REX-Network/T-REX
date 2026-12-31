@@ -376,6 +376,7 @@ function of any bound module. One function can also be opened to another account
 admin of the AccessManager gives the module function a role, with the compliance as the target:
 
 ```solidity
+uint64 capManagerRole = RolesLib.forDomain(domainId, bytes32("CAP_MANAGER"));
 bytes4[] memory moduleFunctions = new bytes4[](1);
 moduleFunctions[0] = MaxBalancePerIdentityModule.setMaxBalance.selector;
 accessManager.setTargetFunctionRole(address(compliance), moduleFunctions, capManagerRole);
@@ -393,7 +394,9 @@ function with no role stays with the OWNER.
 - **The role is held with no execution delay, and the holder calls the compliance directly.** The AccessManager
   schedules and executes `callModuleFunction` as a whole, so it refuses a holder who goes through `schedule` or
   `execute`. An OWNER with a delay schedules the call as before.
-- **Never give a role to a function that reaches others.** A module's `multicall` runs any of its functions, and
-  `afterTransfer` writes what a tracker counts. Both stay with the OWNER as long as they have no role.
+- **Three functions stay with the OWNER whatever role they are given.** A module's `multicall` runs any of its
+  functions, `afterTransfer` writes what a tracker counts, and `approvalRequested` can approve a waiting move.
+- **Never give a role to a function the compliance calls by itself.** The contract refuses `afterTransfer` and
+  `approvalRequested`; a module that expects another call from the compliance is not covered.
 
 `addModule`, `addAndSetModule` and `removeModule` stay with the OWNER.

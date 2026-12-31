@@ -141,7 +141,9 @@ interface IModularCompliance is IERC3643Compliance {
      *  Restricted to the configured AccessManager role (OWNER), or to the role the AccessManager gives the module
      *  function on this compliance: `setTargetFunctionRole(compliance, [moduleFunction], role)`. The role opens
      *  that function on every module bound here, and its holders need it with no execution delay.
-     *  Never give a role to a module's `multicall`: it runs any other function of the module.
+     *  Three functions stay with the OWNER whatever role they are given: a module's `multicall` runs any of its
+     *  functions, `afterTransfer` writes what a tracker counts, and `approvalRequested` can approve a waiting move.
+     *  Any other function a module expects the compliance to call by itself must never be given a role.
      *  emits a `ModuleInteraction` event
      */
     function callModuleFunction(bytes calldata callData, address _module) external;
