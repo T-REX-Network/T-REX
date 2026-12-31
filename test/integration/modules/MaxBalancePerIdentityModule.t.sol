@@ -53,6 +53,8 @@ import { TREXRegistry } from "contracts/registry/implementation/TREXRegistry.sol
 
 import { IIdentityFactory } from "@onchain-id/solidity/contracts/factory/IIdentityFactory.sol";
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
+import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
+import { ERC1967Utils } from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 
 import { InteropSuiteTest } from "test/integration/helpers/InteropSuiteTest.sol";
@@ -363,7 +365,37 @@ contract MaxBalancePerIdentityModuleTest is InteropSuiteTest {
         assertEq(uint8(boundCompliance.statusOf(late)), uint8(ITickets.TicketStatus.Done));
     }
 
+    // ==== Upgrade Tests ====
+
+    /// @notice The suite's AccessManager admin, this test contract, holds the role an upgrade needs. The caps set
+    ///         behind the proxy outlive the upgrade.
+    function test_upgradeToAndCall_upgrades_whenTheCallerHoldsTheRole() public {
+        address newImplementation = address(new MaxBalancePerIdentityModule());
+
+        rule.upgradeToAndCall(newImplementation, "");
+
+        assertEq(_implementationOf(address(rule)), newImplementation, "the new implementation");
+        assertEq(rule.maxBalanceOf(address(boundCompliance)), CAP, "the cap is kept");
+    }
+
+    /// @notice Several issuers may share one module, so a stranger who upgraded it would rewrite all their rules.
+    function test_upgradeToAndCall_reverts_when_theCallerHasNoRole() public {
+        address implementationBefore = _implementationOf(address(rule));
+        address newImplementation = address(new MaxBalancePerIdentityModule());
+        address stranger = makeAddr("stranger");
+
+        vm.prank(stranger);
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, stranger));
+        rule.upgradeToAndCall(newImplementation, "");
+
+        assertEq(_implementationOf(address(rule)), implementationBefore, "the implementation stays");
+    }
+
     // ==== Helpers ====
+
+    function _implementationOf(address moduleProxy) private view returns (address) {
+        return address(uint160(uint256(vm.load(moduleProxy, ERC1967Utils.IMPLEMENTATION_SLOT))));
+    }
 
     function _issue(uint256 min, uint256 max) private returns (bytes32) {
         return _requestTicket(address(aliceIdentity), aliceSat, bobSat, min, max);

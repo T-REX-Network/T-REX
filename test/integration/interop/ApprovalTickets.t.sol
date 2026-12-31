@@ -555,7 +555,77 @@ contract ApprovalTicketsTest is InteropSuiteTest {
         );
     }
 
+    /// @notice The module can only answer a request home recorded: an id home never wrote is refused by name.
+    function test_answerApproval_reverts_when_theIdIsUnknown() public {
+        bytes32 unknownId = _unknownIdOf(polygon, "never asked");
+
+        vm.prank(address(module));
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.UnknownTicket.selector, unknownId));
+        boundCompliance.answerApproval(unknownId, 1);
+    }
+
+    /* ----- A ticket with two halves ----- */
+
+    /// @notice A move from Polygon to Optimism is approved once, before its first half: the narrowed amount is what
+    ///         goes on hold and what the second half sends, and the approver is not asked again for that half.
+    function test_answerApproval_boundsBothHalves_whenTheReceiverIsOnAnotherAwayChain() public {
+        uint256 amountMin = 10;
+        uint256 amountMax = 50;
+        uint256 approvedMax = 30;
+        ERC7786GatewayMock optimismBridge = ERC7786GatewayMock(token.receiptBridgeFor(optimism));
+        bytes32 ticketId = _ask(bobOnOptimism, amountMin, amountMax);
+        _approve(ticketId, approvedMax);
+        assertEq(token.reservedOf(aliceSat), approvedMax, "the difference is released");
+        boundCompliance.sendTicket(ticketId, bobOnOptimism, "");
+        assertEq(optimismBridge.queueLength(), 0, "nothing goes to the receiver's chain before the first half landed");
+
+        receiptBridge.relay(
+            _liteSendsReceipt(receiptBridge, token, _receipt(ticketId, aliceSat, bobOnOptimism, approvedMax))
+        );
+
+        assertEq(uint8(boundCompliance.statusOf(ticketId)), uint8(ITickets.TicketStatus.OnHold));
+        assertEq(token.onHoldOf(ticketId), approvedMax, "the approved amount is on hold");
+        MessageTypesLib.MoveOutMessage memory secondHalf = _decodeOnlyMoveOut(optimismBridge);
+        assertEq(secondHalf.ticketId, ticketId);
+        assertEq(secondHalf.amount, approvedMax, "the second half sends the approved amount");
+        assertEq(secondHalf.toWallet, bobOnOptimism);
+
+        optimismBridge.relay(_liteSendsReceipt(optimismBridge, token, _mintedOnOptimism(secondHalf)));
+
+        assertEq(uint8(boundCompliance.statusOf(ticketId)), uint8(ITickets.TicketStatus.Done));
+        assertEq(token.awayBalanceOf(bobOnOptimism), approvedMax);
+        assertEq(token.awayBalanceOf(aliceSat), ALICE_AWAY_BALANCE - approvedMax);
+        assertEq(token.reservedOf(aliceSat), 0, "nothing stays reserved");
+        assertEq(token.totalOnHold(), 0, "nothing stays on hold");
+    }
+
     /* ----- Helpers ----- */
+
+    /// @dev The one message queued on `bridge`, a second half.
+    function _decodeOnlyMoveOut(ERC7786GatewayMock bridge)
+        private
+        view
+        returns (MessageTypesLib.MoveOutMessage memory)
+    {
+        assertEq(bridge.queueLength(), 1, "one second half");
+        (MessageTypesLib.Message messageType, bytes memory body) =
+            MessageTypesLib.decode(bridge.queuedMessage(0).payload);
+        assertEq(uint8(messageType), uint8(MessageTypesLib.Message.MOVE_OUT));
+        return MessageTypesLib.decodeMoveOut(body);
+    }
+
+    /// @dev What the away token on Optimism answers once it minted `secondHalf`: the minted wallet only.
+    function _mintedOnOptimism(MessageTypesLib.MoveOutMessage memory secondHalf)
+        private
+        pure
+        returns (MessageTypesLib.ReceiptMessage memory receipt)
+    {
+        receipt.ticketId = secondHalf.ticketId;
+        receipt.half = secondHalf.half;
+        receipt.to = secondHalf.toWallet;
+        receipt.amount = secondHalf.amount;
+        receipt.answer = MessageTypesLib.ReceiptAnswer.Executed;
+    }
 
     function _ask(bytes memory to, uint256 amountMin, uint256 amountMax) private returns (bytes32) {
         return _requestTicket(address(aliceIdentity), aliceSat, to, amountMin, amountMax);

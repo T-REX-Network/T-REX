@@ -39,6 +39,9 @@
 
 pragma solidity 0.8.30;
 
+import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
+import { ERC1967Utils } from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
+
 import { ERC3643ErrorsLib } from "contracts/ERC-3643/ERC3643ErrorsLib.sol";
 import { IComplianceLedger } from "contracts/compliance/modular/IComplianceLedger.sol";
 import { ITickets } from "contracts/compliance/modular/ITickets.sol";
@@ -130,6 +133,40 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
         approvers[0] = backend;
         vm.expectRevert(ErrorsLib.OnlyBoundComplianceCanCall.selector);
         module.setApprovers(approvers);
+    }
+
+    /// @notice An empty list would leave every later request with nobody to answer it.
+    function test_setApprovers_reverts_when_theListIsEmpty() public {
+        address[] memory noApprovers = new address[](0);
+
+        vm.prank(deployer);
+        vm.expectRevert(ErrorsLib.ApproversNotSet.selector);
+        boundCompliance.callModuleFunction(
+            abi.encodeCall(AsyncApprovalModule.setApprovers, (noApprovers)), address(module)
+        );
+
+        _assertTheBackendIsStillTheOnlyApprover();
+    }
+
+    /// @notice Approvers answer in order, so a zero one anywhere would hold every request until its deadline.
+    function test_setApprovers_reverts_when_anApproverIsZero() public {
+        address[] memory approvers = new address[](2);
+        approvers[0] = riskDesk;
+
+        vm.prank(deployer);
+        vm.expectRevert(ErrorsLib.ZeroAddress.selector);
+        boundCompliance.callModuleFunction(
+            abi.encodeCall(AsyncApprovalModule.setApprovers, (approvers)), address(module)
+        );
+
+        _assertTheBackendIsStillTheOnlyApprover();
+    }
+
+    function test_initialize_reverts_when_theAccessManagerIsZero() public {
+        address implementation = address(new AsyncApprovalModule());
+
+        vm.expectRevert(ErrorsLib.ZeroAddress.selector);
+        new ModuleProxy(implementation, abi.encodeCall(AsyncApprovalModule.initialize, (address(0))));
     }
 
     /// @notice Bound without approvers, a request is refused rather than left to hold its reservation.
@@ -711,6 +748,17 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
         module.approveTransfer(address(boundCompliance), _nextApprovalId(), charlie, bob, 100, uint64(block.timestamp));
     }
 
+    /// @notice A zero-value transfer needs no approval, so an approval of zero is a mistake: its id stays free.
+    function test_approveTransfer_reverts_when_theAmountIsZero() public {
+        bytes32 approvalId = _nextApprovalId();
+
+        vm.prank(backend);
+        vm.expectRevert(ErrorsLib.ZeroValue.selector);
+        module.approveTransfer(address(boundCompliance), approvalId, charlie, bob, 0, uint64(block.timestamp + 1 days));
+
+        assertFalse(module.isApprovalIdUsed(address(boundCompliance), backend, approvalId), "the id is not used up");
+    }
+
     /// @notice Only the compliance's own approvers approve its native transfers, so on a module shared by
     ///         several issuers, one issuer's approver cannot act for another.
     function test_approveTransfer_RevertWhen_TheCallerIsNotAnApprover() public {
@@ -773,7 +821,31 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
         assertEq(module.approvalOf(address(boundCompliance), charlie, bob, 100).count, 1, "left for a transfer");
     }
 
-    // ==== Helpers ====
+    // ==== Upgrade Tests ====
+
+    /// @notice The suite's AccessManager admin, this test contract, holds the role an upgrade needs. The approvers
+    ///         set behind the proxy outlive the upgrade.
+    function test_upgradeToAndCall_upgrades_whenTheCallerHoldsTheRole() public {
+        address newImplementation = address(new AsyncApprovalModule());
+
+        module.upgradeToAndCall(newImplementation, "");
+
+        assertEq(_implementationOf(address(module)), newImplementation, "the new implementation");
+        _assertTheBackendIsStillTheOnlyApprover();
+    }
+
+    /// @notice Several issuers may share one module, so a stranger who upgraded it would decide all their requests.
+    function test_upgradeToAndCall_reverts_when_theCallerHasNoRole() public {
+        address implementationBefore = _implementationOf(address(module));
+        address newImplementation = address(new AsyncApprovalModule());
+        address stranger = makeAddr("stranger");
+
+        vm.prank(stranger);
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, stranger));
+        module.upgradeToAndCall(newImplementation, "");
+
+        assertEq(_implementationOf(address(module)), implementationBefore, "the implementation stays");
+    }
 
     // ==== Leaving the compliance Tests ====
 
@@ -829,6 +901,16 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
         token.burn(alice, BALANCE);
         vm.stopPrank();
         assertEq(token.totalSupply(), 0, "no supply left");
+    }
+
+    function _implementationOf(address moduleProxy) private view returns (address) {
+        return address(uint160(uint256(vm.load(moduleProxy, ERC1967Utils.IMPLEMENTATION_SLOT))));
+    }
+
+    function _assertTheBackendIsStillTheOnlyApprover() private view {
+        address[] memory approvers = module.approversOf(address(boundCompliance));
+        assertEq(approvers.length, 1, "one approver");
+        assertEq(approvers[0], backend);
     }
 
     function _newModule() private returns (AsyncApprovalModule) {
