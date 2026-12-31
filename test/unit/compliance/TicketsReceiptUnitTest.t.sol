@@ -273,13 +273,14 @@ contract TicketsReceiptUnitTest is ModularComplianceBaseUnitTest {
         bytes32 id = _issue();
         _discard(id);
 
-        vm.recordLogs();
+        // MoveBreachedRule is expected 0 times.
+        vm.expectEmit(false, false, false, false, address(mc), 0);
+        emit EventsLib.MoveBreachedRule(id, polygon, 0);
         vm.prank(token);
         mc.receiveReceipt(polygon, BRIDGE, PEER_KEY, _leg(id, fromSat, toSat, 50));
 
         assertFalse(mc.isAwayChainBlocked(polygon), "nothing blocked");
         assertEq(uint8(mc.statusOf(id)), uint8(ITickets.TicketStatus.Done));
-        assertEq(_countTopic(EventsLib.MoveBreachedRule.selector), 0, "inside the rules");
         assertEq(mc.positionOf(bobId), 50);
         assertEq(mc.pendingInOf(bobId), 0);
         assertEq(mc.pendingOutOf(aliceId), 0);
@@ -503,13 +504,6 @@ contract TicketsReceiptUnitTest is ModularComplianceBaseUnitTest {
         ids[0] = id;
         vm.prank(stranger);
         mc.cancelTickets(ids);
-    }
-
-    function _countTopic(bytes32 topic) private returns (uint256 count) {
-        Vm.Log[] memory logs = vm.getRecordedLogs();
-        for (uint256 i = 0; i < logs.length; i++) {
-            if (logs[i].topics[0] == topic) count++;
-        }
     }
 
     function _issue() private returns (bytes32 id) {

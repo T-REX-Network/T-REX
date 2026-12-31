@@ -96,6 +96,10 @@ interface ITREXRegistry is IERC3643IdentityRegistry, IERC3643TrustedIssuersRegis
     /// Emits an `EligibilityChecksEnabled` event upon successful execution.
     function enableEligibilityChecks() external;
 
+    /// @dev Returns true while the eligibility checks are disabled, so `isVerified` requires no claim. They are
+    /// enabled at deployment.
+    function eligibilityChecksDisabled() external view returns (bool);
+
     /// @dev Returns the ONCHAINID IdentityFactory this registry resolves through: a wallet the storage does
     /// not bind resolves here, and its type record backs per-type claim topic resolution. Baked into the
     /// implementation at construction, so changing it takes a new implementation published through the beacon.

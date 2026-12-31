@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0
 pragma solidity 0.8.30;
 
-import { Vm } from "@forge-std/Vm.sol";
-
 import { ITickets } from "contracts/compliance/modular/ITickets.sol";
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 import { EventsLib } from "contracts/libraries/EventsLib.sol";
@@ -98,17 +96,15 @@ contract TicketClockTest is InteropSuiteTest {
         boundCompliance.sendTicket(longTicket, bobSat, "");
 
         vm.warp(resendDueAt);
-        vm.recordLogs();
+        // ReceiptAsked is expected 0 times.
+        vm.expectEmit(false, false, false, false, address(boundCompliance), 0);
+        emit EventsLib.ReceiptAsked(longTicket, 0);
         vm.prank(stranger);
         boundCompliance.sendTicket(longTicket, bobSat, "");
 
         assertEq(polygonBridge.queueLength(), sentSoFar + 1, "the same ticket left again");
         assertEq(boundCompliance.ticketOf(longTicket).asksForReceipt, 0, "a resend is not an ask");
         assertEq(boundCompliance.ticketOf(longTicket).lastSentAt, resendDueAt);
-        Vm.Log[] memory logs = vm.getRecordedLogs();
-        for (uint256 i = 0; i < logs.length; i++) {
-            assertTrue(logs[i].topics[0] != EventsLib.ReceiptAsked.selector, "no ReceiptAsked");
-        }
     }
 
     /// @notice Between valid until and the end of the waiting time a sent ticket is neither resent nor asked for.
@@ -278,10 +274,11 @@ contract TicketClockTest is InteropSuiteTest {
 
         uint256 index = _queueStillOpen(keccak256("a copy a home reorg dropped"), beyondTheCap);
 
-        vm.recordLogs();
+        // TicketStillOpen is expected 0 times.
+        vm.expectEmit(false, false, false, false, address(boundCompliance), 0);
+        emit EventsLib.TicketStillOpen(id, 0);
         polygonBridge.relay(index);
 
-        _assertNoStillOpenLogged(vm.getRecordedLogs());
         ITickets.Ticket memory ticket = boundCompliance.ticketOf(id);
         assertEq(ticket.seenValidUntil, 0, "nothing seen");
         assertEq(ticket.asksForReceipt, 1, "the ask still stands");
@@ -341,12 +338,6 @@ contract TicketClockTest is InteropSuiteTest {
         times.clockLead = clockLead;
         vm.prank(deployer);
         boundCompliance.setMeasuredTimes(polygon, times);
-    }
-
-    function _assertNoStillOpenLogged(Vm.Log[] memory logs) private pure {
-        for (uint256 i = 0; i < logs.length; i++) {
-            assertTrue(logs[i].topics[0] != EventsLib.TicketStillOpen.selector, "a still open answer was taken");
-        }
     }
 
     function _ids(bytes32 one) private pure returns (bytes32[] memory ids) {

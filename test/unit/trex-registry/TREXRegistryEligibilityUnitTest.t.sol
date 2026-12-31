@@ -81,6 +81,21 @@ contract TREXRegistryEligibilityUnitTest is TREXRegistryBaseUnitTest {
         registry.disableEligibilityChecks();
     }
 
+    // ============ eligibilityChecksDisabled() ============
+
+    /// @notice The view follows the switch both ways, so nobody has to rebuild its state from events
+    function test_eligibilityChecksDisabled_FollowsTheSwitch() public {
+        assertFalse(registry.eligibilityChecksDisabled(), "the checks run from deployment");
+
+        vm.prank(deployer);
+        registry.disableEligibilityChecks();
+        assertTrue(registry.eligibilityChecksDisabled(), "the owner turned them off");
+
+        vm.prank(deployer);
+        registry.enableEligibilityChecks();
+        assertFalse(registry.eligibilityChecksDisabled(), "the owner turned them on again");
+    }
+
     // ============ enableEligibilityChecks() ============
 
     function test_enableEligibilityChecks_RevertWhen_NotOwner() public {

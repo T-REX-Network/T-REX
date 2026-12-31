@@ -107,13 +107,17 @@ contract UtilityChecker is IUtilityChecker, AccessManagedOwnableUpgradeable, UUP
     {
         IERC3643 token = IERC3643(_token);
 
-        _freezeStatus = !token.paused();
+        // The pause stops movements between two wallets, never a mint or a burn, which have one side missing.
+        bool isMint = _from == address(0);
+        bool isBurn = _to == address(0);
+        _freezeStatus = isMint || isBurn || !token.paused();
 
         (bool frozen,) = getFreezeStatus(_token, _from, _to, _amount);
         _freezeStatus = _freezeStatus && !frozen;
 
         IERC3643IdentityRegistry ir = token.identityRegistry();
-        _eligibilityStatus = ir.isVerified(_to);
+        // A burn has no recipient to verify.
+        _eligibilityStatus = isBurn || ir.isVerified(_to);
 
         ComplianceCheckDetails[] memory details = getTransferDetails(_token, _from, _to, _amount);
         _complianceStatus = true;
@@ -175,6 +179,8 @@ contract UtilityChecker is IUtilityChecker, AccessManagedOwnableUpgradeable, UUP
         view
         returns (uint256[] memory)
     {
+        if (_eligibilityChecksDisabled(identityRegistry)) return new uint256[](0);
+
         IERC3643ClaimTopicsRegistry topicsRegistry = identityRegistry.topicsRegistry();
         if (address(identity) != address(0)) {
             try ITREXRegistry(address(topicsRegistry)).identityFactory() returns (IIdentityFactory factory) {
@@ -189,6 +195,16 @@ contract UtilityChecker is IUtilityChecker, AccessManagedOwnableUpgradeable, UUP
             } catch { }
         }
         return topicsRegistry.getClaimTopics();
+    }
+
+    /// @dev True while the registry's owner turned the claim checks off: `isVerified` then requires no topic. A plain
+    ///  ERC-3643 registry has no such switch and always checks.
+    function _eligibilityChecksDisabled(IERC3643IdentityRegistry identityRegistry) private view returns (bool) {
+        try ITREXRegistry(address(identityRegistry)).eligibilityChecksDisabled() returns (bool disabled) {
+            return disabled;
+        } catch {
+            return false;
+        }
     }
 
     /// @dev The first two of the three reads of `TREXRegistry._activeIdentityOf`: a wallet the registry agent
@@ -264,7 +280,19 @@ contract UtilityChecker is IUtilityChecker, AccessManagedOwnableUpgradeable, UUP
         view
         returns (bool _frozen, uint256 _availableBalance)
     {
+        // A mint takes from no wallet, and the token mints to a frozen wallet as well.
+        bool isMint = _from == address(0);
+        if (isMint) return (false, type(uint256).max);
+
         IERC3643 token = IERC3643(_token);
+
+        // A burn takes frozen tokens as well, from a frozen wallet too, so only the whole balance limits it.
+        bool isBurn = _to == address(0);
+        if (isBurn) {
+            _availableBalance = token.balanceOf(_from);
+            _frozen = _amount > _availableBalance;
+            return (_frozen, _availableBalance);
+        }
 
         if (token.isFrozen(_from) || token.isFrozen(_to)) {
             _availableBalance = 0;
@@ -281,6 +309,10 @@ contract UtilityChecker is IUtilityChecker, AccessManagedOwnableUpgradeable, UUP
         view
         returns (ComplianceCheckDetails[] memory _details)
     {
+        // The token asks no rule before a burn.
+        bool isBurn = _to == address(0);
+        if (isBurn) return new ComplianceCheckDetails[](0);
+
         IModularCompliance compliance = IModularCompliance(address(IERC3643(_token).compliance()));
         // Only the `TRANSFER_CHECK` modules are consulted, matching what the compliance actually calls. Listing the
         // others would report a pass they never gave.

@@ -126,6 +126,42 @@ contract EligibilityCheckTest is TREXSuiteTest {
         assertFalse(identityRegistry.isVerified(stranger));
     }
 
+    /// @notice While the owner has the eligibility checks off no topic is required, so no topic is reported failing
+    ///         for a wallet `isVerified` accepts; turning them on again brings the failing row back
+    function test_getVerifiedDetails_ReturnsNoRow_WhileTheEligibilityChecksAreDisabled() public {
+        vm.prank(agent);
+        identityRegistry.registerIdentity(charlie, charlieIdentity, 0);
+        vm.prank(deployer);
+        identityRegistry.disableEligibilityChecks();
+
+        (UtilityChecker.EligibilityCheckDetails[] memory rowsWhileDisabled,) =
+            utilityChecker.getVerifiedDetails(address(token), charlie);
+        assertTrue(identityRegistry.isVerified(charlie), "charlie passes without the claim");
+        assertEq(rowsWhileDisabled.length, 0, "no topic is required");
+
+        vm.prank(deployer);
+        identityRegistry.enableEligibilityChecks();
+
+        (UtilityChecker.EligibilityCheckDetails[] memory rowsOnceEnabled,) =
+            utilityChecker.getVerifiedDetails(address(token), charlie);
+        assertFalse(identityRegistry.isVerified(charlie), "the claim is required again");
+        assertEq(rowsOnceEnabled.length, 1);
+        assertFalse(rowsOnceEnabled[0].pass);
+    }
+
+    /// @notice A registry without the switch always checks, so its topics are still reported. The call reverts with no
+    ///         data, exactly as it does on a contract that has no such function.
+    function test_getVerifiedDetails_ReturnsTheRows_WhenTheRegistryHasNoSwitch() public {
+        vm.prank(agent);
+        identityRegistry.registerIdentity(charlie, charlieIdentity, 0);
+        vm.mockCallRevert(address(identityRegistry), abi.encodeCall(identityRegistry.eligibilityChecksDisabled, ()), "");
+
+        (UtilityChecker.EligibilityCheckDetails[] memory rows,) =
+            utilityChecker.getVerifiedDetails(address(token), charlie);
+        assertEq(rows.length, 1);
+        assertFalse(rows[0].pass);
+    }
+
     /// @notice Should return empty result when the identity is registered without topics
     function test_getVerifiedDetails_ReturnsEmpty_WhenNoClaimTopics() public {
         // Register charlie

@@ -74,8 +74,9 @@ import { IModule } from "./IModule.sol";
 /// The rule keeps nothing but its cap. The position and the pending amounts it decides from are the
 /// compliance's own numbers, so it works natively and cross-chain with one function: a native transfer, a
 /// ticket issuance, two tickets racing for the same cap and a late receipt are all the same
-/// question. It needs no preset before binding to a live token, since the compliance already keeps every
-/// position.
+/// question. No position has to be loaded before binding to a live token, since the compliance already keeps
+/// them all. The cap does: until `setMaxBalance` is called every acquisition is refused, so bind with
+/// `addAndSetModule`. An unbind drops the cap, so binding again needs it set again.
 contract MaxBalancePerIdentityModule is AbstractModuleUpgradeable, AccessManagedOwnableUpgradeable {
 
     /// @custom:storage-location erc7201:erc3643.storage.MaxBalancePerIdentityModule

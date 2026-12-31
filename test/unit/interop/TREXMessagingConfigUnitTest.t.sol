@@ -39,7 +39,6 @@
 
 pragma solidity 0.8.30;
 
-import { Vm } from "@forge-std/Vm.sol";
 import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 
@@ -147,14 +146,11 @@ contract TREXMessagingConfigUnitTest is TokenBaseUnitTest {
         vm.startPrank(identityManager);
         token.setReceiptBridge(evmType, evmRef, trustedGateway, awayChainSelector, awayReceiptBridge);
 
-        vm.recordLogs();
+        // ChainRegistered is expected 0 times.
+        vm.expectEmit(false, false, false, false, address(token), 0);
+        emit EventsLib.ChainRegistered(evmChain, evmType, evmRef);
         token.setReceiptBridge(evmType, evmRef, trustedGateway, awayChainSelector, awayReceiptBridge);
         vm.stopPrank();
-
-        Vm.Log[] memory logs = vm.getRecordedLogs();
-        for (uint256 i = 0; i < logs.length; i++) {
-            assertTrue(logs[i].topics[0] != EventsLib.ChainRegistered.selector, "registered again");
-        }
     }
 
     function testSetRouteRevertsOnAnEmptyChainReference() public {

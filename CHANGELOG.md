@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- **Small gaps in what integrators can read.** `ITREXRegistry` gains `eligibilityChecksDisabled()`, so the switch
+  the owner turns no longer has to be rebuilt from events. Its ERC-165 id changes with it, and the token checks that
+  id: upgrade the token and registry implementations together, or `setIdentityRegistry` refuses the registry. `IToken`
+  declares `identityTransfer`, which only the implementation had, and says that binding a wallet to an identity lets
+  that identity's keys spend what the wallet holds. `UtilityChecker` previews a mint and a burn as the token runs them:
+  the pause and a freeze stop neither, and only the balance limits a burn. `getVerifiedDetails` returns no topic row
+  while the eligibility checks are off, matching `isVerified`. A compliance that takes another token emits
+  `TokenUnbound` for the one it replaces.
+
 - **Home Decides: cross-chain moves go through home, as tickets and receipts.** This replaces the validations,
   settlements, parked legs, delegations and recalls described in the entries below. What integrators see:
   - *The four messages, format version 2.* `TICKET` (`TicketMessage`): home lets one move happen on the sender's

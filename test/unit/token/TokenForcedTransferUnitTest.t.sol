@@ -39,7 +39,6 @@
 
 pragma solidity 0.8.30;
 
-import { Vm } from "@forge-std/Vm.sol";
 import { PausableUpgradeable } from "@openzeppelin/contracts-upgradeable/utils/PausableUpgradeable.sol";
 import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import { IERC20Errors } from "@openzeppelin/contracts/interfaces/draft-IERC6093.sol";
@@ -169,26 +168,15 @@ contract TokenTransferUnitTest is TokenBaseUnitTest {
     }
 
     function testTokenForcedTransferEventFollowsTransferImmediately() public {
+        vm.expectEmit(address(token));
+        emit IERC20.Transfer(from, to, transferAmount);
+        vm.expectEmit(address(token));
+        emit EventsLib.ForcedTransfer(agent);
         vm.recordLogs();
         vm.prank(agent);
         token.forcedTransfer(from, to, transferAmount);
 
-        Vm.Log[] memory logs = vm.getRecordedLogs();
-        uint256 forcedIndex = type(uint256).max;
-        for (uint256 i = 0; i < logs.length; i++) {
-            if (logs[i].emitter == address(token) && logs[i].topics[0] == EventsLib.ForcedTransfer.selector) {
-                forcedIndex = i;
-            }
-        }
-        assertTrue(forcedIndex != type(uint256).max && forcedIndex > 0, "ForcedTransfer not emitted");
-        assertEq(address(uint160(uint256(logs[forcedIndex].topics[1]))), agent);
-
-        Vm.Log memory previous = logs[forcedIndex - 1];
-        assertEq(previous.emitter, address(token));
-        assertEq(previous.topics[0], IERC20.Transfer.selector);
-        assertEq(address(uint160(uint256(previous.topics[1]))), from);
-        assertEq(address(uint160(uint256(previous.topics[2]))), to);
-        assertEq(abi.decode(previous.data, (uint256)), transferAmount);
+        assertEq(vm.getRecordedLogs().length, 2, "nothing is emitted between the two");
     }
 
     function testTokenBatchForcedTransferRevertsWhenNotAgent(address caller) public {

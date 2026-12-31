@@ -39,6 +39,8 @@
 
 pragma solidity 0.8.30;
 
+import { Vm } from "@forge-std/Vm.sol";
+
 import { IIdentityFactory } from "@onchain-id/solidity/contracts/factory/IIdentityFactory.sol";
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
@@ -88,9 +90,9 @@ contract IdentityRegistryStorageRemoveIdentityUnitTest is IdentityRegistryStorag
     }
 
     function _assertOnlyIdentityRevoked() private {
-        bytes32[] memory selectors = new bytes32[](1);
-        selectors[0] = EventsLib.IdentityRevoked.selector;
-        _assertLogSelectors(vm.getRecordedLogs(), selectors);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        assertEq(logs.length, 1);
+        assertEq(logs[0].topics[0], EventsLib.IdentityRevoked.selector);
     }
 
 }

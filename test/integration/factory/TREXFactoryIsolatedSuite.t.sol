@@ -58,10 +58,6 @@ import { MockTokenV2 } from "test/integration/mocks/MockTokenV2.sol";
 ///         separate issuer to prove the two modes do not bleed into one another.
 contract TREXFactoryIsolatedSuiteTest is TREXSuiteTest {
 
-    /// @dev Topic-0 of `IsolatedSuiteDeployed(address indexed token, SuiteBeacons beacons)`,
-    ///      used to locate the event inside `vm.getRecordedLogs()`.
-    bytes32 internal immutable ISOLATED_SUITE_DEPLOYED_TOPIC = EventsLib.IsolatedSuiteDeployed.selector;
-
     address public issuer = makeAddr("isolatedIssuer");
 
     function _isolatedTokenDetails(string memory name, string memory symbol)
@@ -104,21 +100,12 @@ contract TREXFactoryIsolatedSuiteTest is TREXSuiteTest {
 
         tokenAddress = trexFactory.getToken(salt);
 
-        for (uint256 i = 0; i < logs.length; i++) {
-            if (
-                logs[i].topics.length >= 2 && logs[i].topics[0] == ISOLATED_SUITE_DEPLOYED_TOPIC
-                    && logs[i].emitter == address(trexFactory)
-            ) {
-                assertEq(
-                    address(uint160(uint256(logs[i].topics[1]))),
-                    tokenAddress,
-                    "IsolatedSuiteDeployed token topic must equal the deployed token address"
-                );
-                beacons = abi.decode(logs[i].data, (ITREXImplementationAuthority.SuiteBeacons));
-                return (tokenAddress, beacons);
-            }
-        }
-        revert("IsolatedSuiteDeployed event not emitted");
+        // The factory emits it last.
+        Vm.Log memory lastLog = logs[logs.length - 1];
+        assertEq(lastLog.emitter, address(trexFactory));
+        assertEq(lastLog.topics[0], EventsLib.IsolatedSuiteDeployed.selector);
+        assertEq(address(uint160(uint256(lastLog.topics[1]))), tokenAddress, "the event names the deployed token");
+        beacons = abi.decode(lastLog.data, (ITREXImplementationAuthority.SuiteBeacons));
     }
 
     /// @notice Behavior: deploying an isolated suite mints 4 fresh beacons owned by the suite's own

@@ -383,6 +383,14 @@ contract ModularCompliance is
         _requireBoundTokenCanLeave();
     }
 
+    /// @dev Reports the token a new one replaces, which leaves without `unbindToken` being called for it.
+    function _bindToken(address token) internal override {
+        address replacedToken = _getTokenBound();
+        bool replacesAnotherToken = replacedToken != address(0) && replacedToken != token;
+        if (replacesAnotherToken) emit TokenUnbound(replacedToken);
+        super._bindToken(token);
+    }
+
     /// @dev Unbinding does not allow the "first bind" path: only the token itself, or the role bound to
     ///  `unbindToken`, and only once the token can leave.
     function _authorizeTokenUnbinding(address token) internal override {

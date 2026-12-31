@@ -371,13 +371,10 @@ contract TREXFactoryAccessManagerTest is TREXSuiteTest {
 
     function _isolatedBeacons() private view returns (ITREXImplementationAuthority.SuiteBeacons memory beacons) {
         Vm.Log[] memory logs = vm.getRecordedLogs();
-        for (uint256 i = 0; i < logs.length; i++) {
-            if (
-                logs[i].emitter == address(trexFactory) && logs[i].topics[0] == EventsLib.IsolatedSuiteDeployed.selector
-            ) {
-                beacons = abi.decode(logs[i].data, (ITREXImplementationAuthority.SuiteBeacons));
-            }
-        }
+        // The factory emits it last.
+        Vm.Log memory lastLog = logs[logs.length - 1];
+        assertEq(lastLog.topics[0], EventsLib.IsolatedSuiteDeployed.selector);
+        beacons = abi.decode(lastLog.data, (ITREXImplementationAuthority.SuiteBeacons));
         assertNotEq(beacons.tokenBeacon, address(0));
     }
 
