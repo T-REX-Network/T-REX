@@ -48,7 +48,7 @@ import { WalletKeyLibCaller } from "../unit/libraries/WalletKeyLibUnitTest.t.sol
 
 /// @title WalletKeyLib property fuzzing
 /// @notice A canonical envelope always keys to its own hash; the same envelope with anything appended never keys;
-///         a wallet keys as a satellite exactly when it is not on this chain.
+///         a wallet keys as an away chain exactly when it is not on this chain.
 contract WalletKeyLibFuzzTest is Test {
 
     WalletKeyLibCaller internal lib;
@@ -57,7 +57,9 @@ contract WalletKeyLibFuzzTest is Test {
         lib = new WalletKeyLibCaller();
     }
 
+    /// @dev Chain id 0 is no EVM chain, so its envelope is not canonical.
     function testFuzz_canonicalEnvelopeKeysToItsHash(address wallet, uint64 chainId) public view {
+        chainId = uint64(bound(chainId, 1, type(uint64).max));
         bytes memory envelope = InteroperableAddress.formatEvmV1(chainId, wallet);
         assertEq(lib.canonicalKey(envelope), keccak256(envelope));
     }
@@ -84,28 +86,27 @@ contract WalletKeyLibFuzzTest is Test {
         lib.canonicalKey(padded);
     }
 
-    function testFuzz_referenceChainDetection(address wallet, uint64 chainId) public {
+    function testFuzz_homeChainDetection(address wallet, uint64 chainId) public {
         vm.assume(wallet != address(0) && chainId > 0);
         vm.chainId(chainId);
-        (bool onReferenceChain, address unwrapped) =
-            lib.isReferenceChain(InteroperableAddress.formatEvmV1(chainId, wallet));
-        assertTrue(onReferenceChain);
+        (bool atHome, address unwrapped) = lib.isOnThisChain(InteroperableAddress.formatEvmV1(chainId, wallet));
+        assertTrue(atHome);
         assertEq(unwrapped, wallet);
 
-        (bool other,) = lib.isReferenceChain(InteroperableAddress.formatEvmV1(uint256(chainId) + 1, wallet));
+        (bool other,) = lib.isOnThisChain(InteroperableAddress.formatEvmV1(uint256(chainId) + 1, wallet));
         assertFalse(other);
     }
 
-    function testFuzz_satelliteKeyRefusesThisChainOnly(address wallet, uint64 chainId, uint64 otherChainId) public {
+    function testFuzz_awayWalletKeyRefusesThisChainOnly(address wallet, uint64 chainId, uint64 otherChainId) public {
         vm.assume(chainId > 0 && otherChainId > 0 && chainId != otherChainId);
         vm.chainId(chainId);
 
         bytes memory home = InteroperableAddress.formatEvmV1(chainId, wallet);
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.NotASatelliteWallet.selector, home));
-        lib.satelliteKey(home);
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.NotAnAwayWallet.selector, home));
+        lib.awayWalletKey(home);
 
         bytes memory away = InteroperableAddress.formatEvmV1(otherChainId, wallet);
-        assertEq(lib.satelliteKey(away), keccak256(away));
+        assertEq(lib.awayWalletKey(away), keccak256(away));
     }
 
 }

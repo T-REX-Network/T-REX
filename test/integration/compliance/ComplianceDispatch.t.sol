@@ -228,10 +228,10 @@ contract ComplianceDispatchTest is InteropSuiteTest {
         assertEq(mc.positionOf(address(bobIdentity)), bobPosition, "the ledger move was undone with the transfer");
     }
 
-    /// @notice An `AFTER` module is not reached at the issuance of a validation: nothing has moved yet, so
+    /// @notice An `AFTER` module is not reached at the issuance of a ticket: nothing has moved yet, so
     ///         there is nothing to tell, and a veto bound there cannot block an issuance.
-    function test_requestTransferValidation_Success_WhenAfterModulesAreNotTold() public {
-        _openEvmChain(token, POLYGON, address(_newTrustedGateway(POLYGON)));
+    function test_askToMove_Success_WhenAfterModulesAreNotTold() public {
+        _openEvmChain(token, POLYGON, address(_newReceiptBridge(POLYGON)));
         bytes memory from = _fundSatelliteWallet(aliceIdentity, alice, POLYGON, makeAccount("aliceSat"), 1000);
         bytes memory to = _linkSatelliteWallet(bobIdentity, POLYGON, makeAccount("bobSat"));
 
@@ -241,7 +241,7 @@ contract ComplianceDispatchTest is InteropSuiteTest {
         veto.setAllow(false);
 
         vm.expectCall(address(veto), abi.encodeWithSelector(IModule.afterTransfer.selector), 0);
-        _requestValidation(address(aliceIdentity), from, to, 10, 100);
+        _requestTicket(address(aliceIdentity), from, to, 10, 100);
     }
 
     function _lastKind() private view returns (uint8 kind) {
@@ -457,11 +457,11 @@ contract ComplianceDispatchTest is InteropSuiteTest {
         assertEq(token.balanceOf(bob), 100);
     }
 
-    // ==== .requestTransferValidation routing Tests ====
+    // ==== .askToMove routing Tests ====
 
     /// @notice Issuance asks every rule for an amount, and touches no tracker: nothing has moved yet.
-    function test_requestTransferValidation_Success_WhenEveryRuleIsAsked() public {
-        _openEvmChain(token, POLYGON, address(_newTrustedGateway(POLYGON)));
+    function test_askToMove_Success_WhenEveryRuleIsAsked() public {
+        _openEvmChain(token, POLYGON, address(_newReceiptBridge(POLYGON)));
         bytes memory from = _delegatedSatelliteWallet(100);
         bytes memory to = _linkSatelliteWallet(bobIdentity, POLYGON, makeAccount("bobOnPolygon"));
 
@@ -483,18 +483,19 @@ contract ComplianceDispatchTest is InteropSuiteTest {
             kind: MovementKindLib.CROSS_CHAIN,
             isIssuance: true,
             spender: "",
-            data: ""
+            // A move between chains names the chain the money leaves.
+            data: abi.encode(polygon)
         });
         vm.expectCall(address(firstRule), abi.encodeCall(IModule.checkTransfer, (expected)), 1);
         vm.expectCall(address(secondRule), abi.encodeCall(IModule.checkTransfer, (expected)), 1);
-        _requestValidation(address(aliceIdentity), from, to, 10, 100);
+        _requestTicket(address(aliceIdentity), from, to, 10, 100);
 
         assertEq(tracker.totalHookCalls(), 0, "no tracker is told: nothing moved yet");
     }
 
     /// @notice A rule that allows less narrows the issued range, and the trackers stay untouched.
-    function test_requestTransferValidation_Success_WhenARuleNarrowsTheRange() public {
-        _openEvmChain(token, POLYGON, address(_newTrustedGateway(POLYGON)));
+    function test_askToMove_Success_WhenARuleNarrowsTheRange() public {
+        _openEvmChain(token, POLYGON, address(_newReceiptBridge(POLYGON)));
         bytes memory from = _delegatedSatelliteWallet(100);
         bytes memory to = _linkSatelliteWallet(bobIdentity, POLYGON, makeAccount("bobOnPolygon"));
 
@@ -503,9 +504,9 @@ contract ComplianceDispatchTest is InteropSuiteTest {
         vm.prank(deployer);
         mc.addModule(address(narrowing));
 
-        bytes32 id = _requestValidation(address(aliceIdentity), from, to, 10, 100);
+        bytes32 id = _requestTicket(address(aliceIdentity), from, to, 10, 100);
 
-        assertEq(mc.validationOf(id).amountMax, 40, "narrowed to what the rule allows");
+        assertEq(mc.ticketOf(id).amountMax, 40, "narrowed to what the rule allows");
         assertEq(tracker.totalHookCalls(), 0);
     }
 
@@ -513,12 +514,12 @@ contract ComplianceDispatchTest is InteropSuiteTest {
         return address(new ModuleProxy(implementation, abi.encodeCall(RecordingModule.initialize, ())));
     }
 
-    /// @dev A satellite wallet for alice holding `amount`, delegated out of the balance minted in `setUp` so the
+    /// @dev An away wallet for alice holding `amount`, delegated out of the balance minted in `setUp` so the
     ///  module counters stay clean.
     function _delegatedSatelliteWallet(uint256 amount) private returns (bytes memory envelope) {
         envelope = _linkSatelliteWallet(aliceIdentity, POLYGON, makeAccount("aliceOnPolygon"));
         vm.prank(agent);
-        TokenLedgerHarness(address(token)).ledgerDelegateOut(alice, envelope, amount);
+        TokenLedgerHarness(address(token)).ledgerMoveOut(alice, envelope, amount);
     }
 
 }
