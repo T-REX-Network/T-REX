@@ -155,9 +155,16 @@ contract TestModule is AbstractModuleUpgradeable {
     }
 
     /**
-     *  @dev Test function to cover onlyBoundCompliance modifier
+     *  @dev Test function to cover onlyBoundCompliance modifier: true once the modifier let the body run
      */
-    function invokeOnlyBoundCompliance(address _compliance) external onlyBoundCompliance(_compliance) { }
+    function invokeOnlyBoundCompliance(address _compliance)
+        external
+        view
+        onlyBoundCompliance(_compliance)
+        returns (bool)
+    {
+        return true;
+    }
 
     /// @dev Upgrade guard: only the upgrade admin may authorize an upgrade.
     function _authorizeUpgrade(address) internal virtual override {

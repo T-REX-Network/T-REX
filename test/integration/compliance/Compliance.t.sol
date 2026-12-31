@@ -55,9 +55,11 @@ import { ModuleProxy } from "contracts/compliance/modular/modules/ModuleProxy.so
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 import { EventsLib } from "contracts/libraries/EventsLib.sol";
 import { RolesLib } from "contracts/libraries/RolesLib.sol";
+import { WalletKeyLib } from "contracts/libraries/WalletKeyLib.sol";
 import { Token } from "contracts/token/Token.sol";
 import { IERC173 } from "contracts/vendor/IERC173.sol";
 
+import { RecordingModule, TrackerOnlyModule } from "../mocks/CapabilityModules.sol";
 import { MockContract } from "../mocks/MockContract.sol";
 import { ModuleNotPnP } from "../mocks/ModuleNotPnP.sol";
 import { TestModule } from "../mocks/TestModule.sol";
@@ -95,6 +97,9 @@ contract ComplianceClaimer {
 
 contract ComplianceTest is TREXSuiteTest {
 
+    uint256 internal constant ALICE_BALANCE = 1000;
+    uint256 internal constant BOB_BALANCE = 500;
+
     ModularCompliance public compliance;
     ModularCompliance public complianceBeta;
 
@@ -127,8 +132,8 @@ contract ComplianceTest is TREXSuiteTest {
         complianceBeta = _deployModularComplianceWithProxy(address(trexImplementationAuthority));
 
         vm.startPrank(agent);
-        token.mint(alice, 1000);
-        token.mint(bob, 500);
+        token.mint(alice, ALICE_BALANCE);
+        token.mint(bob, BOB_BALANCE);
         vm.stopPrank();
     }
 
@@ -527,17 +532,29 @@ contract ComplianceTest is TREXSuiteTest {
     /// @notice Should accept a zero amount, which a token reports for a zero-value movement
     function test_transferred_Succeeds_WhenAmountIsZero() public {
         Token testToken = _setupComplianceBoundToWallet();
+        RecordingModule tracker = _bindATracker();
 
         vm.prank(address(testToken));
         compliance.transferred(alice, bob, 0);
+
+        assertEq(tracker.transferActionCalls(), 1, "the tracker is told about the zero-value transfer");
+        assertEq(tracker.lastAmount(), 0);
+        _assertPositions(ALICE_BALANCE, BOB_BALANCE);
     }
 
-    /// @notice Should update the modules when amount is greater than zero
+    /// @notice Should move the positions and tell every tracker when amount is greater than zero
     function test_transferred_Success_WhenAmountGreaterThanZero() public {
         Token testToken = _setupComplianceBoundToWallet();
+        RecordingModule tracker = _bindATracker();
+        uint256 amount = 10;
 
         vm.prank(address(testToken));
-        compliance.transferred(alice, bob, 10);
+        compliance.transferred(alice, bob, amount);
+
+        assertEq(tracker.transferActionCalls(), 1, "the tracker is told once");
+        assertEq(tracker.totalHookCalls(), 1, "and only about a transfer");
+        assertEq(tracker.lastAmount(), amount);
+        _assertPositions(ALICE_BALANCE - amount, BOB_BALANCE + amount);
     }
 
     // ============================================
@@ -563,29 +580,39 @@ contract ComplianceTest is TREXSuiteTest {
     /// @notice Should accept a zero amount, which a token reports for a zero-value movement
     function test_created_Succeeds_WhenAmountIsZero() public {
         Token testToken = _setupComplianceBoundToWallet();
+        RecordingModule tracker = _bindATracker();
 
         vm.prank(address(testToken));
         compliance.created(bob, 0);
+
+        assertEq(tracker.mintActionCalls(), 1, "the tracker is told about the zero-value mint");
+        assertEq(tracker.lastAmount(), 0);
+        _assertPositions(ALICE_BALANCE, BOB_BALANCE);
     }
 
-    /// @notice Should update the modules when amount is greater than zero
+    /// @notice Should credit the recipient's position when amount is greater than zero
     function test_created_Success_WhenAmountGreaterThanZero() public {
         Token testToken = _setupComplianceBoundToWallet();
+        uint256 amount = 10;
 
         vm.prank(address(testToken));
-        compliance.created(bob, 10);
+        compliance.created(bob, amount);
+
+        _assertPositions(ALICE_BALANCE, BOB_BALANCE + amount);
     }
 
     /// @notice Should call afterTransfer on every bound tracker, with a zero sender side
     function test_created_Success_CallsAfterTransfer() public {
         Token testToken = _setupComplianceBoundToWallet();
-
-        address moduleAddress = _deployTestModuleWithProxy();
-        vm.prank(deployer);
-        compliance.addModule(moduleAddress);
+        RecordingModule firstTracker = _bindATracker();
+        RecordingModule secondTracker = _bindATracker();
+        uint256 amount = 100;
 
         vm.prank(address(testToken));
-        compliance.created(bob, 100);
+        compliance.created(bob, amount);
+
+        _assertToldOnceAboutAMintToBob(firstTracker, amount);
+        _assertToldOnceAboutAMintToBob(secondTracker, amount);
     }
 
     // ============================================
@@ -611,29 +638,39 @@ contract ComplianceTest is TREXSuiteTest {
     /// @notice Should accept a zero amount, which a token reports for a zero-value movement
     function test_destroyed_Succeeds_WhenAmountIsZero() public {
         Token testToken = _setupComplianceBoundToWallet();
+        RecordingModule tracker = _bindATracker();
 
         vm.prank(address(testToken));
         compliance.destroyed(alice, 0);
+
+        assertEq(tracker.burnActionCalls(), 1, "the tracker is told about the zero-value burn");
+        assertEq(tracker.lastAmount(), 0);
+        _assertPositions(ALICE_BALANCE, BOB_BALANCE);
     }
 
-    /// @notice Should update the modules when amount is greater than zero
+    /// @notice Should debit the sender's position when amount is greater than zero
     function test_destroyed_Success_WhenAmountGreaterThanZero() public {
         Token testToken = _setupComplianceBoundToWallet();
+        uint256 amount = 10;
 
         vm.prank(address(testToken));
-        compliance.destroyed(alice, 10);
+        compliance.destroyed(alice, amount);
+
+        _assertPositions(ALICE_BALANCE - amount, BOB_BALANCE);
     }
 
     /// @notice Should call afterTransfer on every bound tracker, with a zero recipient side
     function test_destroyed_Success_CallsAfterTransfer() public {
         Token testToken = _setupComplianceBoundToWallet();
-
-        address moduleAddress = _deployTestModuleWithProxy();
-        vm.prank(deployer);
-        compliance.addModule(moduleAddress);
+        RecordingModule firstTracker = _bindATracker();
+        RecordingModule secondTracker = _bindATracker();
+        uint256 amount = 100;
 
         vm.prank(address(testToken));
-        compliance.destroyed(alice, 100);
+        compliance.destroyed(alice, amount);
+
+        _assertToldOnceAboutABurnFromAlice(firstTracker, amount);
+        _assertToldOnceAboutABurnFromAlice(secondTracker, amount);
     }
 
     // ============================================
@@ -884,6 +921,40 @@ contract ComplianceTest is TREXSuiteTest {
     // ============================================
     // Helper Functions
     // ============================================
+
+    /// @dev A module the compliance tells about every movement, which records what it was told.
+    function _bindATracker() internal returns (RecordingModule tracker) {
+        tracker = RecordingModule(
+            address(new ModuleProxy(address(new TrackerOnlyModule()), abi.encodeCall(RecordingModule.initialize, ())))
+        );
+        vm.prank(deployer);
+        compliance.addModule(address(tracker));
+    }
+
+    function _assertPositions(uint256 alicePosition, uint256 bobPosition) internal view {
+        assertEq(compliance.positionOf(address(aliceIdentity)), alicePosition, "alice's position");
+        assertEq(compliance.positionOf(address(bobIdentity)), bobPosition, "bob's position");
+    }
+
+    function _assertToldOnceAboutAMintToBob(RecordingModule tracker, uint256 amount) internal view {
+        assertEq(tracker.mintActionCalls(), 1, "told once, with a zero sender side");
+        assertEq(tracker.totalHookCalls(), 1, "and about nothing else");
+        assertEq(tracker.lastAmount(), amount);
+        (, address fromIdentity, address toIdentity,, bytes32 toWallet,,,,,,) = tracker.lastContext();
+        assertEq(fromIdentity, address(0), "no sender");
+        assertEq(toIdentity, address(bobIdentity));
+        assertEq(toWallet, WalletKeyLib.walletId(bob));
+    }
+
+    function _assertToldOnceAboutABurnFromAlice(RecordingModule tracker, uint256 amount) internal view {
+        assertEq(tracker.burnActionCalls(), 1, "told once, with a zero recipient side");
+        assertEq(tracker.totalHookCalls(), 1, "and about nothing else");
+        assertEq(tracker.lastAmount(), amount);
+        (, address fromIdentity, address toIdentity, bytes32 fromWallet,,,,,,,) = tracker.lastContext();
+        assertEq(fromIdentity, address(aliceIdentity));
+        assertEq(fromWallet, WalletKeyLib.walletId(alice));
+        assertEq(toIdentity, address(0), "no recipient");
+    }
 
     /// @notice Helper to setup compliance bound to token
     /// @return testToken The deployed token bound to the compliance

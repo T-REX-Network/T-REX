@@ -272,7 +272,9 @@ contract TestModuleTest is TREXSuiteTest {
 
     /// @notice Should succeed when compliance is bound
     function test_onlyBoundCompliance_Success_WhenBound() public {
-        testModule.invokeOnlyBoundCompliance(address(compliance));
+        assertTrue(testModule.isComplianceBound(address(compliance)), "bound in setUp");
+
+        assertTrue(testModule.invokeOnlyBoundCompliance(address(compliance)), "the guarded body ran");
     }
 
     /// @notice Should revert when compliance is not bound

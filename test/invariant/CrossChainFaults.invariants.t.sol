@@ -431,6 +431,35 @@ contract CrossChainFaultsInvariants is DelegationRecallInvariants {
         invariant_MF2_noSatelliteHoldsWhatTheHomeChainDoesNotCount();
     }
 
+    /// @notice The receipt of an executed ticket is late, then the ask for it is too: two faults, so home may cancel.
+    ///  A reorg takes neither back, since the time that passed stays passed.
+    function test_aReorgKeepsTheFaultsOfATicket() public {
+        this.askTicket(0, 0, 1, false);
+        this.finalize();
+        this.relay(gateway.queueLength() - 1);
+        this.awayTokenExecutes(0, 1);
+        bytes32 ticketId = ticketIds[1];
+        assertTrue(executedOnTheAwayToken[ticketId], "executed on the away token");
+
+        // An odd number of seconds: {delay} keeps an even one under ten minutes.
+        uint256 longDelay = MAX_DELAY - 1;
+        this.delay(longDelay);
+        this.askForTheReceipt(0);
+        assertEq(boundCompliance.ticketOf(ticketId).asksForReceipt, 1, "asked for the receipt");
+        this.finalize();
+        this.delay(longDelay);
+        uint256 faultsBefore = faultsOf[ticketId];
+        assertGt(faultsBefore, 1, "the receipt and the ask are late");
+
+        _reorg();
+
+        assertFalse(reorgMissedTheFinalState);
+        assertEq(faultsOf[ticketId], faultsBefore, "the reorg took no fault back");
+        this.cancelTicket(0);
+        assertEq(uint8(boundCompliance.statusOf(ticketId)), uint8(ITickets.TicketStatus.Cancelled));
+        invariant_DR14_noExecutedTicketIsCancelledWithinOneFault();
+    }
+
     /* ----- Private ----- */
 
     function _finalize() internal {
@@ -441,11 +470,28 @@ contract CrossChainFaultsInvariants is DelegationRecallInvariants {
         delete satelliteLog;
     }
 
+    /// @dev A reorg takes back what home did, not the messages lost or late meanwhile: they still count.
+    function _reorg() internal {
+        bytes32[] memory askedTickets = ticketIds;
+        uint256[] memory faultsBefore = _faultsOfEach(askedTickets);
+        _goBackToTheFinalState();
+        for (uint256 i = 0; i < askedTickets.length; i++) {
+            faultsOf[askedTickets[i]] = faultsBefore[i];
+        }
+    }
+
+    function _faultsOfEach(bytes32[] memory askedTickets) internal view returns (uint256[] memory faultsOfEach) {
+        faultsOfEach = new uint256[](askedTickets.length);
+        for (uint256 i = 0; i < askedTickets.length; i++) {
+            faultsOfEach[i] = faultsOf[askedTickets[i]];
+        }
+    }
+
     /// @dev See the contract's notice. Everything that must survive the revert is read before it and written back
     ///  after it. The journal is run again up to the last `finalize`, which leaves the harness's own records as they
     ///  were then, and the state arrived at is compared with the one that was final: a reorg that did not go back, or
     ///  not there, is recorded for MF-0 rather than left to pass unnoticed.
-    function _reorg() internal {
+    function _goBackToTheFinalState() internal {
         bytes[] memory finalTransitions = new bytes[](finalJournalLength);
         for (uint256 i = 0; i < finalTransitions.length; i++) {
             finalTransitions[i] = journal[i];
