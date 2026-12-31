@@ -39,6 +39,9 @@
 
 pragma solidity 0.8.30;
 
+import { Vm } from "@forge-std/Vm.sol";
+
+import { IERC3643Compliance } from "contracts/ERC-3643/IERC3643Compliance.sol";
 import { IComplianceLedger } from "contracts/compliance/modular/IComplianceLedger.sol";
 import { ITickets } from "contracts/compliance/modular/ITickets.sol";
 import { ModularCompliance } from "contracts/compliance/modular/ModularCompliance.sol";
@@ -287,6 +290,36 @@ contract PendingReservationTest is InteropSuiteTest {
 
         assertEq(boundCompliance.getTokenBound(), address(nextToken));
         assertEq(_pendingIn(), 0);
+    }
+
+    /// @notice A token replaced on the compliance never called `unbindToken`, so the bind itself reports that it left.
+    function test_bindToken_EmitsTokenUnbound_ForTheTokenItReplaces() public {
+        Token firstToken = _deployToken("first", "First Token", "FST");
+        Token nextToken = _deployToken("next", "Next Token", "NXT");
+        ModularCompliance firstCompliance = ModularCompliance(address(firstToken.compliance()));
+
+        vm.expectEmit(address(firstCompliance));
+        emit IERC3643Compliance.TokenUnbound(address(firstToken));
+        vm.expectEmit(address(firstCompliance));
+        emit IERC3643Compliance.TokenBound(address(nextToken));
+        vm.prank(deployer);
+        firstCompliance.bindToken(address(nextToken));
+
+        assertEq(firstCompliance.getTokenBound(), address(nextToken));
+    }
+
+    /// @notice Binding the token the compliance already serves replaces nobody, so nothing is reported as leaving.
+    function test_bindToken_EmitsNoTokenUnbound_WhenTheSameTokenIsBoundAgain() public {
+        Token firstToken = _deployToken("first", "First Token", "FST");
+        ModularCompliance firstCompliance = ModularCompliance(address(firstToken.compliance()));
+
+        vm.recordLogs();
+        vm.prank(deployer);
+        firstCompliance.bindToken(address(firstToken));
+
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        assertEq(logs.length, 1, "only the bind is reported");
+        assertEq(logs[0].topics[0], IERC3643Compliance.TokenBound.selector);
     }
 
     /// @dev Brings alice's away chain tokens home and burns them, since the token leaves its compliance only at zero
