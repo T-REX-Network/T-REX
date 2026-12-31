@@ -56,12 +56,12 @@ contract WalletKeyLibCaller {
         return WalletKeyLib.canonicalKey(envelope);
     }
 
-    function satelliteKey(bytes memory envelope) external view returns (bytes32) {
-        return WalletKeyLib.satelliteKey(envelope);
+    function awayWalletKey(bytes memory envelope) external view returns (bytes32) {
+        return WalletKeyLib.awayWalletKey(envelope);
     }
 
-    function isReferenceChain(bytes memory envelope) external view returns (bool, address) {
-        return WalletKeyLib.isReferenceChain(envelope);
+    function isOnThisChain(bytes memory envelope) external view returns (bool, address) {
+        return WalletKeyLib.isOnThisChain(envelope);
     }
 
 }
@@ -185,11 +185,24 @@ contract WalletKeyLibUnitTest is Test {
         lib.canonicalKey(noChain);
     }
 
-    function test_canonicalKey_ChainZeroFormatsAsALoneZeroByte() public view {
+    /// @dev Chain id 0 formats as a lone zero byte, a zero-led chain reference: no EVM chain has it.
+    function test_canonicalKey_RevertWhen_EvmChainIdIsZero() public {
         bytes memory envelope = _evm(0, wallet);
-        (, bytes memory chainReference,) = lib.parse(envelope);
-        assertEq(chainReference, hex"00");
-        assertEq(lib.canonicalKey(envelope), keccak256(envelope));
+        _expectNonCanonical(envelope);
+        lib.canonicalKey(envelope);
+    }
+
+    /// @dev A wallet needs both a chain and an address: a non-EVM envelope with either one empty names no wallet.
+    function test_canonicalKey_RevertWhen_NonEvmChainReferenceIsEmpty() public {
+        bytes memory noChain = InteroperableAddress.formatV1(0x0002, "", hex"aa");
+        _expectNonCanonical(noChain);
+        lib.canonicalKey(noChain);
+    }
+
+    function test_canonicalKey_RevertWhen_NonEvmAddressIsEmpty() public {
+        bytes memory noAddress = InteroperableAddress.formatV1(0x0002, hex"01", "");
+        _expectNonCanonical(noAddress);
+        lib.canonicalKey(noAddress);
     }
 
     function test_canonicalKey_NonEvmChainReferenceMayStartWithZero() public view {
@@ -198,41 +211,41 @@ contract WalletKeyLibUnitTest is Test {
     }
 
     // ------------------------------------------------------------------
-    // satelliteKey
+    // awayWalletKey
     // ------------------------------------------------------------------
 
-    function test_satelliteKey_IsTheCanonicalKeyOnAnotherChain() public view {
+    function test_awayWalletKey_IsTheCanonicalKeyOnAnotherChain() public view {
         bytes memory envelope = _evm(SATELLITE_CHAIN, wallet);
-        assertEq(lib.satelliteKey(envelope), lib.canonicalKey(envelope));
+        assertEq(lib.awayWalletKey(envelope), lib.canonicalKey(envelope));
     }
 
-    function test_satelliteKey_AcceptsANonEvmWallet() public view {
-        assertEq(lib.satelliteKey(_nonEvm()), keccak256(_nonEvm()));
+    function test_awayWalletKey_AcceptsANonEvmWallet() public view {
+        assertEq(lib.awayWalletKey(_nonEvm()), keccak256(_nonEvm()));
     }
 
-    function test_satelliteKey_RevertWhen_WalletIsOnThisChain() public {
+    function test_awayWalletKey_RevertWhen_WalletIsOnThisChain() public {
         bytes memory envelope = _evm(block.chainid, wallet);
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.NotASatelliteWallet.selector, envelope));
-        lib.satelliteKey(envelope);
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.NotAnAwayWallet.selector, envelope));
+        lib.awayWalletKey(envelope);
     }
 
     /// @dev An EVM envelope without an address names no wallet.
-    function test_satelliteKey_RevertWhen_ThisChainWithoutAnAddress() public {
+    function test_awayWalletKey_RevertWhen_ThisChainWithoutAnAddress() public {
         bytes memory envelope = InteroperableAddress.formatEvmV1(block.chainid);
         _expectNonCanonical(envelope);
-        lib.satelliteKey(envelope);
+        lib.awayWalletKey(envelope);
     }
 
-    function test_satelliteKey_RevertWhen_ThisChainZeroAddress() public {
+    function test_awayWalletKey_RevertWhen_ThisChainZeroAddress() public {
         bytes memory envelope = _evm(block.chainid, address(0));
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.NotASatelliteWallet.selector, envelope));
-        lib.satelliteKey(envelope);
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.NotAnAwayWallet.selector, envelope));
+        lib.awayWalletKey(envelope);
     }
 
-    function test_satelliteKey_RevertWhen_PaddedEnvelope() public {
+    function test_awayWalletKey_RevertWhen_PaddedEnvelope() public {
         bytes memory padded = abi.encodePacked(_evm(SATELLITE_CHAIN, wallet), hex"00");
         _expectNonCanonical(padded);
-        lib.satelliteKey(padded);
+        lib.awayWalletKey(padded);
     }
 
     // ------------------------------------------------------------------
@@ -253,37 +266,37 @@ contract WalletKeyLibUnitTest is Test {
     }
 
     // ------------------------------------------------------------------
-    // isReferenceChain
+    // isOnThisChain
     // ------------------------------------------------------------------
 
-    function test_isReferenceChain_TrueOnThisChain() public view {
-        (bool onReferenceChain, address unwrapped) = lib.isReferenceChain(_evm(block.chainid, wallet));
-        assertTrue(onReferenceChain);
+    function test_isOnThisChain_TrueOnThisChain() public view {
+        (bool onThisChain, address unwrapped) = lib.isOnThisChain(_evm(block.chainid, wallet));
+        assertTrue(onThisChain);
         assertEq(unwrapped, wallet);
     }
 
-    function test_isReferenceChain_FalseOnAnotherChainId() public view {
-        (bool onReferenceChain, address unwrapped) = lib.isReferenceChain(_evm(block.chainid + 1, wallet));
-        assertFalse(onReferenceChain);
+    function test_isOnThisChain_FalseOnAnotherChainId() public view {
+        (bool onThisChain, address unwrapped) = lib.isOnThisChain(_evm(block.chainid + 1, wallet));
+        assertFalse(onThisChain);
         assertEq(unwrapped, address(0));
     }
 
-    function test_isReferenceChain_FalseOnNonEvmChainType() public view {
-        (bool onReferenceChain, address unwrapped) = lib.isReferenceChain(_nonEvm());
-        assertFalse(onReferenceChain);
+    function test_isOnThisChain_FalseOnNonEvmChainType() public view {
+        (bool onThisChain, address unwrapped) = lib.isOnThisChain(_nonEvm());
+        assertFalse(onThisChain);
         assertEq(unwrapped, address(0));
     }
 
-    function test_isReferenceChain_RevertWhen_WithoutAnAddress() public {
+    function test_isOnThisChain_RevertWhen_WithoutAnAddress() public {
         bytes memory envelope = InteroperableAddress.formatEvmV1(block.chainid);
         _expectNonCanonical(envelope);
-        lib.isReferenceChain(envelope);
+        lib.isOnThisChain(envelope);
     }
 
-    function test_isReferenceChain_RevertWhen_PaddedEnvelope() public {
+    function test_isOnThisChain_RevertWhen_PaddedEnvelope() public {
         bytes memory padded = abi.encodePacked(_evm(block.chainid, wallet), hex"00");
         _expectNonCanonical(padded);
-        lib.isReferenceChain(padded);
+        lib.isOnThisChain(padded);
     }
 
 }

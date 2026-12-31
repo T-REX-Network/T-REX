@@ -41,11 +41,12 @@ pragma solidity 0.8.30;
 
 import { ERC3643ErrorsLib } from "contracts/ERC-3643/ERC3643ErrorsLib.sol";
 import { IComplianceLedger } from "contracts/compliance/modular/IComplianceLedger.sol";
-import { ITransferValidation } from "contracts/compliance/modular/ITransferValidation.sol";
+import { ITickets } from "contracts/compliance/modular/ITickets.sol";
 import { IModule } from "contracts/compliance/modular/modules/IModule.sol";
 import { MaxBalancePerIdentityModule } from "contracts/compliance/modular/modules/MaxBalancePerIdentityModule.sol";
 import { ModuleProxy } from "contracts/compliance/modular/modules/ModuleProxy.sol";
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
+import { EventsLib } from "contracts/libraries/EventsLib.sol";
 import { Version, VersionLib } from "contracts/libraries/VersionLib.sol";
 import { ITREXImplementationAuthority } from "contracts/proxy/beacon/ITREXImplementationAuthority.sol";
 import { TREXRegistry } from "contracts/registry/implementation/TREXRegistry.sol";
@@ -97,8 +98,8 @@ contract OtherIdentityFactoryStub {
 }
 
 /// @dev The shipped rule, end to end. It is the reference every module author will copy, so it is exercised
-///      through the whole lifecycle: a native transfer, a mint, a burn, an issuance, two validations racing
-///      for the same cap, a discard, a late settlement that breaches, and a relocation between one identity's
+///      through the whole lifecycle: a native transfer, a mint, a burn, an issuance, two tickets racing
+///      for the same cap, a discard, a late receipt that breaches, and a relocation between one identity's
 ///      own wallets. The rule keeps nothing: every number it decides from is the compliance's ledger.
 contract MaxBalancePerIdentityModuleTest is InteropSuiteTest {
 
@@ -111,7 +112,7 @@ contract MaxBalancePerIdentityModuleTest is InteropSuiteTest {
 
     function setUp() public override {
         super.setUp();
-        _openEvmChain(token, POLYGON, address(_newTrustedGateway(POLYGON)));
+        _openEvmChain(token, POLYGON, address(_newReceiptBridge(POLYGON)));
         aliceSat = _fundSatelliteWallet(aliceIdentity, alice, POLYGON, makeAccount("aliceOnPolygon"), BALANCE);
         bobSat = _linkSatelliteWallet(bobIdentity, POLYGON, makeAccount("bobOnPolygon"));
 
@@ -189,7 +190,7 @@ contract MaxBalancePerIdentityModuleTest is InteropSuiteTest {
     }
 
     /// @notice A transfer is narrowed by what the recipient already owns, not by what the sender sends.
-    ///         Charlie is the sender: alice already holds a satellite position from the fixture, and the cap
+    ///         Charlie is the sender: alice already holds an away balance from the fixture, and the cap
     ///         judges the recipient alone.
     function test_transfer_RevertWhen_TheRecipientWouldExceedTheCap() public {
         vm.startPrank(agent);
@@ -286,7 +287,7 @@ contract MaxBalancePerIdentityModuleTest is InteropSuiteTest {
     }
 
     /// @notice Two wallets of one identity: a relocation changes no position, so the cap does not apply.
-    ///         Charlie's second wallet is used, since alice already holds a satellite position here.
+    ///         Charlie's second wallet is used, since alice already holds an away balance here.
     function test_transfer_Success_WhenRelocatingBetweenOwnWallets() public {
         address charlieSecond = makeAddr("charlieSecondWallet");
         vm.startPrank(agent);
@@ -303,74 +304,69 @@ contract MaxBalancePerIdentityModuleTest is InteropSuiteTest {
     // ==== Cross-chain Tests ====
 
     /// @notice An issuance is narrowed to the room left under the cap, with no hook on the module.
-    function test_requestTransferValidation_Success_WhenNarrowedToTheRoomLeft() public {
+    function test_askToMove_Success_WhenNarrowedToTheRoomLeft() public {
         vm.prank(agent);
         token.mint(bob, CAP - 300);
 
         bytes32 id = _issue(10, CAP);
 
-        assertEq(boundCompliance.validationOf(id).amountMax, 300, "narrowed to what is left under the cap");
+        assertEq(boundCompliance.ticketOf(id).amountMax, 300, "narrowed to what is left under the cap");
     }
 
-    /// @notice Two validations racing for one cap: the second sees the first one's reservation, which is the
+    /// @notice Two tickets racing for one cap: the second sees the first one's reservation, which is the
     ///         case a module keeping its own counter used to get wrong.
-    function test_requestTransferValidation_Success_WhenTwoValidationsRaceForTheCap() public {
+    function test_askToMove_Success_WhenTwoTicketsRaceForTheCap() public {
         bytes32 first = _issue(10, 600);
-        assertEq(boundCompliance.validationOf(first).amountMax, 600);
+        assertEq(boundCompliance.ticketOf(first).amountMax, 600);
 
         bytes32 second = _issue(10, 600);
 
-        assertEq(boundCompliance.validationOf(second).amountMax, 400, "the cap is shared, not doubled");
+        assertEq(boundCompliance.ticketOf(second).amountMax, 400, "the cap is shared, not doubled");
         assertEq(_ledger().pendingInOf(address(bobIdentity)), CAP);
     }
 
-    /// @notice A discard gives the room back, so the next validation gets the whole cap again.
-    function test_discardExpiredValidations_Success_WhenTheRoomComesBack() public {
+    /// @notice A cancel gives the room back, so the next ticket gets the whole cap again.
+    function test_cancelTickets_Success_WhenTheRoomComesBack() public {
         bytes32 id = _issue(10, CAP);
-        vm.warp(block.timestamp + VALIDITY_WINDOW + POLYGON_WINDOW + 1);
-        bytes32[] memory ids = new bytes32[](1);
-        ids[0] = id;
-        vm.prank(keeper);
-        boundCompliance.discardExpiredValidations(ids);
+        _cancelUnanswered(id, bobSat, "");
 
-        assertEq(boundCompliance.validationOf(_issue(10, CAP)).amountMax, CAP);
+        assertEq(boundCompliance.ticketOf(_issue(10, CAP)).amountMax, CAP);
     }
 
-    /// @notice A settlement turns the reservation into a position, and the rule narrows against it afterwards.
-    function test_handleSettlement_Success_WhenTheExecutedAmountBecomesAPosition() public {
-        ERC7786GatewayMock gateway = ERC7786GatewayMock(token.routeFor(polygon));
+    /// @notice A receipt turns the reservation into a position, and the rule narrows against it afterwards.
+    function test_receiveReceipt_Success_WhenTheExecutedAmountBecomesAPosition() public {
+        ERC7786GatewayMock gateway = ERC7786GatewayMock(token.receiptBridgeFor(polygon));
         bytes32 id = _issue(10, 600);
 
-        gateway.relay(_liteSettles(gateway, token, _settlement(id, aliceSat, bobSat, 400)));
+        gateway.relay(_liteSendsReceipt(gateway, token, _receipt(id, aliceSat, bobSat, 400)));
 
         assertEq(_position(address(bobIdentity)), 400);
         assertEq(_ledger().pendingInOf(address(bobIdentity)), 0);
-        assertEq(boundCompliance.validationOf(_issue(10, CAP)).amountMax, 600, "the rest of the cap is free");
+        assertEq(boundCompliance.ticketOf(_issue(10, CAP)).amountMax, 600, "the rest of the cap is free");
     }
 
-    /// @notice A late settlement above what the rule allows now is applied and reported, pausing that chain.
-    function test_handleSettlement_Success_WhenALateSettlementBreachesTheCap() public {
-        ERC7786GatewayMock gateway = ERC7786GatewayMock(token.routeFor(polygon));
+    /// @notice A late receipt above what the rule allows now is applied and announced; nothing stops by itself.
+    function test_receiveReceipt_Success_WhenALateReceiptBreachesTheCap() public {
+        ERC7786GatewayMock gateway = ERC7786GatewayMock(token.receiptBridgeFor(polygon));
         bytes32 late = _issue(10, CAP);
-        vm.warp(block.timestamp + VALIDITY_WINDOW + POLYGON_WINDOW + 1);
-        bytes32[] memory ids = new bytes32[](1);
-        ids[0] = late;
-        vm.prank(keeper);
-        boundCompliance.discardExpiredValidations(ids);
+        _cancelUnanswered(late, bobSat, "");
 
         _issue(10, CAP);
 
-        gateway.relay(_liteSettles(gateway, token, _settlement(late, aliceSat, bobSat, CAP)));
+        uint256 lateReceipt = _liteSendsReceipt(gateway, token, _receipt(late, aliceSat, bobSat, CAP));
+        vm.expectEmit(true, true, false, true, address(boundCompliance));
+        emit EventsLib.MoveBreachedRule(late, polygon, CAP);
+        gateway.relay(lateReceipt);
 
         assertEq(_position(address(bobIdentity)), CAP, "applied regardless: the satellite already executed it");
-        assertTrue(boundCompliance.isIssuancePaused(polygon), "the origin chain stopped issuing");
-        assertEq(uint8(boundCompliance.statusOf(late)), uint8(ITransferValidation.ValidationStatus.LateReconciled));
+        assertFalse(boundCompliance.isAwayChainBlocked(polygon), "the away chain is not blocked");
+        assertEq(uint8(boundCompliance.statusOf(late)), uint8(ITickets.TicketStatus.Done));
     }
 
     // ==== Helpers ====
 
     function _issue(uint256 min, uint256 max) private returns (bytes32) {
-        return _requestValidation(address(aliceIdentity), aliceSat, bobSat, min, max);
+        return _requestTicket(address(aliceIdentity), aliceSat, bobSat, min, max);
     }
 
     function _ledger() private view returns (IComplianceLedger) {

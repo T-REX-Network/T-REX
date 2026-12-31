@@ -3,18 +3,20 @@
 A compliance module is a rule about who may hold or move a token. This page is everything you need to
 write one.
 
-## The four numbers the compliance keeps
+## What the compliance keeps
 
-The token knows balances per wallet. One investor holds several wallets, here and on satellite chains,
-and every rule about distribution asks about the investor, not the wallet. So the compliance keeps four
+The token knows balances per wallet. One investor holds several wallets, here and on away chains,
+and every rule about distribution asks about the investor, not the wallet. So the compliance keeps these
 numbers itself, from the hooks the token already calls, and modules read them instead of rebuilding them:
 
 | View on the compliance | What it means |
 |---|---|
-| `positionOf(identity)` | what the identity owns in total: free, frozen and bridged, over every linked wallet |
-| `pendingInOf(identity)` | what open cross-chain validations promise to it |
-| `pendingOutOf(identity)` | what open cross-chain validations promise out of it |
-| `pendingOutOfWallet(walletKey)` | what open validations may still draw from one satellite wallet |
+| `positionOf(identity)` | what the identity owns in total: free, frozen, away and on hold, over every linked wallet |
+| `pendingInOf(identity)` | what open cross-chain tickets promise to it, and the money on hold on its way to it |
+| `pendingOutOf(identity)` | what open cross-chain tickets promise out of it, and the money on hold on its way from it to someone else, which `positionOf` still counts |
+| `onHoldForwardOf(chainKey)` | money that left that away chain toward a receiver on another chain and is on hold, not done yet |
+| `reservedFromOf(chainKey)` | what the tickets open on that away chain reserve, at their maximum |
+| `ownerOf(wallet)` | the identity the ledger credited a native wallet to |
 
 They are declared in `IComplianceLedger`. Nothing outside the compliance writes them. A movement between
 two wallets of one identity changes none of them: relocating your own tokens is not a change of ownership.
@@ -30,16 +32,18 @@ is the notice: it is told once the ledger moved, and that is where a module coun
 
 | Type | Method | When | Sees |
 |---|---|---|---|
-| `TRANSFER_CHECK` | `checkTransfer(ctx)` view | before a transfer or a mint, and when a cross-chain validation is issued | the ledger before the move |
-| `SPENDER` | `checkSpender(ctx)` view | before an allowance is spent in `transferFrom`, and when a validation names a spender | who executes |
+| `TRANSFER_CHECK` | `checkTransfer(ctx)` view | before a transfer or a mint, and when a ticket is issued | the ledger before the move |
+| `SPENDER` | `checkSpender(ctx)` view | before an allowance is spent in `transferFrom`, and when a ticket names a spender | who executes |
 | `AFTER` | `afterTransfer(ctx)` | after the tokens moved and the positions were updated | the ledger after the move |
 
 A module may name any combination. It inherits `AbstractModuleUpgradeable`, which answers every question
 neutrally, and overrides only the methods its types cover.
 
 The order on a native movement is: `canTransfer` asks the `TRANSFER_CHECK` modules; the token moves the balances and
-calls the compliance; the compliance moves the positions and tells the `AFTER` modules. A settlement asks
-nobody and tells the `AFTER` modules once the positions moved. The issuance of a validation asks `TRANSFER_CHECK`
+calls the compliance; the compliance moves the positions and tells the `AFTER` modules. A receipt tells the
+`AFTER` modules once the positions moved. It asks the `TRANSFER_CHECK` modules again only where home still decides:
+whether the second half of a move to another chain goes to the receiver or back to the sender, and, announced with
+`MoveBreachedRule` and never refused, a move inside one away chain. The issuance of a ticket asks `TRANSFER_CHECK`
 and `SPENDER` only: nothing moves there.
 
 Which to pick. A bound on how much may move is a `TRANSFER_CHECK`: it returns a number, so it narrows a cross-chain
@@ -50,7 +54,7 @@ recorded is `TRANSFER_CHECK` plus `AFTER` on the same storage. A fact about the 
 minus it.
 
 An `AFTER` veto refuses a native transfer and a mint, nothing else. `afterTransfer` also runs where a revert
-is no veto: on a settlement, where the satellite already executed, so the revert leaves the delivery
+is no veto: on a receipt, where the away chain already executed, so the revert leaves the delivery
 undeliverable until `forceRemoveModule` drops the module, and with it the veto on every movement; on a
 forced transfer and a recovery, which are the agent's override, usually the movement that has to get
 through; and on a burn, which only an agent can call, so a revert there blocks a redemption the same way.
@@ -64,7 +68,7 @@ A `TRANSFER_CHECK` module answers one question: what is the largest amount you a
 limit, `0` means refused. The compliance keeps the smallest answer over the bound rules.
 
 That one answer serves both worlds. On a native transfer the amount must be at most the minimum. On a
-cross-chain issuance, where the satellite will later execute some amount inside a range, the range is
+cross-chain issuance, where the away chain will later execute some amount inside a range, the range is
 narrowed to that same minimum. There is no second function for the cross-chain case and no range to
 reason about.
 
@@ -89,9 +93,9 @@ struct TransferContext {
     uint256 amountMin;      // equal to amountMax on a native movement
     uint256 amountMax;      // the amount that moved, or the requested maximum on an issuance
     uint8   kind;           // a MovementKindLib constant: TRANSFER, MINT, BURN, FORCED_TRANSFER, RECOVERY, CROSS_CHAIN, DELEGATION, RECALL; never zero
-    bool    isIssuance;     // true while a cross-chain validation is being issued
+    bool    isIssuance;     // true while a ticket is being issued
     bytes   spender;        // ERC-7930 envelope of who executes on the sender's behalf, empty otherwise
-    bytes   data;           // empty today; room for a later compliance to say more without a selector change
+    bytes   data;           // abi.encode(bytes32 fromChainKey) on a move between chains, empty on a native one
 }
 ```
 
@@ -104,21 +108,23 @@ a forced transfer always moves the position between identities, and a recovery d
 belongs to another identity, so a holder count or a per-identity tracker records both. No rule is ever
 asked about those two, so a `TRANSFER_CHECK` module only ever sees `TRANSFER`, `MINT` and `CROSS_CHAIN`.
 
-`DELEGATION` is a holder moving native balance onto a satellite wallet of the same identity, reported with
-`fromWallet == toWallet`, both the native wallet, and no rule asked: location changes, ownership does not, and the
-position does not move. A tracker of the investor's own activity leaves it out like `FORCED_TRANSFER` and
-`RECOVERY`; a holder count sees no change of ownership.
+`DELEGATION` is a home wallet's move out to an away wallet of the same identity, told once when the move is done,
+with the real `fromWallet` and `toWallet`. Only the location changes, so no position moves, and a tracker of the
+investor's own activity leaves it out. A home wallet's move out to another identity is a `CROSS_CHAIN`, the kind the
+rules were asked about at the ask: what a module limits there, it also counts when the move is done. `data` names the
+chain the move left, for a module that needs to know the tokens left home.
 
-`RECALL` is the way back, a recall answered by a satellite's burn proof: the exact inverse of a `DELEGATION`, so a
-module that debited the out-leg has the in-leg to credit. `fromWallet` and `toWallet` are both the native wallet
-the credit landed on, as on the way out; the position does not move, and no rule is asked. Before the credit lands
-the token calls `syncOwner(nativeWallet)`, which settles who owns that wallet: an empty wallet the registry
-relinked takes its new owner, a funded one is refused until the registry names the owner the ledger credited. The
-credit is already counted in that identity's position as a bridged one, so nothing else moves. The `RECALL` is
-reported after the mint, through `agentTransferred` like the `DELEGATION`, with both identities the owner that
-sync settled on. The mint itself goes through no hook, so a module never sees a plain `MINT` of tokens it saw
-leave as a `DELEGATION`. A tracker of the investor's own activity leaves it out; a module keeping its own record
-of native balances credits it, and needs no reseed after a round trip.
+`RECALL` is the way back, an agent's bring home answered by the away token's receipt: the inverse of a `DELEGATION`,
+so a module that debited the out-leg has the in-leg to credit. `fromWallet` and `toWallet` are both the home wallet
+the credit landed on; the position does not move, and no rule is asked. The credit lands only on a home wallet still
+linked to the bring home's identity and verified; an empty one whose ledger record names an earlier owner takes that
+identity. A funded one the ledger counts under another identity is not credited: what was burned goes back to the
+away wallet by a `MOVE_OUT`, as for a wallet no longer the identity's (see the last sentence). The credit is already
+counted in that identity's position as an away one, so nothing else moves. The compliance tells the `RECALL` once
+the mint is done, with both identities the bring home's. The mint itself goes through no hook, so a module never
+sees a plain `MINT` of tokens it saw leave as a `DELEGATION`. A tracker of the investor's own activity leaves it
+out; a module keeping its own record of native balances credits it, and needs no reseed after a round trip. A bring
+home whose home wallet is no longer the identity's is sent back to the away wallet and tells nobody.
 
 `kind` is a number and not an enum, on purpose. Solidity range-checks an enum when it decodes calldata, so a
 module compiled against today's kinds would revert on a kind added later and block every movement of that
@@ -134,15 +140,20 @@ leaves it out, the way it leaves out `FORCED_TRANSFER` and `RECOVERY`. A tracker
 change of ownership, a holder count for instance, records it like any other movement. Write that choice
 in the module; never let it fall out of a `switch` with no default.
 
-`data` is empty and reserved. The struct is a parameter of every module function, so it is part of their
-selectors: a field added once modules are deployed changes the selectors and breaks every one of them. A
+`data` is room for what the struct does not carry. The struct is a parameter of every module function, so it is part
+of their selectors: a field added once modules are deployed changes the selectors and breaks every one of them. A
 new fact goes in `data` instead. The compliance that fills it documents the shape, an `abi.encode`d tuple,
 and only ever appends to that tuple, so a module that decodes the prefix it knows keeps working when a
 later fact is added behind it. A module decodes `data` only when it knows which compliance filled it, and
 ignores it otherwise.
 
-A `SPENDER` module answers about `ctx.spender`, a wallet on this chain or on a satellite, so one
-policy covers `transferFrom` here and a validation a satellite operator will execute. The shipped
+`ModularCompliance` fills it on every move between chains, at the ask, when the rules are asked again and when the
+move is done: `abi.encode(bytes32 fromChainKey)`, the key of the chain the money leaves (`MessageTypesLib.chainKey`),
+home's own key for a home wallet's move out. The wallet keys cannot say it: an away wallet's key is a hash of its
+envelope. A native movement leaves `data` empty.
+
+A `SPENDER` module answers about `ctx.spender`, a wallet on this chain or on an away chain, so one
+policy covers `transferFrom` here and a ticket an away operator will execute. The shipped
 `SpenderVerificationModule` asks the registry whether that wallet is eligible; `SpenderWhitelistModule`
 keeps an allowlist of wallets by their canonical key.
 
@@ -164,46 +175,70 @@ investor's holdings across every asset for instance, or the rule may be computed
 result in a later transaction, through its decryption callback. `checkTransfer` is a view and cannot wait, so
 the compliance has a waiting state for cross-chain requests, and a module of type `APPROVAL` decides them.
 
-While an `APPROVAL` module is bound (one at most), `requestTransferValidation` does everything it does today,
-resolving the route, narrowing the range by every rule and reserving it, but records the validation as
-`AwaitingApproval` instead of issuing it. Nothing is signed and nothing is sent. The module is told through
-`approvalRequested`. The request's `expiry`, the validity window from now, is both the deadline for the answer
-and, once issued, the satellite's deadline: the time spent waiting comes out of the time to execute, so the
-rules are never older than one validity window when the satellite executes.
+While an `APPROVAL` module is bound (one at most), `askToMove` does everything it does today,
+resolving the route, checking that the chain its first message goes to is open (`ChainNotOpen`), narrowing the
+range by every rule and reserving it, but records the ticket as
+`WaitingForApproval` instead of issuing it. Nothing is signed and nothing is sent. The module is told through
+`approvalRequested`. A ticket that waits for an approver always travels the receipt bridge, at full finality: a home
+reorg short of finality could otherwise drop the approver's answer after the away token executed the ticket. The
+request's `validUntil`, the receipt bridge's validity window from now, is the deadline for the answer and the
+away chain's deadline: the time spent waiting comes out of the time to execute, so the rules are never older than one
+validity window when the away chain executes. The first send of an away wallet's ticket has no deadline of its own; a home
+wallet's move out must be sent before its valid until, since home itself executes it (`TicketExpired`). The approvers' answer time is not measured on
+chain: the receipt bridge's validity window is sized off chain to cover it.
 
-Only the module answers, with `answerApproval(bytes32 validationId, approvedMax)`, before the deadline. An approval
-lowers the maximum when the answer is lower, releases the difference and sends the legs; no rule runs again,
-since every rule ran and the room was reserved at the request, but the chains are checked again, as one may
-have been paused while the request waited. An answer below the requested minimum is a refusal, which releases
-the reservation and ends the validation `Discarded`. A request nobody answered is discarded past its deadline
-with `discardExpiredValidations`, by anyone, since nothing was sent for it; `statusOf` reads it `Expired` from
-then on. A settlement for a validation that was never sent (still waiting, refused or unanswered) halts the
-token, as one for an id never taken does: no satellite could have executed it.
+Only the module answers, with `answerApproval(bytes32 ticketId, approvedMax)`, before the deadline. An approval
+lowers the maximum when the answer is lower, releases the difference and opens the ticket; no rule runs again,
+since every rule ran and the room was reserved at the request. Nothing is sent by the answer: anyone makes the
+first send with `sendTicket(ticketId, to, spender)`, and that send checks the token
+and the chain again, as either may have been stopped while the request waited, and a receiver's other away chain
+only for a block. A zero answer is a refusal,
+which releases the reservation and ends the ticket `Cancelled`; any other answer must lie inside
+`[amountMin, amountMax]`, or it reverts with `EmptyAmountRange`. A request nobody answered is cancelled past its
+deadline with `cancelTickets`, by anyone, since nothing was sent for it, unless a receipt for it waits and can be
+applied now (`ApplyWaitingReceiptFirst`): anyone applies it first with `applyWaitingReceipt`. An approved ticket
+from an away wallet is cancelled only once an ask for its receipt went unanswered, as any open ticket: a first send
+made at or after `waitingEndsAt` is that ask. An approved move from a home wallet that nobody sent has no ask and
+nothing out for it, so it is cancelled past its deadline as an unanswered request is: its holder may have spent or
+frozen the tokens, and the first send would then never go out.
+A receipt for a ticket that was never sent (still waiting, approved and not sent, refused or
+unanswered) answers no copy home sent: it is put on hold with no destination and reversed, never applied as the
+ticket's move. Home's own copy is the only honest one of an approved ticket: a first-half receipt on any other ask
+block hash breaks its terms and blocks its away chain. Neither stops the token.
 
 Because the request reserves while it waits, two waiting requests cannot jointly break a rule that reads the
-ledger: the second one sees the first one's pending amount, as it would see an issued validation's.
+ledger: the second one sees the first one's pending amount, as it would see an issued ticket's.
 
-Unbinding the module turns new requests back into immediate issuances; the OWNER of the compliance can do it if
-the approvers stop answering. Requests already waiting keep waiting until their deadline, then are discarded.
+An `APPROVAL` module is bound, removed or filed again only while new tickets are paused for the whole token
+(`setNewTicketsPaused(0, true)`, otherwise `NewTicketsNotPaused`): whether a ticket waits for an approver is written at its ask, and a
+change inside a home block a reorg drops would leave one fork's ticket waiting and the other's not. A suite deployed
+with an `APPROVAL` module among its first modules binds it all the same: no ask exists before the compliance is set
+up, so `init` pauses new tickets while it adds its modules and runs them again after. A module change
+does not wait for open tickets: `addModule`, `addAndSetModule`, `removeModule`, `resyncModuleTypes` and
+`callModuleFunction` run while tickets are open, since a ticket keeps what was decided at its ask. Only unbinding
+the compliance from its token waits: it is refused with `StillWaitingForTickets` while the reserved total is above zero,
+and before `latestStopWaitingAt`, the latest `stopWaitingAt` of any ticket, since a new compliance would meet a late
+receipt with no record. Unbinding the module turns new requests
+back into immediate issuances; the OWNER of the compliance can do it if the approvers stop answering, and the
+requests left waiting are cancelled past their deadline.
 
 `AsyncApprovalModule` is the `APPROVAL` module that ships:
 
 - The compliance owner lists the approvers with `setApprovers`, through `addAndSetModule` or
   `callModuleFunction`. An approver is any address: an institution's backend key, a multisig, or a contract.
-- They answer in that order, on the validation id, with `approveValidation(compliance, id, amountMax)` or
-  `refuseValidation(compliance, id)`. They cannot change the recipient or the spender, or widen the range: the
+- They answer in that order, on the ticket id, with `approveTicket(compliance, id, amountMax)` or
+  `refuseTicket(compliance, id)`. They cannot change the recipient or the spender, or widen the range: the
   lowest maximum approved is the one issued, and the first refusal refuses at once.
 - The last approval only records the request as fully approved. Anyone then calls `finalize(compliance, id)`,
-  which answers the compliance and pays for sending the legs. An approver answering from a callback therefore
-  never reverts on a paused chain, nor carries the cost of the issuance, and a failed `finalize` can be tried
-  again before the deadline.
+  which answers the compliance; anyone then sends the ticket with `sendTicket`. An approver answering from a
+  callback therefore never reverts on a paused chain, nor carries the cost of a send.
 - An approver contract is told in the same transaction, through `IAsyncApprover.approvalAsked`, when its turn
   comes. An FHE rule starts its computation there and answers from its decryption callback, with no trusted
   party in between. Telling is best effort: an approver that does not implement it reads `ApprovalRequested`.
 - A relocation between one identity's own wallets changes no position, so the module approves it at once,
   inside the request, and asks nobody.
 - Setting a new approver list stops the requests already waiting, since what was approved so far was approved
-  under the old list. They are discarded at their deadline.
+  under the old list. They are cancelled at their deadline.
 - Native transfers cannot wait, since the investor executes them in one call. Any approver can store an approval
   of one exact transfer (sender, recipient, amount) with an expiry, under an `approvalId` of its own, so a
   decision delivered twice approves one transfer. Ids are kept per approver, so two approvers never block each
@@ -215,7 +250,7 @@ the approvers stop answering. Requests already waiting keep waiting until their 
 
 Limits, stated plainly:
 
-- **The approvers gate every cross-chain movement.** If they stop answering, requests are discarded at their
+- **The approvers gate every cross-chain movement.** If they stop answering, requests are cancelled at their
   deadline, and only unbinding the module restores immediate issuance.
 - **A native transfer passes on one approver's approval,** while a cross-chain request needs all of them in
   order. With a backend and an FHE rule listed, the backend alone approves native transfers, and the FHE rule
@@ -223,6 +258,33 @@ Limits, stated plainly:
 - **Mints are not judged**, being the issuer's own action, though they move holdings like a transfer does. An
   issuer whose rule covers total holdings checks it before minting.
 - **Forced transfers, recoveries and relocations** between one identity's native wallets are not judged either.
+
+## A limit per away chain
+
+The caps on the ticket bridge bound what a home reorg can cost. They do not bound a hostile away token, which can
+still report a move made on a home block that was dropped. `AwayChainVolumeModule` bounds what one away chain can
+make leave in a window, per compliance:
+
+- The compliance owner sets a limit per away chain with `setVolumeLimit(chainKey, limitPerWindow, window)`, through
+  `addAndSetModule` or `callModuleFunction`, at any time, open tickets included. Home's own key is refused
+  (`NotAnAwayChain`). The window is in seconds and must be positive (`ZeroDuration`); a new length also moves the end of the window running
+  now. `VolumeLimitSet` says so; `volumeLimitOf(compliance, chainKey)` reads it. To lift a limit, set
+  `type(uint256).max`. A chain with no limit set is neither limited nor counted.
+- `checkTransfer` reads the chain the money leaves from `data` and answers the room left on it in the current window,
+  less the money on hold forward from it (`onHoldForwardOf(chainKey)` on the compliance: money that left the chain
+  toward a receiver on another chain, not done yet) and less what the tickets open there reserve
+  (`reservedFromOf(chainKey)`, at their `amountMax`): the ask is narrowed to it, and refused once nothing is left. So is home's decision for a second half: a move whose
+  chain is full by then goes back to its sender. A native movement carries no chain and is never limited.
+- `afterTransfer` counts a move once, when it is done, on the chain it left. A window starts at the first move counted
+  on the chain, or the first one after the last window ended, and the next window opens the chain again.
+
+Limits, stated plainly:
+
+- **Open tickets count at their maximum.** Tickets open at the same time share one room, so what is open, on hold
+  forward and done in a window never passes the limit, a relocation aside.
+- **A relocation is counted but never narrowed.** The rules are not asked about a move between one identity's own
+  wallets, so it passes whatever the room, and fills the room of the moves after it.
+- **Counting starts at binding,** and for a chain at its first limit. An unbind discards the limits and the counts.
 
 ## Two rules a module must follow
 
@@ -254,7 +316,7 @@ function moduleTypes() external pure returns (ModuleType[] memory types) {
 ```
 
 No burn is limited, no relocation between one identity's wallets is limited, and the same nine lines
-cover a native transfer, an issuance, two validations racing for the same cap and a late settlement.
+cover a native transfer, an issuance, two tickets racing for the same cap and a late receipt.
 `MaxBalancePerIdentityModule.t.sol` exercises exactly that list.
 
 ## The compliance follows its token from the first mint

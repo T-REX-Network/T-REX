@@ -126,10 +126,9 @@ contract DomainsTest is Test {
 
     /// @dev The namespaces the cross-chain layer adds on top of the suite. Both follow the same
     ///  lowercase `erc3643.storage.` rule as every T-REX namespace above.
-    function test_transferValidationNamespace() public pure {
+    function test_ticketsNamespace() public pure {
         assertEq(
-            Utils.erc7201("erc3643.storage.TransferValidation"),
-            0x518dcda4927033bd42da8dd6047b92b4a950cebbc5bdd8461a5e9bb9c0545400
+            Utils.erc7201("erc3643.storage.Tickets"), 0x80943493bbde4896761d4d5e7135b52c400e1b6ab8364b201399f8019ba12800
         );
     }
 
@@ -151,6 +150,13 @@ contract DomainsTest is Test {
         assertEq(
             Utils.erc7201("erc3643.storage.AsyncApprovalModule"),
             0x8e132769c339aa4b7063edecd97a34a6fcabe204f7e6adaf81c9a125d1e53f00
+        );
+    }
+
+    function test_awayChainVolumeModuleNamespace() public pure {
+        assertEq(
+            Utils.erc7201("erc3643.storage.AwayChainVolumeModule"),
+            0xb91230f40bfbf5e88d4161ddd9c599e4be5ec7192a71e0a5199f484e731ea200
         );
     }
 
