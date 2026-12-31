@@ -39,7 +39,6 @@
 
 pragma solidity 0.8.30;
 
-import { Vm } from "@forge-std/Vm.sol";
 import { IIdentityFactory } from "@onchain-id/solidity/contracts/factory/IIdentityFactory.sol";
 
 import { PausableUpgradeable } from "@openzeppelin/contracts-upgradeable/utils/PausableUpgradeable.sol";
@@ -141,13 +140,12 @@ contract TicketReceiptTest is InteropSuiteTest {
         assertFalse(registry.isWalletVerified(bobSat), "bob's away wallet is no longer verified");
 
         uint256 index = _liteSendsReceipt(polygonGateway, token, _receipt(id, aliceSat, bobSat, 95));
-        vm.recordLogs();
+
+        // MoveBreachedRule is expected 0 times.
+        vm.expectEmit(false, false, false, false, address(boundCompliance), 0);
+        emit EventsLib.MoveBreachedRule(id, polygon, 0);
         polygonGateway.relay(index);
 
-        Vm.Log[] memory logs = vm.getRecordedLogs();
-        for (uint256 i = 0; i < logs.length; i++) {
-            assertTrue(logs[i].topics[0] != EventsLib.MoveBreachedRule.selector, "no module rule was broken");
-        }
         assertEq(uint8(boundCompliance.statusOf(id)), uint8(ITickets.TicketStatus.Done));
         assertEq(token.awayBalanceOf(aliceSat), BALANCE - 95);
         assertEq(token.awayBalanceOf(bobSat), 95, "what moved on the away chain is what home records");

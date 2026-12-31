@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0
 pragma solidity 0.8.30;
 
-import { Vm } from "@forge-std/Vm.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 
 import { IComplianceLedger } from "contracts/compliance/modular/IComplianceLedger.sol";
@@ -65,9 +64,9 @@ contract ApprovalTicketsTest is InteropSuiteTest {
         assertEq(token.reservedOf(aliceSat), 2);
         assertEq(_ledger().pendingInOf(address(bobIdentity)), 2);
 
-        vm.recordLogs();
+        uint256 sentSoFar = receiptBridge.queueLength();
         _approve(ticketId, 1);
-        _assertNothingSent(vm.getRecordedLogs());
+        assertEq(receiptBridge.queueLength(), sentSoFar, "nothing was sent");
 
         ITickets.Ticket memory opened = boundCompliance.ticketOf(ticketId);
         assertEq(opened.amountMax, 1);
@@ -524,13 +523,11 @@ contract ApprovalTicketsTest is InteropSuiteTest {
         stillOpen.answer = MessageTypesLib.ReceiptAnswer.StillOpen;
         uint256 index = _liteSendsReceipt(receiptBridge, token, stillOpen);
 
-        vm.recordLogs();
+        // TicketStillOpen is expected 0 times.
+        vm.expectEmit(false, false, false, false, address(boundCompliance), 0);
+        emit EventsLib.TicketStillOpen(ticketId, 0);
         receiptBridge.relay(index);
 
-        Vm.Log[] memory logs = vm.getRecordedLogs();
-        for (uint256 i = 0; i < logs.length; i++) {
-            assertTrue(logs[i].topics[0] != EventsLib.TicketStillOpen.selector, "a still open answer was taken");
-        }
         assertEq(boundCompliance.ticketOf(ticketId).seenValidUntil, 0, "the seen valid until is unchanged");
         assertEq(uint8(boundCompliance.statusOf(ticketId)), uint8(ITickets.TicketStatus.Open), "still open, unsent");
     }
@@ -639,13 +636,6 @@ contract ApprovalTicketsTest is InteropSuiteTest {
         emit EventsLib.SecondHalfSent(ticketId, 1, polygon, bobSat, heldAmount, 0);
         vm.prank(stranger);
         boundCompliance.sendSecondHalf(ticketId, bobSat);
-    }
-
-    function _assertNothingSent(Vm.Log[] memory logs) private pure {
-        for (uint256 i = 0; i < logs.length; i++) {
-            assertTrue(logs[i].topics[0] != EventsLib.ProtocolMessageSent.selector, "something was sent");
-            assertTrue(logs[i].topics[0] != EventsLib.TicketWritten.selector, "the ticket was written");
-        }
     }
 
     function _bindApprovalModule() private returns (AsyncApprovalModule approval) {

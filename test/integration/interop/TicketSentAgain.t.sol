@@ -39,8 +39,6 @@
 
 pragma solidity 0.8.30;
 
-import { Vm } from "@forge-std/Vm.sol";
-
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 import { ITickets } from "contracts/compliance/modular/ITickets.sol";
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
@@ -88,7 +86,9 @@ contract TicketSentAgainTest is InteropSuiteTest {
     ///         one's payload, announced, and the pair pinned at the first send is not pinned again.
     function test_sendTicket_asksForTheReceipt_withTheCopyHomeSent() public {
         vm.warp(firstAskDueAt);
-        vm.recordLogs();
+        // HalfPinned is expected 0 times.
+        vm.expectEmit(false, false, false, false, address(token), 0);
+        emit EventsLib.HalfPinned(id, polygon, address(polygonGateway));
         vm.expectEmit(true, false, false, true, address(boundCompliance));
         emit EventsLib.ReceiptAsked(id, 1);
         vm.prank(stranger);
@@ -97,7 +97,6 @@ contract TicketSentAgainTest is InteropSuiteTest {
         assertEq(polygonGateway.queueLength(), 2);
         assertEq(polygonGateway.queuedMessage(1).payload, polygonGateway.queuedMessage(0).payload);
         assertEq(_pinnedBridgeOf(id), address(polygonGateway));
-        _assertNotPinnedAgain();
         assertEq(uint8(boundCompliance.statusOf(id)), uint8(ITickets.TicketStatus.Open));
         assertEq(boundCompliance.ticketOf(id).asksForReceipt, 1);
         assertEq(boundCompliance.ticketOf(id).lastSentAt, firstAskDueAt);
@@ -232,13 +231,6 @@ contract TicketSentAgainTest is InteropSuiteTest {
 
         assertEq(polygonGateway.queueLength(), 2);
         assertEq(replacement.queueLength(), 0);
-    }
-
-    function _assertNotPinnedAgain() private {
-        Vm.Log[] memory logs = vm.getRecordedLogs();
-        for (uint256 i = 0; i < logs.length; i++) {
-            assertTrue(logs[i].topics[0] != EventsLib.HalfPinned.selector, "the route was pinned again");
-        }
     }
 
 }

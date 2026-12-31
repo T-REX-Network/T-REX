@@ -39,7 +39,6 @@
 
 pragma solidity 0.8.30;
 
-import { Vm } from "@forge-std/Vm.sol";
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
 import { PausableUpgradeable } from "@openzeppelin/contracts-upgradeable/utils/PausableUpgradeable.sol";
 import { IERC20Errors } from "@openzeppelin/contracts/interfaces/draft-IERC6093.sol";
@@ -184,15 +183,11 @@ contract TokenIdentityTransferUnitTest is TokenBaseUnitTest {
     }
 
     function testTokenIdentityTransferEmitsNoApproval() public {
-        vm.recordLogs();
+        // Approval is expected 0 times.
+        vm.expectEmit(false, false, false, false, address(token), 0);
+        emit IERC20.Approval(from, identity, 0);
         vm.prank(identity);
         token.identityTransfer(from, to, transferAmount);
-
-        bytes32 approvalTopic = IERC20.Approval.selector;
-        Vm.Log[] memory logs = vm.getRecordedLogs();
-        for (uint256 i = 0; i < logs.length; i++) {
-            assertTrue(logs[i].topics[0] != approvalTopic);
-        }
     }
 
     /* ----- Full _update path ----- */

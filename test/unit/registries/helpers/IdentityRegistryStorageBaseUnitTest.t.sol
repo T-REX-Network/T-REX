@@ -95,14 +95,6 @@ abstract contract IdentityRegistryStorageBaseUnitTest is AccessManagerHelper {
         );
     }
 
-    /// @dev Asserts the recorded logs are exactly these event selectors, in order.
-    function _assertLogSelectors(Vm.Log[] memory logs, bytes32[] memory selectors) internal pure {
-        assertEq(logs.length, selectors.length);
-        for (uint256 i = 0; i < selectors.length; i++) {
-            assertEq(logs[i].topics[0], selectors[i]);
-        }
-    }
-
     function _account(address _wallet) internal view returns (bytes memory) {
         return InteroperableAddress.formatEvmV1(block.chainid, _wallet);
     }

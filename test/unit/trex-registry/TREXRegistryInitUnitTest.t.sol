@@ -39,11 +39,12 @@
 
 pragma solidity ^0.8.30;
 
-import { Vm } from "@forge-std/Vm.sol";
 import { ERC1967Proxy } from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import { Initializable } from "@openzeppelin/contracts/proxy/utils/Initializable.sol";
 
+import { IERC3643IdentityRegistry } from "contracts/ERC-3643/IERC3643IdentityRegistry.sol";
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
+import { EventsLib } from "contracts/libraries/EventsLib.sol";
 import { TREXRegistry } from "contracts/registry/implementation/TREXRegistry.sol";
 
 import { TREXRegistryBaseUnitTest } from "./helpers/TREXRegistryBaseUnitTest.t.sol";
@@ -92,7 +93,16 @@ contract TREXRegistryInitUnitTest is TREXRegistryBaseUnitTest {
     function test_init_EmitsExpectedEventsAndWiresState() public {
         TREXRegistry impl = new TREXRegistry(address(idFactory));
 
-        vm.recordLogs();
+        address registryAddress = vm.computeCreateAddress(address(this), vm.getNonce(address(this)));
+
+        vm.expectEmit(registryAddress);
+        emit IERC3643IdentityRegistry.IdentityStorageSet(address(identityRegistryStorage));
+        vm.expectEmit(registryAddress);
+        emit IERC3643IdentityRegistry.ClaimTopicsRegistrySet(registryAddress);
+        vm.expectEmit(registryAddress);
+        emit IERC3643IdentityRegistry.TrustedIssuersRegistrySet(registryAddress);
+        vm.expectEmit(registryAddress);
+        emit EventsLib.EligibilityChecksEnabled();
         TREXRegistry newRegistry = TREXRegistry(
             address(
                 new ERC1967Proxy(
@@ -114,37 +124,6 @@ contract TREXRegistryInitUnitTest is TREXRegistryBaseUnitTest {
         assertEq(address(newRegistry.identityStorage()), address(identityRegistryStorage));
         assertEq(address(newRegistry.topicsRegistry()), address(newRegistry));
         assertEq(address(newRegistry.issuersRegistry()), address(newRegistry));
-
-        Vm.Log[] memory entries = vm.getRecordedLogs();
-        bytes32 sigClaimTopicsRegistrySet = keccak256("ClaimTopicsRegistrySet(address)");
-        bytes32 sigTrustedIssuersRegistrySet = keccak256("TrustedIssuersRegistrySet(address)");
-        bytes32 sigIdentityStorageSet = keccak256("IdentityStorageSet(address)");
-        bytes32 sigEligibilityChecksEnabled = keccak256("EligibilityChecksEnabled()");
-
-        bool sawCTR;
-        bool sawTIR;
-        bool sawIRS;
-        bool sawEligibility;
-        for (uint256 i = 0; i < entries.length; i++) {
-            if (entries[i].emitter != address(newRegistry)) continue;
-            bytes32 topic0 = entries[i].topics[0];
-            if (topic0 == sigClaimTopicsRegistrySet) {
-                sawCTR = true;
-                assertEq(address(uint160(uint256(entries[i].topics[1]))), address(newRegistry));
-            } else if (topic0 == sigTrustedIssuersRegistrySet) {
-                sawTIR = true;
-                assertEq(address(uint160(uint256(entries[i].topics[1]))), address(newRegistry));
-            } else if (topic0 == sigIdentityStorageSet) {
-                sawIRS = true;
-                assertEq(address(uint160(uint256(entries[i].topics[1]))), address(identityRegistryStorage));
-            } else if (topic0 == sigEligibilityChecksEnabled) {
-                sawEligibility = true;
-            }
-        }
-        assertTrue(sawCTR, "ClaimTopicsRegistrySet missing");
-        assertTrue(sawTIR, "TrustedIssuersRegistrySet missing");
-        assertTrue(sawIRS, "IdentityStorageSet missing");
-        assertTrue(sawEligibility, "EligibilityChecksEnabled missing");
     }
 
 }
