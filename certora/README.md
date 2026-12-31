@@ -5,7 +5,7 @@ properties exercised by the Foundry fuzz/invariant suite and the manual review, 
 inputs rather than sampled ones.
 
 > **Status: adapted to this branch; harnesses compile, prover not yet run here.** The three harnesses compile
-> cleanly under `solc 0.8.30` (this branch's pinned compiler). The CVL specs were re-pointed at this branch's
+> cleanly under `solc 0.8.31` (this branch's pinned compiler). The CVL specs were re-pointed at this branch's
 > contract surface — the removed ERC-2771 / default-allowance entry points and the renamed AccessManager roles
 > are no longer referenced (see "Adaptations" below). A full prover run was **not** completed in this
 > environment: the available `CERTORAKEY` was rejected by the Certora cloud (`Invalid key or key is missing`),

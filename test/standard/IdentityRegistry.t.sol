@@ -40,9 +40,15 @@
 pragma solidity 0.8.31;
 
 import { Test } from "@forge-std/Test.sol";
+import { IClaimIssuer } from "@onchain-id/solidity/contracts/interface/IClaimIssuer.sol";
+import { IERC735 } from "@onchain-id/solidity/contracts/interface/IERC735.sol";
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
-
-import { IERC3643Identity, IERC3643IdentityRegistry } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
+import { Structs } from "@onchain-id/solidity/contracts/storage/Structs.sol";
+import {
+    IERC3643ClaimIssuer,
+    IERC3643Identity,
+    IERC3643IdentityRegistry
+} from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { ERC3643ErrorsLib } from "contracts/libraries/ERC3643ErrorsLib.sol";
 
 import {
@@ -106,6 +112,32 @@ contract IdentityRegistryBaseTest is Test {
 
     function test_contains_IsFalseForUnknownInvestor() public view {
         assertFalse(registry.contains(investor));
+    }
+
+    /// @dev A required topic is satisfied by the claim of an issuer trusted for it, and only while that issuer
+    ///  confirms the claim.
+    function test_isVerified_FollowsTheTrustedIssuersAnswer() public {
+        uint256 topic = 1;
+        address issuer = makeAddr("issuer");
+        vm.etch(issuer, hex"00");
+        uint256[] memory topics = new uint256[](1);
+        topics[0] = topic;
+        topicsRegistry.addClaimTopic(topic);
+        issuersRegistry.addTrustedIssuer(IERC3643ClaimIssuer(issuer), topics);
+        registry.registerIdentity(investor, IERC3643Identity(address(identity)), COUNTRY);
+
+        Structs.ClaimData memory data;
+        vm.mockCall(
+            address(identity),
+            abi.encodeCall(IERC735.getClaim, (keccak256(abi.encode(issuer, topic)))),
+            abi.encode(topic, uint256(1), issuer, bytes(""), data, "")
+        );
+        bytes memory isClaimValidCall = abi.encodeCall(IClaimIssuer.isClaimValid, (identity, topic, "", data));
+        vm.mockCall(issuer, isClaimValidCall, abi.encode(true));
+        assertTrue(registry.isVerified(investor), "the issuer confirms the claim");
+
+        vm.mockCall(issuer, isClaimValidCall, abi.encode(false));
+        assertFalse(registry.isVerified(investor), "the issuer no longer confirms it");
     }
 
     function test_batchRegisterIdentity_RegistersEveryEntry() public {
