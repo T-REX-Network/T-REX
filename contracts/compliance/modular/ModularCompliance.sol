@@ -117,6 +117,14 @@ contract ModularCompliance is
         _disableInitializers();
     }
 
+    /// @notice Sets up the compliance behind its beacon proxy. Called once, by the factory.
+    /// @dev The factory passes the address the token will be deployed at, so the token starts out bound. Reverts with
+    ///  `ZeroAddress` when the token or the access manager is zero, and with `InvalidCompliancePattern` when there are
+    ///  more settings than modules.
+    /// @param tokenAddress The token this compliance serves.
+    /// @param accessManagerAddress The AccessManager that authorizes the restricted functions.
+    /// @param modules The modules to bind, in order.
+    /// @param moduleSettings Encoded calls run through the module at the same index; may be shorter than `modules`.
     function init(
         address tokenAddress,
         address accessManagerAddress,

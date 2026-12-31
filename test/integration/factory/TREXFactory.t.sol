@@ -1194,8 +1194,8 @@ contract TREXFactoryTest is TREXSuiteTest {
         assertEq(trexFactory.getImplementationAuthority(), address(newIA), "Implementation Authority should be updated");
     }
 
-    function test_deployTREXSuite_RevertWhen_CREATE2Fails() public {
-        // Deploy test factory that invoke the internal functon _deploy
+    function test_deploy_RevertWhen_TheBytecodeIsEmpty() public {
+        // A factory whose internal deployment can be called directly
         TestTREXFactory testFactory = new TestTREXFactory(
             address(trexImplementationAuthority),
             address(idFactory),
@@ -1203,11 +1203,8 @@ contract TREXFactoryTest is TREXSuiteTest {
             address(platformManager)
         );
 
-        // Use empty bytecode so the CREATE2 will return address(0)
-        bytes memory emptyBytecode = new bytes(0);
-
-        vm.expectRevert(); // Should revert from the assembly revert(0, 0) because CREATE2 will return address(0) so the extcodesize(address(0)) = 0
-        testFactory.testDeploy("test-salt-empty", emptyBytecode);
+        vm.expectRevert(Create3.Create3EmptyBytecode.selector);
+        testFactory.deployForTest("test-salt-empty", new bytes(0));
     }
 
     // ============ setIdFactory() Tests ============

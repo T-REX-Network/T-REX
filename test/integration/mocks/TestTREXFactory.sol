@@ -51,13 +51,9 @@ contract TestTREXFactory is TREXFactory {
         address accessManager_
     ) TREXFactory(implementationAuthority_, idFactory_, trustedGatewayRegistry_, accessManager_) { }
 
-    /// @notice Exposes _deploy for testing
-    /// Note: _deploy is private in TREXFactory, so we can't expose it directly
-    /// This function is kept for compatibility but may need to be removed or refactored
-    function testDeploy(string memory, bytes memory) external pure returns (address) {
-        // Parameters are unused as function always reverts
-        revert("_deploy is private and cannot be exposed");
+    /// @notice Runs the factory's own CREATE3 deployment on the given bytecode
+    function deployForTest(string memory salt, bytes memory bytecode) external returns (address) {
+        return _deploy(salt, "test contract", bytecode);
     }
 
 }
-
