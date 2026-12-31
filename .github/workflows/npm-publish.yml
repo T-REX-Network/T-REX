@@ -14,9 +14,11 @@ jobs:
       HUSKY: 0
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Install Foundry
-        uses: foundry-rs/foundry-toolchain@v1
+        uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1
         with:
           version: stable
 
@@ -30,8 +32,20 @@ jobs:
       - name: Install dependencies
         run: forge soldeer install
 
+      # A release tag can point at any commit, so the tests run here again before anything is published.
+      - name: Run tests
+        run: forge test
+
+      # The package ships `out/`. Only `contracts/` and what it imports is built, so that no test mock with a real
+      # interface ends up in it; `forge clean` drops what the tests above left there.
       - name: Build contracts
-        run: forge build
+        run: |
+          forge clean
+          forge build contracts
+          if find out -path 'out/*.t.sol/*' -o -path 'out/*Mock*' -o -path 'out/*.s.sol/*' | grep .; then
+            echo "Test or script artifacts would be published"
+            exit 1
+          fi
 
       - name: Set version from release tag
         run: npm version "${TAG#v}" --no-git-tag-version --allow-same-version --ignore-scripts
