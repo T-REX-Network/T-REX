@@ -28,7 +28,7 @@ T-REX policy, not a gap upstream.
 |---|---|---|
 | Admin check | `_checkAdmin()` with no selector | Checks the caller's role for the called function; a batch is checked against its single-item function |
 | Forced transfer and recovery while paused | Allowed | Revert with `EnforcedPause` |
-| Reentrancy | No guard | `nonReentrant` on every balance change, forced transfer and recovery |
+| Reentrancy | No guard | `nonReentrant` on every transfer, mint, burn, forced transfer and recovery |
 | Freeze above the free balance | Clamped silently | Reverts with `ERC20InsufficientBalance` |
 | Unfreeze above the frozen amount | Panics on underflow | Reverts with `AmountAboveFrozenTokens` |
 | Recovery | Checks the lost wallet's identity, then moves | `TokenRecoveryLib` policy: registers the new wallet before moving tokens, so compliance sees both ends resolve to the same identity (#70) |
@@ -37,6 +37,7 @@ T-REX policy, not a gap upstream.
 | Forced transfer: event | `Transfer` only | Also emits `ForcedTransfer(agent)` |
 | Recovery: new wallet's country | Copies `investorCountry(lost)` | Registers the new wallet with country 0, because T-REX stores none |
 | Recovery: lost wallet | Always deleted | Deleted only when it is registered in this registry's own storage |
+| Recovery: address freeze | Moved to the new wallet, the lost one is unfrozen | The lost wallet is always left frozen, since one bound only through the IdentityFactory stays verified; the new wallet is frozen only if the lost one already was |
 | Recovery of an empty wallet | Allowed | Reverts with `NoTokenToRecover` |
 
 ## Behaviour that changed with the swap
@@ -47,7 +48,7 @@ different error, an extra event, or a different ERC-165 answer.
 | Path | Before | After |
 |---|---|---|
 | Transfer, mint, forced transfer or recovery to an unverified wallet | `UnverifiedIdentity()` | `ERC3643UnverifiedRecipient(to)` |
-| Transfer from or to a frozen wallet, `delegateOut` from a frozen wallet | `FrozenWallet(account)` | `ERC3643FrozenWallet(account)`; the recipient is checked first |
+| Transfer from or to a frozen wallet, move out or cross-chain ask from a frozen home wallet | `FrozenWallet(account)` | `ERC3643FrozenWallet(account)`; the recipient is checked first |
 | Forced transfer from the zero address | Reverted with `ERC20InsufficientBalance` when the amount was above 0 | `ERC20InvalidSender(address(0))` for any amount |
 | Forced transfer to the zero address | `UnverifiedIdentity()` | `ERC3643UnverifiedRecipient(address(0))`, from the registry check that runs first; `ERC20InvalidReceiver(address(0))` only with a registry that verifies the zero address |
 | Transfer above the free balance, within the balance | `ERC20InsufficientBalance(from, free, value)` | `ERC3643InsufficientUnfrozenBalance(from, value, free)` |
@@ -93,7 +94,7 @@ old identity-storage address, silently disabling eligibility checks.
 
 | Contract | Before | After |
 |---|---|---|
-| Token | `token.storage.main` | `openzeppelin.storage.ERC3643` for standard state (first `erc3643.storage.ERC3643Token`, renamed by #237), `erc3643.storage.TREXToken` for `decimals` and the bridged ledger; name and symbol live in the ERC-20 base |
+| Token | `token.storage.main` | `openzeppelin.storage.ERC3643` for standard state (first `erc3643.storage.ERC3643Token`, renamed by #237), `erc3643.storage.TREXToken` for `decimals` and the away ledger; name and symbol live in the ERC-20 base |
 | IdentityRegistryStorage | `ERC3643.storage.IdentityRegistryStorage` | `openzeppelin.storage.ERC3643IdentityRegistryStorage` (first `erc3643.storage.IdentityRegistryStorage`, renamed by #237) |
 | TREXRegistry | `erc3643.storage.TREXRegistry` | `erc3643.storage.TREXEligibility` |
 | ModularCompliance | `ERC3643.storage.ModularCompliance` | `erc3643.storage.TREXCompliance` |

@@ -564,7 +564,7 @@ contract Token is
         // The lost wallet's frozen amount is read above, before the move auto-unfreezes and zeroes it.
         _forceUpdate(lostWallet, newWallet, investorTokens);
         if (frozenTokens > 0) _freezePartialTokens(newWallet, frozenTokens);
-        _moveAddressFrozen(lostWallet, newWallet);
+        _freezeTheLostWallet(lostWallet, newWallet);
 
         _reportAgentMovement(lostWallet, newWallet, investorTokens, MovementKindLib.RECOVERY);
 
@@ -604,12 +604,16 @@ contract Token is
         ERC20Upgradeable._update(from, to, amount);
     }
 
-    /// @dev Carries the lost wallet's frozen flag onto the new wallet, leaving a new wallet that is frozen already
-    ///  as it is. The token is recorded as the actor in both events.
-    function _moveAddressFrozen(address lostWallet, address newWallet) private {
-        if (!isFrozen(lostWallet)) return;
-        _setAddressFrozen(lostWallet, false, address(this));
-        if (!isFrozen(newWallet)) _setAddressFrozen(newWallet, true, address(this));
+    /// @dev Leaves the lost wallet frozen after every recovery, and gives the new wallet only a freeze the lost one
+    ///  already had. A lost wallet bound only through the IdentityFactory is not deleted by recovery and stays
+    ///  verified, so left unfrozen it would still be a working wallet for whoever holds its key. The token is recorded
+    ///  as the actor in both events.
+    function _freezeTheLostWallet(address lostWallet, address newWallet) private {
+        bool lostWalletWasFrozen = isFrozen(lostWallet);
+        if (!lostWalletWasFrozen) _setAddressFrozen(lostWallet, true, address(this));
+
+        bool newWalletNeedsTheFreeze = lostWalletWasFrozen && !isFrozen(newWallet);
+        if (newWalletNeedsTheFreeze) _setAddressFrozen(newWallet, true, address(this));
     }
 
     /// @inheritdoc TREXMessaging

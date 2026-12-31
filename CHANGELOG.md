@@ -854,14 +854,14 @@ All notable changes to this project will be documented in this file.
   `@openzeppelin/contracts/interfaces/IERC3643.sol`. `contracts/ERC-3643/` is deleted: the five bases
   OpenZeppelin does not ship move to `contracts/registry/base/` and `contracts/compliance/base/`, and their
   errors to `contracts/libraries/ERC3643ErrorsLib.sol`. The compiler is solc 0.8.31 with EVM `osaka`, which
-  5.8 needs. The token's standard state moves to OpenZeppelin's namespace `openzeppelin.storage.ERC3643`,
-  same field order, so earlier proxies must be redeployed. `Token` keeps T-REX's per-function admin check,
+  5.8 needs. The token's standard state stays in the namespace `openzeppelin.storage.ERC3643`, with the same
+  field order. `Token` keeps T-REX's per-function admin check,
   the pause on forced transfers and recovery, the reentrancy guard, the named freeze and unfreeze errors and
   its recovery order. Paths the base now runs revert with OpenZeppelin's errors: `ERC3643UnverifiedRecipient`,
   `ERC3643FrozenWallet`, `ERC3643InsufficientUnfrozenBalance`, `ERC3643ComplianceViolation`,
   `ERC3643InvalidArrayLength`, and `ERC3643MissingIdentityRegistry` / `ERC3643MissingCompliance` for a zero
-  address. Forced transfer, recovery and `delegateOut` use the same `ERC3643UnverifiedRecipient` and
-  `ERC3643FrozenWallet`. A forced transfer from the zero address reverts with `ERC20InvalidSender` as in the base;
+  address. Forced transfer and recovery use the same `ERC3643UnverifiedRecipient`, and an ask from a frozen home
+  wallet the same `ERC3643FrozenWallet`, which `ITickets` declares in place of `FrozenWallet`. A forced transfer from the zero address reverts with `ERC20InvalidSender` as in the base;
   one to the zero address is refused by the registry check with `ERC3643UnverifiedRecipient`, and with
   `ERC20InvalidReceiver` if a registry verified it. `ErrorsLib` drops `ComplianceNotFollowed`, `FrozenWallet` and
   `UnverifiedIdentity`. `init` also emits `IdentityRegistryAdded`. The ERC-165 IDs follow OpenZeppelin's interfaces:
@@ -923,6 +923,14 @@ All notable changes to this project will be documented in this file.
   ASSET binding can be neither revoked nor moved, so the setter only accepts the identity the token already
   has. Moving a token to a new identity is no longer possible.
 
+- **Every recovery leaves the lost wallet frozen.** `recoveryAddress` copied the lost wallet's address freeze onto the
+  new wallet and lifted it from the lost one. Since the IdentityFactory fallback, a lost wallet bound only through
+  the factory is not deleted by recovery and stays verified, so whoever held its key had an unfrozen wallet
+  that could receive and move tokens as the investor. `Token` now freezes the
+  lost wallet on every recovery, whether or not the agent froze it first; the new wallet is frozen only if the lost
+  one already was. The agent lifts the freeze with `setAddressFrozen` when the wallet should be used again.
+  Recovery now emits `AddressFrozen(lostWallet, true, token)` when the lost wallet was not frozen, and never
+  `AddressFrozen(lostWallet, false, token)`.
 - **Recovery checks that the named investor owns the lost wallet.** `recoveryAddress` took the investor's
   identity from the agent and never compared it with the lost wallet's owner. An agent could name another
   identity: the tokens landed in a new wallet registered to it, skipping the destination check a forced
