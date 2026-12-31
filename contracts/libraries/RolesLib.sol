@@ -82,7 +82,7 @@ library RolesLib {
         IRS_BINDER,
         IRS_WRITER,
         COMPLIANCE_MANAGER,
-        VALIDATION_KEEPER
+        AWAY_CHAIN_ATTESTER
     }
 
     // ---- Platform roles: factory, implementation authority and identity factory governance ----
