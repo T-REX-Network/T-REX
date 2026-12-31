@@ -39,6 +39,7 @@
 
 pragma solidity 0.8.30;
 
+import { Vm } from "@forge-std/Vm.sol";
 import { IIdentityFactory } from "@onchain-id/solidity/contracts/factory/IIdentityFactory.sol";
 
 import { PausableUpgradeable } from "@openzeppelin/contracts-upgradeable/utils/PausableUpgradeable.sol";
@@ -55,6 +56,7 @@ import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 import { EventsLib } from "contracts/libraries/EventsLib.sol";
 import { MessageTypesLib } from "contracts/libraries/MessageTypesLib.sol";
 import { WalletKeyLib } from "contracts/libraries/WalletKeyLib.sol";
+import { ITREXRegistry } from "contracts/registry/interface/ITREXRegistry.sol";
 import { InteropSuiteTest } from "test/integration/helpers/InteropSuiteTest.sol";
 import { CappedRecipientModule, RecordingModule } from "test/integration/mocks/CapabilityModules.sol";
 import { ERC7786GatewayMock } from "test/integration/mocks/ERC7786GatewayMock.sol";
@@ -128,6 +130,44 @@ contract TicketReceiptTest is InteropSuiteTest {
         assertEq(state.moved, 95);
         assertFalse(token.paused());
         assertTrue(token.messageReceived(address(polygonGateway), polygonGateway.receiveIdFor(index)));
+    }
+
+    /// @notice A move inside one away chain already happened when its receipt lands, so a receiver revoked meanwhile
+    ///         keeps what it got, and neither the chain nor the token stops.
+    function test_receiveReceipt_appliesTheMove_whenTheReceiverWasRevokedAfterASameChainMove() public {
+        bytes32 id = _issue(aliceSat, bobSat, 90, 100);
+        _revokeWallet(bobIdentity, bobSat);
+        ITREXRegistry registry = ITREXRegistry(address(token.identityRegistry()));
+        assertFalse(registry.isWalletVerified(bobSat), "bob's away wallet is no longer verified");
+
+        uint256 index = _liteSendsReceipt(polygonGateway, token, _receipt(id, aliceSat, bobSat, 95));
+        vm.recordLogs();
+        polygonGateway.relay(index);
+
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        for (uint256 i = 0; i < logs.length; i++) {
+            assertTrue(logs[i].topics[0] != EventsLib.MoveBreachedRule.selector, "no module rule was broken");
+        }
+        assertEq(uint8(boundCompliance.statusOf(id)), uint8(ITickets.TicketStatus.Done));
+        assertEq(token.awayBalanceOf(aliceSat), BALANCE - 95);
+        assertEq(token.awayBalanceOf(bobSat), 95, "what moved on the away chain is what home records");
+        assertFalse(boundCompliance.isAwayChainBlocked(polygon));
+        assertFalse(token.paused());
+    }
+
+    /// @notice A freeze stops what leaves a wallet, never what a finished move brings to it.
+    function test_receiveReceipt_mintsToAHomeReceiver_frozenAfterTheAsk() public {
+        bytes32 id = _issue(aliceSat, nativeBob, 90, 100);
+        uint256 bobBalanceBefore = token.balanceOf(bob);
+        vm.prank(agent);
+        token.setAddressFrozen(bob, true);
+
+        polygonGateway.relay(_liteSendsReceipt(polygonGateway, token, _receipt(id, aliceSat, nativeBob, 95)));
+
+        assertEq(uint8(boundCompliance.statusOf(id)), uint8(ITickets.TicketStatus.Done));
+        assertEq(token.balanceOf(bob), bobBalanceBefore + 95);
+        assertEq(token.awayBalanceOf(aliceSat), BALANCE - 95);
+        assertTrue(token.isFrozen(bob), "the tokens arrive frozen");
     }
 
     /// @notice An away sender toward a native wallet settles with one leg from the sender's chain, crediting

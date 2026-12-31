@@ -464,6 +464,16 @@ gateway.
 | receipt bridge removed, `removeReceiptBridge` | every send toward one chain and every message from it, a receipt of a half already sent included (`ChainNotOpen`); they stay deliverable and land once a route is set again; no ticket toward that chain is cancelled on home's clock meanwhile: the `AWAY_CHAIN_ATTESTER` closes it by hand, `closeByHand` on the compliance, from a read of that chain's stored receipt and clock in one final block | the identity manager | the identity manager, `setReceiptBridge` with a receipt bridge |
 | bridge distrust, `setTrustedGateway(bridge, false, 0)` on `TrustedGatewayRegistry` | every message through that bridge, pinned or not, for every token; no ticket whose receipt bridge it is is cancelled on home's clock meanwhile: the receipt bridge is removed, then the ticket is closed by hand from a read of its chain | the registry's interop manager | never: a distrusted bridge is never trusted again, so the receipt bridge is set to a new receipt bridge |
 
+**Stopping one away wallet.** The token's freezes cover home wallets only, and no message freezes a wallet on an away
+chain. To stop one investor there, an agent freezes a verified home wallet of the same identity, then brings the away
+balance home to it with `bringHome`: the tokens are minted to the frozen wallet and stay there. This takes only what
+no open ticket reserves, and a ticket already sent can still execute until its valid until. It does not close the away
+wallet, which can receive again, and it freezes no other home wallet of the identity.
+
+**Pausing an away token.** Home does not see a pause of the away token itself and goes on writing tickets for that
+chain. Whoever pauses it also pauses new tickets for that chain at home, with `setNewTicketsPaused(chainKey, true)`,
+and lifts both together.
+
 Before lifting the token pause or the block of a chain, the operator refuses the receipts that waited and should
 never be applied, with `refuseWaitingReceipt(halfKey)` while the chain is still blocked: once lifted, anyone applies
 what waits and every pending delivery goes through. A waiting receipt is applied only after the route check runs again
@@ -482,6 +492,12 @@ on the bridge and peer that brought it, so one from a bridge distrusted meanwhil
 - **A home wallet unlinked or no longer verified after a bring home was written:** what the away token burned goes
   back to the away wallet by a `MOVE_OUT`; the agent brings it home again to a wallet of the identity. An identity
   deleted while an away balance is outstanding is re-registered first.
+- **A receiver no longer verified after a move inside one away chain executed.** The tokens already moved there, so
+  home applies the receipt as it happened, with no `MoveBreachedRule`, which reports the rules of the modules and not
+  the registry's answer. A receiver at home or on another away chain is asked again, and the money goes back to the
+  sender when it is no longer verified.
+- **A frozen home receiver** still receives what a cross-chain move brings, whether it was frozen before the ask or
+  after, as with a mint. A transfer between two home wallets to it is refused.
 - **A lost message is recovered by retry, not by write-off.** A bring home is not cancelled; it ends on its receipt,
   or by close by hand while its chain is closed.
 - **Lowering a per-ticket cap.** A lower cap holds for new tickets at once. A copy sent under the higher cap could
