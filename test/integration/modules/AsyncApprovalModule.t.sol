@@ -47,7 +47,6 @@ import { AsyncApprovalModule, IAsyncApprover } from "contracts/compliance/modula
 import { IModule } from "contracts/compliance/modular/modules/IModule.sol";
 import { MaxBalancePerIdentityModule } from "contracts/compliance/modular/modules/MaxBalancePerIdentityModule.sol";
 import { ModuleProxy } from "contracts/compliance/modular/modules/ModuleProxy.sol";
-import { ERC3643ErrorsLib } from "contracts/libraries/ERC3643ErrorsLib.sol";
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 import { EventsLib } from "contracts/libraries/EventsLib.sol";
 import { MessageTypesLib } from "contracts/libraries/MessageTypesLib.sol";
@@ -738,7 +737,9 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
         vm.prank(charlie);
         token.transfer(bob, 100);
         vm.prank(charlie);
-        vm.expectRevert(ERC3643ErrorsLib.ComplianceNotFollowed.selector);
+        vm.expectRevert(
+            abi.encodeWithSelector(ERC3643Upgradeable.ERC3643ComplianceViolation.selector, charlie, bob, 100)
+        );
         token.transfer(bob, 100);
         assertEq(token.balanceOf(bob), 100, "one approval, one transfer");
     }
