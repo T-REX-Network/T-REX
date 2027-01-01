@@ -47,7 +47,6 @@ import { AsyncApprovalModule, IAsyncApprover } from "contracts/compliance/modula
 import { IModule } from "contracts/compliance/modular/modules/IModule.sol";
 import { MaxBalancePerIdentityModule } from "contracts/compliance/modular/modules/MaxBalancePerIdentityModule.sol";
 import { ModuleProxy } from "contracts/compliance/modular/modules/ModuleProxy.sol";
-import { ERC3643ErrorsLib } from "contracts/libraries/ERC3643ErrorsLib.sol";
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 import { EventsLib } from "contracts/libraries/EventsLib.sol";
 import { MessageTypesLib } from "contracts/libraries/MessageTypesLib.sol";
@@ -311,6 +310,27 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
 
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.NotFullyApproved.selector, id));
         module.finalize(address(boundCompliance), id);
+    }
+
+    /// @notice Replacing the approvers stops a request they fully approved too: it can no longer be finalized, and
+    ///         anyone cancels it at its deadline, which gives the reserved tokens back.
+    function test_finalize_RevertWhen_TheApproversChangedAfterTheLastApproval() public {
+        uint256 availableBeforeRequest = token.availableOf(aliceSat);
+        bytes32 id = _request(10, 150);
+        _approve(backend, id, 150);
+        _setApprovers(riskDesk, address(0));
+
+        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.ApproversChanged.selector, id));
+        module.finalize(address(boundCompliance), id);
+        assertEq(uint8(boundCompliance.statusOf(id)), uint8(ITickets.TicketStatus.WaitingForApproval), "not opened");
+        assertEq(token.availableOf(aliceSat), availableBeforeRequest - 150, "still reserved until the deadline");
+
+        vm.warp(boundCompliance.ticketOf(id).validUntil);
+        vm.prank(makeAddr("anyone"));
+        boundCompliance.cancelTickets(_ids(id));
+        assertEq(uint8(boundCompliance.statusOf(id)), uint8(ITickets.TicketStatus.Cancelled));
+        assertEq(token.availableOf(aliceSat), availableBeforeRequest, "nothing stays reserved");
+        assertEq(_ledger().pendingInOf(address(bobIdentity)), 0, "nor counted against the recipient");
     }
 
     /// @notice The answer sends nothing, so a chain blocked while the request waited does not hold it: the ticket is
@@ -698,6 +718,50 @@ contract AsyncApprovalModuleTest is InteropSuiteTest {
         vm.prank(backend);
         module.revokeApproval(address(boundCompliance), charlie, bob, 100);
         assertEq(module.approvalOf(address(boundCompliance), charlie, bob, 100).count, 0);
+    }
+
+    /// @notice An unused approval that expired stays expired: approving the same transfer again, from the very
+    ///         second of the old expiry, allows one transfer and not two.
+    function test_approveTransfer_startsTheCountAgain_whenTheEarlierApprovalExpired() public {
+        _mintTo(charlie, 200);
+        uint64 firstExpiry = uint64(block.timestamp + 1 hours);
+        _approveNative(charlie, bob, 100, firstExpiry);
+        vm.warp(firstExpiry);
+
+        uint64 secondExpiry = firstExpiry + 1 hours;
+        _approveNative(charlie, bob, 100, secondExpiry);
+        AsyncApprovalModule.Approval memory approval = module.approvalOf(address(boundCompliance), charlie, bob, 100);
+        assertEq(approval.count, 1, "only the new approval");
+        assertEq(approval.expiry, secondExpiry);
+
+        vm.prank(charlie);
+        token.transfer(bob, 100);
+        vm.prank(charlie);
+        vm.expectRevert(
+            abi.encodeWithSelector(ERC3643Upgradeable.ERC3643ComplianceViolation.selector, charlie, bob, 100)
+        );
+        token.transfer(bob, 100);
+        assertEq(token.balanceOf(bob), 100, "one approval, one transfer");
+    }
+
+    /// @notice One second before its expiry an approval is still usable, so a new one adds to it and the newest
+    ///         expiry applies to both.
+    function test_approveTransfer_addsToTheCount_whenTheEarlierApprovalHasNotExpired() public {
+        _mintTo(charlie, 200);
+        uint64 firstExpiry = uint64(block.timestamp + 1 hours);
+        _approveNative(charlie, bob, 100, firstExpiry);
+        vm.warp(firstExpiry - 1);
+
+        uint64 secondExpiry = firstExpiry + 1 hours;
+        _approveNative(charlie, bob, 100, secondExpiry);
+        assertEq(module.approvalOf(address(boundCompliance), charlie, bob, 100).count, 2, "both approvals");
+
+        vm.warp(secondExpiry - 1);
+        vm.startPrank(charlie);
+        token.transfer(bob, 100);
+        token.transfer(bob, 100);
+        vm.stopPrank();
+        assertEq(token.balanceOf(bob), 200, "two approvals, two transfers");
     }
 
     function test_revokeApproval_RevertWhen_TheComplianceIsNotBound() public {
