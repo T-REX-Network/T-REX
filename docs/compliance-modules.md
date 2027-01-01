@@ -368,3 +368,35 @@ instead: an unbind increments the module's bind nonce, which is how a module sco
 settings, so it would come back with an empty allowlist or an unset cap.
 
 `getModules()` lists every bound module; `getModulesByType(type)` lists the ones of one kind.
+
+## Who may change a module's settings
+
+A module takes its settings from the compliance, through `callModuleFunction`, which the OWNER may call for any
+function of any bound module. One function can also be opened to another account, without making it OWNER. The
+admin of the AccessManager gives the module function a role, with the compliance as the target:
+
+```solidity
+uint64 capManagerRole = RolesLib.forDomain(domainId, bytes32("CAP_MANAGER"));
+bytes4[] memory moduleFunctions = new bytes4[](1);
+moduleFunctions[0] = MaxBalancePerIdentityModule.setMaxBalance.selector;
+accessManager.setTargetFunctionRole(address(compliance), moduleFunctions, capManagerRole);
+accessManager.grantRole(capManagerRole, capManager, 0);
+```
+
+`capManager` may now call `callModuleFunction` with `setMaxBalance`, and nothing else. The OWNER still may, and a
+function with no role stays with the OWNER.
+
+- **The role belongs to one compliance.** Another token under the same AccessManager is not opened.
+- **The role is on the function, not on the module.** Two modules bound to one compliance that share a function
+  signature are both opened.
+- **A signature the compliance uses itself is shared with it.** A role on that function also decides who may call
+  the compliance's own, and a role the compliance's function already has opens the module's.
+- **The role is held with no execution delay, and the holder calls the compliance directly.** The AccessManager
+  schedules and executes `callModuleFunction` as a whole, so it refuses a holder who goes through `schedule` or
+  `execute`. An OWNER with a delay schedules the call as before.
+- **Three functions stay with the OWNER whatever role they are given.** A module's `multicall` runs any of its
+  functions, `afterTransfer` writes what a tracker counts, and `approvalRequested` can approve a waiting move.
+- **Never give a role to a function the compliance calls by itself.** The contract refuses `afterTransfer` and
+  `approvalRequested`; a module that expects another call from the compliance is not covered.
+
+`addModule`, `addAndSetModule` and `removeModule` stay with the OWNER.

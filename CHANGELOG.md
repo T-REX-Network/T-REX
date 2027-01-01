@@ -231,6 +231,16 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- **A module function can have a role of its own.** Every module setting goes through
+  `ModularCompliance.callModuleFunction`, which only the OWNER could call, so an account that only changes one
+  setting could also add and remove modules. The AccessManager admin can now give a module function a role with
+  the compliance as target (`setTargetFunctionRole(compliance, [moduleFunction], role)`), and its holders may
+  call that function and no other. The OWNER keeps every function. Three functions never open to a role: a module's
+  `multicall`, `afterTransfer` and `approvalRequested`. A suite that gives no such role is unchanged,
+  unless a bound module shares a function signature with a compliance function that already has a role; no module
+  shipped here does. A holder with an execution delay is refused. The authority must answer
+  `getTargetFunctionRole`, as `bindToken` already required. `docs/compliance-modules.md` gains the "Who may
+  change a module's settings" section.
 - **`AwayChainVolumeModule`: a limit on what may leave one away chain in a window.** A `TRANSFER_CHECK` and
   `AFTER` module, per compliance. The compliance owner sets `setVolumeLimit(chainKey, limitPerWindow, window)`
   (`VolumeLimitSet`, read with `volumeLimitOf(compliance, chainKey)`); home's own key is refused. `checkTransfer`
