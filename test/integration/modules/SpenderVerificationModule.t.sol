@@ -37,10 +37,11 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
 import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
+import { IERC3643Identity } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 
 import { ModularCompliance } from "contracts/compliance/modular/ModularCompliance.sol";
 import { IModule } from "contracts/compliance/modular/modules/IModule.sol";
@@ -149,7 +150,7 @@ contract SpenderVerificationModuleTest is TREXSuiteTest {
 
         IIdentity anotherIdentity = _deployIdentity(another, "another");
         vm.prank(agent);
-        identityRegistry.registerIdentity(another, anotherIdentity, Countries.SPAIN);
+        identityRegistry.registerIdentity(another, IERC3643Identity(address(anotherIdentity)), Countries.SPAIN);
 
         vm.prank(another);
         token.transferFrom(alice, bob, 100);

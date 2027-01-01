@@ -57,12 +57,12 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
-import { IERC7786GatewaySource } from "@openzeppelin/contracts/interfaces/draft-IERC7786.sol";
+import { IERC3643 } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
+import { IERC7786GatewaySource } from "@openzeppelin/contracts/interfaces/IERC7786.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 
-import { IERC3643 } from "../ERC-3643/IERC3643.sol";
 import { ITickets } from "../compliance/modular/ITickets.sol";
 import { ErrorsLib } from "../libraries/ErrorsLib.sol";
 import { EventsLib } from "../libraries/EventsLib.sol";

@@ -56,7 +56,7 @@
 //
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { IIdentityFactory } from "@onchain-id/solidity/contracts/factory/IIdentityFactory.sol";
 import { IERC734 } from "@onchain-id/solidity/contracts/interface/IERC734.sol";

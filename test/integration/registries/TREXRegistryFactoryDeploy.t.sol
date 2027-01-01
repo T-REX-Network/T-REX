@@ -58,8 +58,10 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 pragma solidity ^0.8.30;
 
-import { IERC3643IdentityRegistry } from "contracts/ERC-3643/IERC3643IdentityRegistry.sol";
-import { IERC3643IdentityRegistryStorage } from "contracts/ERC-3643/IERC3643IdentityRegistryStorage.sol";
+import {
+    IERC3643IdentityRegistry,
+    IERC3643IdentityRegistryStorage
+} from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { TREXRegistry } from "contracts/registry/implementation/TREXRegistry.sol";
 import { Token } from "contracts/token/Token.sol";
 

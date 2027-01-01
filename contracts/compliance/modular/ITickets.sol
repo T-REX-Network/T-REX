@@ -56,7 +56,7 @@
 //
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { MessageTypesLib } from "../../libraries/MessageTypesLib.sol";
 
@@ -125,7 +125,7 @@ interface ITickets {
 
     error SpenderNotAllowed(address spender, address from, address to, uint256 value);
     error NotACrossChainMove();
-    error FrozenWallet(address user);
+    error ERC3643FrozenWallet(address account);
     error SecondHalfNotOwed(bytes32 ticketId);
     error NoNewHalfLeft(bytes32 ticketId);
     error NotEnoughGasForTheSecondHalf(uint256 left, uint256 needed);
@@ -496,7 +496,7 @@ interface ITickets {
     ///   is reserved, or a home wallet's unfrozen balance; otherwise `BelowMinimumAmount` or `RequestAboveBalance`.
     /// - A non-empty final range with a positive maximum; otherwise `EmptyAmountRange` or `ZeroValue`.
     /// - A home `from` not frozen where it is burned: in the ask with no `APPROVAL` module bound, otherwise at the
-    ///   first send, see {sendTicket}; otherwise `FrozenWallet`.
+    ///   first send, see {sendTicket}; otherwise `ERC3643FrozenWallet`.
     /// - The chain the first message goes to open on the token, a receipt bridge with a peer, checked at the ask even
     ///   when it waits for approval; otherwise `ChainNotOpen`.
     /// - For a receiver on another away chain, that chain too not blocked, with no hostile change running, with a

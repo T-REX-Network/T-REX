@@ -37,14 +37,14 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
-import { ERC3643ClaimTopicsRegistry } from "contracts/ERC-3643/base/ERC3643ClaimTopicsRegistry.sol";
-import { ERC3643Compliance } from "contracts/ERC-3643/base/ERC3643Compliance.sol";
-import { ERC3643IdentityRegistry } from "contracts/ERC-3643/base/ERC3643IdentityRegistry.sol";
-import { ERC3643IdentityRegistryStorage } from "contracts/ERC-3643/base/ERC3643IdentityRegistryStorage.sol";
-import { ERC3643Token } from "contracts/ERC-3643/base/ERC3643Token.sol";
-import { ERC3643TrustedIssuersRegistry } from "contracts/ERC-3643/base/ERC3643TrustedIssuersRegistry.sol";
+import { ERC3643Upgradeable } from "@openzeppelin/contracts-upgradeable/token/ERC3643/ERC3643Upgradeable.sol";
+import { ERC3643Compliance } from "contracts/compliance/base/ERC3643Compliance.sol";
+import { ERC3643ClaimTopicsRegistry } from "contracts/registry/base/ERC3643ClaimTopicsRegistry.sol";
+import { ERC3643IdentityRegistry } from "contracts/registry/base/ERC3643IdentityRegistry.sol";
+import { ERC3643IdentityRegistryStorage } from "contracts/registry/base/ERC3643IdentityRegistryStorage.sol";
+import { ERC3643TrustedIssuersRegistry } from "contracts/registry/base/ERC3643TrustedIssuersRegistry.sol";
 
 /// @dev Minimal concrete instantiations of the six ERC-3643 standard bases, used only by the
 ///  standard suite.
@@ -98,7 +98,7 @@ contract ComplianceMock is ERC3643Compliance {
 
 }
 
-contract TokenMock is ERC3643Token {
+contract TokenMock is ERC3643Upgradeable {
 
     function init(
         string memory name_,
@@ -109,12 +109,12 @@ contract TokenMock is ERC3643Token {
     ) external initializer {
         __ERC20_init(name_, symbol_);
         __Pausable_init();
-        _initERC3643(identityRegistry_, compliance_, onchainId_);
+        __ERC3643_init(identityRegistry_, compliance_, onchainId_);
     }
 
-    function _checkTokenAdmin(bytes4) internal override { }
+    function _checkAdmin() internal override { }
 
-    function _version() internal pure override returns (string memory) {
+    function version() public pure override returns (string memory) {
         return "standard";
     }
 

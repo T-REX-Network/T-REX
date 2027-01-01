@@ -41,6 +41,7 @@ pragma solidity ^0.8.30;
 
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
 import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
+import { IERC3643Identity, IERC3643IdentityRegistry } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { ERC1967Proxy } from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
@@ -49,7 +50,6 @@ import { RolesLib } from "contracts/libraries/RolesLib.sol";
 import { IdentityRegistryStorage } from "contracts/registry/implementation/IdentityRegistryStorage.sol";
 
 import { TREXRegistryBaseUnitTest } from "./helpers/TREXRegistryBaseUnitTest.t.sol";
-import { IERC3643IdentityRegistry } from "contracts/ERC-3643/IERC3643IdentityRegistry.sol";
 
 contract TREXRegistryIdentityUnitTest is TREXRegistryBaseUnitTest {
 
@@ -63,15 +63,15 @@ contract TREXRegistryIdentityUnitTest is TREXRegistryBaseUnitTest {
     function test_registerIdentity_RevertWhen_NotAgent() public {
         vm.prank(another);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, another));
-        registry.registerIdentity(another, aliceIdentity, 1);
+        registry.registerIdentity(another, IERC3643Identity(address(aliceIdentity)), 1);
     }
 
     function test_registerIdentity_Success_EmitsEvent() public {
         IIdentity newIdentity = _deployIdentity(another, "another");
         vm.prank(agent);
         vm.expectEmit(true, true, false, false, address(registry));
-        emit IERC3643IdentityRegistry.IdentityRegistered(another, newIdentity);
-        registry.registerIdentity(another, newIdentity, 1);
+        emit IERC3643IdentityRegistry.IdentityRegistered(another, IERC3643Identity(address(newIdentity)));
+        registry.registerIdentity(another, IERC3643Identity(address(newIdentity)), 1);
 
         assertTrue(registry.contains(another));
         assertEq(address(registry.identity(another)), address(newIdentity));
@@ -84,7 +84,7 @@ contract TREXRegistryIdentityUnitTest is TREXRegistryBaseUnitTest {
     function test_updateIdentity_RevertWhen_NotAgent() public {
         vm.prank(another);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, another));
-        registry.updateIdentity(bob, charlieIdentity);
+        registry.updateIdentity(bob, IERC3643Identity(address(charlieIdentity)));
     }
 
     /// @dev Bindings are sticky: `updateIdentity` never moves a wallet to another identity.
@@ -93,7 +93,7 @@ contract TREXRegistryIdentityUnitTest is TREXRegistryBaseUnitTest {
         vm.expectRevert(
             abi.encodeWithSelector(ErrorsLib.WalletBoundToAnotherIdentity.selector, bob, address(bobIdentity))
         );
-        registry.updateIdentity(bob, charlieIdentity);
+        registry.updateIdentity(bob, IERC3643Identity(address(charlieIdentity)));
 
         assertEq(address(registry.identity(bob)), address(bobIdentity));
     }
@@ -122,11 +122,11 @@ contract TREXRegistryIdentityUnitTest is TREXRegistryBaseUnitTest {
     }
 
     function test_deleteIdentity_Success() public {
-        IIdentity old = registry.identity(bob);
+        IERC3643Identity old = registry.identity(bob);
 
         vm.prank(agent);
         vm.expectEmit(true, true, false, false, address(registry));
-        emit EventsLib.IdentityRevoked(bob, old);
+        emit EventsLib.IdentityRevoked(bob, IERC3643Identity(address(old)));
         registry.deleteIdentity(bob);
 
         // The binding is revoked, not deleted: bob keeps his identity and only the local status moves.
@@ -143,8 +143,8 @@ contract TREXRegistryIdentityUnitTest is TREXRegistryBaseUnitTest {
 
         address[] memory addrs = new address[](1);
         addrs[0] = another;
-        IIdentity[] memory ids = new IIdentity[](1);
-        ids[0] = i1;
+        IERC3643Identity[] memory ids = new IERC3643Identity[](1);
+        ids[0] = IERC3643Identity(address(i1));
         uint16[] memory countries = new uint16[](1);
         countries[0] = 1;
 
@@ -168,9 +168,9 @@ contract TREXRegistryIdentityUnitTest is TREXRegistryBaseUnitTest {
         address[] memory addrs = new address[](2);
         addrs[0] = another;
         addrs[1] = second;
-        IIdentity[] memory ids = new IIdentity[](2);
-        ids[0] = firstIdentity;
-        ids[1] = secondIdentity;
+        IERC3643Identity[] memory ids = new IERC3643Identity[](2);
+        ids[0] = IERC3643Identity(address(firstIdentity));
+        ids[1] = IERC3643Identity(address(secondIdentity));
         uint16[] memory countries = new uint16[](2);
         countries[0] = 250;
         countries[1] = 840;

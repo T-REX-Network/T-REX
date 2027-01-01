@@ -46,6 +46,7 @@ import { Structs } from "@onchain-id/solidity/contracts/storage/Structs.sol";
 import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 
 import { Vm } from "@forge-std/Vm.sol";
+import { IERC3643ClaimIssuer, IERC3643Identity } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 import { EventsLib } from "contracts/libraries/EventsLib.sol";
@@ -78,7 +79,7 @@ contract TREXRegistryClaimTopicsByTypeUnitTest is TREXRegistryBaseUnitTest {
         );
         corpIdentity = _deployTypedIdentity(corp, "corp", IdentityTypes.CORPORATE);
         vm.prank(agent);
-        registry.registerIdentity(corp, corpIdentity, 442);
+        registry.registerIdentity(corp, IERC3643Identity(address(corpIdentity)), 442);
 
         // Default topic set = [CLAIM_TOPIC_1]; the issuer is trusted for the KYB topic as well so
         // per-type overrides can be satisfied.
@@ -87,7 +88,7 @@ contract TREXRegistryClaimTopicsByTypeUnitTest is TREXRegistryBaseUnitTest {
         topics[1] = CLAIM_TOPIC_KYB;
         vm.startPrank(deployer);
         registry.addClaimTopic(CLAIM_TOPIC_1);
-        registry.addTrustedIssuer(address(claimIssuer), topics);
+        registry.addTrustedIssuer(IERC3643ClaimIssuer(address(claimIssuer)), topics);
         vm.stopPrank();
 
         // Everyone starts with the default (KYC-style) claim.
@@ -262,7 +263,7 @@ contract TREXRegistryClaimTopicsByTypeUnitTest is TREXRegistryBaseUnitTest {
             individualIdentity, CLAIM_TOPIC_1, "KYC data", claimIssuerSigner.key, address(claimIssuer), corpSigner
         );
         vm.prank(agent);
-        registry.registerIdentity(corpSigner, individualIdentity, 0);
+        registry.registerIdentity(corpSigner, IERC3643Identity(address(individualIdentity)), 0);
 
         // The new wallet's verification reads the new type and resolves the default set; the old one keeps its own.
         assertTrue(registry.isVerified(corpSigner));
@@ -295,7 +296,7 @@ contract TREXRegistryClaimTopicsByTypeUnitTest is TREXRegistryBaseUnitTest {
         // resolves to the default topics even when per-type overrides exist.
         NoTypeIdentity foreignIdentity = new NoTypeIdentity();
         vm.prank(agent);
-        registry.registerIdentity(another, IIdentity(address(foreignIdentity)), 250);
+        registry.registerIdentity(another, IERC3643Identity(address(IIdentity(address(foreignIdentity)))), 250);
 
         vm.startPrank(deployer);
         registry.addClaimTopicForIdentityType(IdentityTypes.CORPORATE, CLAIM_TOPIC_KYB);

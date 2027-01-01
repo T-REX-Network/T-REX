@@ -61,10 +61,11 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
-import { ERC3643ErrorsLib } from "../ERC3643ErrorsLib.sol";
-import { IERC3643Compliance } from "../IERC3643Compliance.sol";
+import { IERC3643Compliance } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
+
+import { ERC3643ErrorsLib } from "../../libraries/ERC3643ErrorsLib.sol";
 
 /// @title ERC3643Compliance
 /// @dev The ERC-3643 Compliance surface and nothing else, over its own ERC-7201 namespace. The base owns

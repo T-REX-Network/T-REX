@@ -5,10 +5,10 @@ Two-step flow. Both commands are run from the **repository root**.
 ## Prerequisites
 
 - [Gambit](https://github.com/Certora/gambit) on your `PATH` (`cargo install --path .` from a clone, or a prebuilt release binary).
-- A `solc` 0.8.30 binary reachable as `solc8.30` (the name `gambit_conf.json` references). With `solc-select`:
+- A `solc` 0.8.31 binary reachable as `solc8.31` (the name `gambit_conf.json` references). With `solc-select`:
   ```sh
-  solc-select install 0.8.30
-  ln -s "$HOME/.solc-select/artifacts/solc-0.8.30/solc-0.8.30" "$HOME/.local/bin/solc8.30"
+  solc-select install 0.8.31
+  ln -s "$HOME/.solc-select/artifacts/solc-0.8.31/solc-0.8.31" "$HOME/.local/bin/solc8.31"
   ```
 - Foundry (`forge`) — the runner shells out to `FOUNDRY_PROFILE=mutation forge test`.
 

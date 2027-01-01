@@ -41,9 +41,12 @@ pragma solidity ^0.8.30;
 
 import { IERC165 } from "@openzeppelin/contracts/utils/introspection/IERC165.sol";
 
-import { IERC3643ClaimTopicsRegistry } from "contracts/ERC-3643/IERC3643ClaimTopicsRegistry.sol";
-import { IERC3643IdentityRegistry } from "contracts/ERC-3643/IERC3643IdentityRegistry.sol";
-import { IERC3643TrustedIssuersRegistry } from "contracts/ERC-3643/IERC3643TrustedIssuersRegistry.sol";
+import {
+    IERC3643ClaimTopicsRegistry,
+    IERC3643IdentityRegistry,
+    IERC3643TrustedIssuersRegistry
+} from "@openzeppelin/contracts/interfaces/IERC3643.sol";
+
 import { ITREXRegistry } from "contracts/registry/interface/ITREXRegistry.sol";
 import { IERC173 } from "contracts/vendor/IERC173.sol";
 
