@@ -37,20 +37,20 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { Vm } from "@forge-std/Vm.sol";
+import { ERC3643Upgradeable } from "@openzeppelin/contracts-upgradeable/token/ERC3643/ERC3643Upgradeable.sol";
 import { PausableUpgradeable } from "@openzeppelin/contracts-upgradeable/utils/PausableUpgradeable.sol";
 import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
-import { IERC20Errors } from "@openzeppelin/contracts/interfaces/draft-IERC6093.sol";
+import { IERC20Errors } from "@openzeppelin/contracts/interfaces/IERC6093.sol";
 import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
-import { IERC3643IdentityRegistry } from "contracts/ERC-3643/IERC3643IdentityRegistry.sol";
+import { IERC3643, IERC3643IdentityRegistry } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 import { RolesLib } from "contracts/libraries/RolesLib.sol";
 
 import { TokenBaseUnitTest } from "./TokenBaseUnitTest.t.sol";
-import { IERC3643 } from "contracts/ERC-3643/IERC3643.sol";
 import { EventsLib } from "contracts/libraries/EventsLib.sol";
 
 contract TokenTransferUnitTest is TokenBaseUnitTest {
@@ -105,6 +105,36 @@ contract TokenTransferUnitTest is TokenBaseUnitTest {
         assertEq(token.balanceOf(to), forcedAmount);
     }
 
+    function test_forcedTransfer_RevertWhen_TheSenderIsTheZeroAddress() public {
+        uint256 supplyBefore = token.totalSupply();
+
+        vm.expectRevert(abi.encodeWithSelector(IERC20Errors.ERC20InvalidSender.selector, address(0)));
+        vm.prank(agent);
+        token.forcedTransfer(address(0), to, transferAmount);
+
+        assertEq(token.totalSupply(), supplyBefore);
+        assertEq(token.balanceOf(to), 0);
+    }
+
+    function test_forcedTransfer_RevertWhen_TheSenderIsTheZeroAddressAndTheAmountIsZero() public {
+        uint256 zeroAmount = 0;
+
+        vm.expectRevert(abi.encodeWithSelector(IERC20Errors.ERC20InvalidSender.selector, address(0)));
+        vm.prank(agent);
+        token.forcedTransfer(address(0), to, zeroAmount);
+    }
+
+    function test_forcedTransfer_RevertWhen_TheReceiverIsTheZeroAddressAndTheRegistryVerifiesIt() public {
+        uint256 supplyBefore = token.totalSupply();
+
+        vm.expectRevert(abi.encodeWithSelector(IERC20Errors.ERC20InvalidReceiver.selector, address(0)));
+        vm.prank(agent);
+        token.forcedTransfer(from, address(0), transferAmount);
+
+        assertEq(token.totalSupply(), supplyBefore);
+        assertEq(token.balanceOf(from), mintAmount);
+    }
+
     function testTokenForcedTransferRevertsWhenReceiverNotVerified() public {
         vm.mockCall(
             identityRegistry,
@@ -112,7 +142,7 @@ contract TokenTransferUnitTest is TokenBaseUnitTest {
             abi.encode(false)
         );
 
-        vm.expectRevert(ErrorsLib.UnverifiedIdentity.selector);
+        vm.expectRevert(abi.encodeWithSelector(ERC3643Upgradeable.ERC3643UnverifiedRecipient.selector, to));
         vm.prank(agent);
         token.forcedTransfer(from, to, transferAmount);
     }

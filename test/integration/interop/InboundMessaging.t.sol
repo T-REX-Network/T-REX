@@ -37,7 +37,7 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { ERC7786Recipient } from "@openzeppelin/contracts/crosschain/ERC7786Recipient.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";

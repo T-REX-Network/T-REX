@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
+import { ERC3643Upgradeable } from "@openzeppelin/contracts-upgradeable/token/ERC3643/ERC3643Upgradeable.sol";
 import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 
@@ -246,7 +247,7 @@ contract HomeWalletAsksWithApprovalTest is SecondHalvesSuiteTest {
         _approve(id, MOVED);
         vm.prank(agent);
         token.setAddressFrozen(alice, true);
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.FrozenWallet.selector, alice));
+        vm.expectRevert(abi.encodeWithSelector(ERC3643Upgradeable.ERC3643FrozenWallet.selector, alice));
         boundCompliance.sendTicket(id, bobOnB, "");
 
         vm.warp(boundCompliance.ticketOf(id).validUntil);

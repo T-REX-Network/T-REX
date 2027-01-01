@@ -37,12 +37,13 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { Test } from "@forge-std/Test.sol";
 import { IIdentityFactory } from "@onchain-id/solidity/contracts/factory/IIdentityFactory.sol";
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
 import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
+import { IERC3643Identity } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 import { AccessManagerHelper } from "test/integration/helpers/AccessManagerHelper.sol";
 
@@ -106,7 +107,7 @@ contract IdentityRegistryStorageStoredIdentityUnitTest is AccessManagerHelper {
     }
 
     function test_storedIdentity_ReturnsTheLocalBinding() public {
-        irs.addIdentityToStorage(otherWallet, IIdentity(localIdentity), 0);
+        irs.addIdentityToStorage(otherWallet, IERC3643Identity(address(IIdentity(localIdentity))), 0);
         irs.bindIdentityRegistry(registry);
 
         assertEq(address(irs.storedIdentity(otherWallet)), localIdentity);

@@ -37,13 +37,13 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { IdentityFactory } from "@onchain-id/solidity/contracts/factory/IdentityFactory.sol";
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
 import { IERC20Permit } from "@openzeppelin/contracts-upgradeable/token/ERC20/extensions/ERC20PermitUpgradeable.sol";
 import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
-import { IERC20Errors } from "@openzeppelin/contracts/interfaces/draft-IERC6093.sol";
+import { IERC20Errors } from "@openzeppelin/contracts/interfaces/IERC6093.sol";
 import { ERC1967Proxy } from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import { BeaconProxy } from "@openzeppelin/contracts/proxy/beacon/BeaconProxy.sol";
 import { UpgradeableBeacon } from "@openzeppelin/contracts/proxy/beacon/UpgradeableBeacon.sol";
@@ -52,7 +52,7 @@ import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import { IERC165 } from "@openzeppelin/contracts/utils/introspection/IERC165.sol";
 
 import { PausableUpgradeable } from "@openzeppelin/contracts-upgradeable/utils/PausableUpgradeable.sol";
-import { IERC3643 } from "contracts/ERC-3643/IERC3643.sol";
+import { IERC3643 } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { ModularCompliance } from "contracts/compliance/modular/ModularCompliance.sol";
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 import { TREXRegistry } from "contracts/registry/implementation/TREXRegistry.sol";
@@ -406,6 +406,16 @@ contract TokenAdminTest is TREXSuiteTest {
     /// @notice Should correctly identify the IToken interface ID
     function test_supportsInterface_ReturnsTrue_ForIToken() public view {
         assertTrue(token.supportsInterface(type(IERC3643).interfaceId));
+    }
+
+    /// @notice The token answers OpenZeppelin's IERC3643 ID, not the one the local interface had before the swap
+    function test_supportsInterface_AnswersTheOpenZeppelinERC3643Id() public view {
+        bytes4 openZeppelinErc3643Id = 0xe5eacef7;
+        bytes4 localErc3643IdBeforeTheSwap = 0xb97d944c;
+
+        assertEq(type(IERC3643).interfaceId, openZeppelinErc3643Id);
+        assertTrue(token.supportsInterface(openZeppelinErc3643Id));
+        assertFalse(token.supportsInterface(localErc3643IdBeforeTheSwap));
     }
 
     /// @notice IERC173 is part of the public interface via the AccessManagerOwnable ERC-173 ownership shim

@@ -57,8 +57,9 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
+import { ERC3643Upgradeable } from "@openzeppelin/contracts-upgradeable/token/ERC3643/ERC3643Upgradeable.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 
 import { ITREXMessaging } from "../../interop/ITREXMessaging.sol";
@@ -183,7 +184,7 @@ library SecondHalfLib {
     function moveOutFromHome(bytes32 ticketId, bytes calldata to, address token) external {
         ITickets.Ticket storage ticket = TicketLib.layout().tickets[ticketId];
         (, address homeWallet) = WalletKeyLib.isOnThisChain(ticket.fromWallet);
-        require(!IToken(token).isFrozen(homeWallet), ErrorsLib.FrozenWallet(homeWallet));
+        require(!IToken(token).isFrozen(homeWallet), ERC3643Upgradeable.ERC3643FrozenWallet(homeWallet));
         // The ledger counts the wallet's balance under the owner it credited: a funded wallet relinked to another
         // identity is refused here, before its tokens leave, as a transfer out of it would be.
         ComplianceLedgerLib.currentOwner(token, homeWallet, ticket.fromIdentity, 0);

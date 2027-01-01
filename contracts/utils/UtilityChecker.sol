@@ -61,7 +61,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { IIdentityFactory } from "@onchain-id/solidity/contracts/factory/IIdentityFactory.sol";
 import { IClaimIssuer, IIdentity } from "@onchain-id/solidity/contracts/interface/IClaimIssuer.sol";
@@ -70,16 +70,20 @@ import { Structs } from "@onchain-id/solidity/contracts/storage/Structs.sol";
 import { UUPSUpgradeable } from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
 
-import { IERC3643 } from "../ERC-3643/IERC3643.sol";
-import { IERC3643ClaimTopicsRegistry } from "../ERC-3643/IERC3643ClaimTopicsRegistry.sol";
-import { IERC3643IdentityRegistry } from "../ERC-3643/IERC3643IdentityRegistry.sol";
-import { IERC3643TrustedIssuersRegistry } from "../ERC-3643/IERC3643TrustedIssuersRegistry.sol";
-import { issuerConfirmsClaim } from "../ERC-3643/base/ERC3643IdentityRegistry.sol";
+import {
+    IERC3643,
+    IERC3643ClaimIssuer,
+    IERC3643ClaimTopicsRegistry,
+    IERC3643IdentityRegistry,
+    IERC3643TrustedIssuersRegistry
+} from "@openzeppelin/contracts/interfaces/IERC3643.sol";
+
 import { IModularCompliance } from "../compliance/modular/IModularCompliance.sol";
 import { MovementKindLib } from "../compliance/modular/MovementKindLib.sol";
 import { IModule } from "../compliance/modular/modules/IModule.sol";
 import { ErrorsLib } from "../libraries/ErrorsLib.sol";
 import { WalletKeyLib } from "../libraries/WalletKeyLib.sol";
+import { issuerConfirmsClaim } from "../registry/base/ERC3643IdentityRegistry.sol";
 import { IIdentityRegistryStorage } from "../registry/interface/IIdentityRegistryStorage.sol";
 import { ITREXRegistry } from "../registry/interface/ITREXRegistry.sol";
 import { AccessManagedOwnableUpgradeable } from "./AccessManagedOwnableUpgradeable.sol";
@@ -140,7 +144,9 @@ contract UtilityChecker is IUtilityChecker, AccessManagedOwnableUpgradeable, UUP
         IIdentity identity;
         bool walletMayAct = _walletStatus != IIdentityFactory.AccountStatus.Revoked;
         bool factoryAgreesWithTheStorage = _factoryAgreesWithTheStorage(identityRegistry, _userAddress);
-        if (walletMayAct && factoryAgreesWithTheStorage) identity = identityRegistry.identity(_userAddress);
+        if (walletMayAct && factoryAgreesWithTheStorage) {
+            identity = IIdentity(address(identityRegistry.identity(_userAddress)));
+        }
 
         uint256[] memory requiredClaimTopics = _requiredClaimTopics(identityRegistry, identity);
         uint256 topicsCount = requiredClaimTopics.length;
@@ -152,13 +158,14 @@ contract UtilityChecker is IUtilityChecker, AccessManagedOwnableUpgradeable, UUP
             // A wallet with no identity holds no claim, and asking the zero address for one would revert: its
             // topics stay not found, as `isVerified` refuses the wallet.
             if (address(identity) == address(0)) continue;
-            address[] memory trustedIssuers = tokenIssuersRegistry.getTrustedIssuersForClaimTopic(topic);
+            IERC3643ClaimIssuer[] memory trustedIssuers = tokenIssuersRegistry.getTrustedIssuersForClaimTopic(topic);
 
             for (uint256 i; i < trustedIssuers.length; i++) {
-                (bool topicMatch, bool pass) = _getEligibility(trustedIssuers[i], topic, identity);
+                (bool topicMatch, bool pass) = _getEligibility(address(trustedIssuers[i]), topic, identity);
                 if (topicMatch) {
-                    _details[claimTopic] =
-                        EligibilityCheckDetails({ issuer: IClaimIssuer(trustedIssuers[i]), topic: topic, pass: pass });
+                    _details[claimTopic] = EligibilityCheckDetails({
+                        issuer: IClaimIssuer(address(trustedIssuers[i])), topic: topic, pass: pass
+                    });
                 }
                 // `isVerified` accepts a topic on its first valid claim, so a later issuer must not overwrite it.
                 if (pass) break;
@@ -229,9 +236,9 @@ contract UtilityChecker is IUtilityChecker, AccessManagedOwnableUpgradeable, UUP
             (address factoryIdentity,) =
                 factory.getIdentityIncludingRevoked(InteroperableAddress.formatEvmV1(block.chainid, userAddress));
             if (factoryIdentity == address(0)) return true;
-            IIdentity localIdentity = identityRegistry.identityStorage().storedIdentity(userAddress);
-            if (address(localIdentity) == address(0)) return true;
-            return factoryIdentity == address(localIdentity);
+            address localIdentity = address(identityRegistry.identityStorage().storedIdentity(userAddress));
+            if (localIdentity == address(0)) return true;
+            return factoryIdentity == localIdentity;
         } catch {
             return true;
         }

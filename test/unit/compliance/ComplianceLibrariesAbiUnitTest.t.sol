@@ -37,7 +37,9 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
+
+import { ERC3643Upgradeable } from "@openzeppelin/contracts-upgradeable/token/ERC3643/ERC3643Upgradeable.sol";
 
 import { Test } from "@forge-std/Test.sol";
 import { InteroperableAddress } from "@openzeppelin/contracts/utils/draft-InteroperableAddress.sol";
@@ -99,7 +101,7 @@ contract ComplianceLibrariesAbiUnitTest is Test {
         assertEq(IModularCompliance.ModuleNotBound.selector, ErrorsLib.ModuleNotBound.selector);
         assertEq(ITickets.SpenderNotAllowed.selector, ErrorsLib.SpenderNotAllowed.selector);
         assertEq(ITickets.NotACrossChainMove.selector, ErrorsLib.NotACrossChainMove.selector);
-        assertEq(ITickets.FrozenWallet.selector, ErrorsLib.FrozenWallet.selector);
+        assertEq(ITickets.ERC3643FrozenWallet.selector, ERC3643Upgradeable.ERC3643FrozenWallet.selector);
         assertEq(ITickets.SecondHalfNotOwed.selector, ErrorsLib.SecondHalfNotOwed.selector);
         assertEq(ITickets.NoNewHalfLeft.selector, ErrorsLib.NoNewHalfLeft.selector);
         assertEq(ITickets.NotEnoughGasForTheSecondHalf.selector, ErrorsLib.NotEnoughGasForTheSecondHalf.selector);

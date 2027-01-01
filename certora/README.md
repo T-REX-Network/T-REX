@@ -5,7 +5,7 @@ properties exercised by the Foundry fuzz/invariant suite and the manual review, 
 inputs rather than sampled ones.
 
 > **Status: adapted to this branch; harnesses compile, prover not yet run here.** The three harnesses compile
-> cleanly under `solc 0.8.30` (this branch's pinned compiler). The CVL specs were re-pointed at this branch's
+> cleanly under `solc 0.8.31` (this branch's pinned compiler). The CVL specs were re-pointed at this branch's
 > contract surface — the removed ERC-2771 / default-allowance entry points and the renamed AccessManager roles
 > are no longer referenced (see "Adaptations" below). A full prover run was **not** completed in this
 > environment: the available `CERTORAKEY` was rejected by the Certora cloud (`Invalid key or key is missing`),
@@ -56,8 +56,8 @@ This branch diverged from the spec's original target. The following were changed
   was removed (`_msgSender() == msg.sender` holds unconditionally now), and `setTrustedForwarder` was removed
   from the Token access-control selector set.
 - **Default-allowance removed.** `setAllowanceForAll` was removed from the Token access-control selector set.
-- **Compiler / package pins.** Confs use `solc8.30` (was `solc8.33`) and the package versions `foundry.toml`
-  pins: OpenZeppelin 5.7.0, ONCHAINID `develop`, `forge-std` 1.16.2.
+- **Compiler / package pins.** Confs use `solc8.31` and the package versions `foundry.toml`
+  pins: OpenZeppelin 5.8.0-rc.0, ONCHAINID `develop`, `forge-std` 1.16.2.
 - The IdentityRegistry harness/spec needed no surface changes — every referenced function, selector and the IR
   `checksDisabled` ERC-7201 slot/offset were verified against the current contracts.
 - `ModularCompliance.spec` follows the typed module interface: `checkTransfer`, `checkSpender` and
@@ -89,9 +89,9 @@ This branch diverged from the spec's original target. The following were changed
    ```bash
    pip install certora-cli            # use a version matching the current Certora server
    export CERTORAKEY=<your valid key>
-   solc-select install 0.8.30         # the compiler this branch pins
-   # certoraRun resolves the conf "solc" field as an executable name; expose 0.8.30 as `solc8.30`:
-   ln -sf "$HOME/.solc-select/artifacts/solc-0.8.30/solc-0.8.30" "$HOME/.local/bin/solc8.30"
+   solc-select install 0.8.31         # the compiler this branch pins
+   # certoraRun resolves the conf "solc" field as an executable name; expose 0.8.31 as `solc8.31`:
+   ln -sf "$HOME/.solc-select/artifacts/solc-0.8.31/solc-0.8.31" "$HOME/.local/bin/solc8.31"
    ```
 2. From the **repository root** (imports resolve `contracts/…` relative to it), via the wrapper which blocks
    for results and writes a greppable summary under `.audit-cache/`:

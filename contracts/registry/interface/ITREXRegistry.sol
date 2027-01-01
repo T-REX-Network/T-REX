@@ -60,11 +60,13 @@
 pragma solidity ^0.8.30;
 
 import { IIdentityFactory } from "@onchain-id/solidity/contracts/factory/IIdentityFactory.sol";
-import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
 
-import { IERC3643ClaimTopicsRegistry } from "../../ERC-3643/IERC3643ClaimTopicsRegistry.sol";
-import { IERC3643IdentityRegistry } from "../../ERC-3643/IERC3643IdentityRegistry.sol";
-import { IERC3643TrustedIssuersRegistry } from "../../ERC-3643/IERC3643TrustedIssuersRegistry.sol";
+import {
+    IERC3643ClaimTopicsRegistry,
+    IERC3643Identity,
+    IERC3643IdentityRegistry,
+    IERC3643TrustedIssuersRegistry
+} from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 
 interface ITREXRegistry is IERC3643IdentityRegistry, IERC3643TrustedIssuersRegistry, IERC3643ClaimTopicsRegistry {
 
@@ -151,7 +153,7 @@ interface ITREXRegistry is IERC3643IdentityRegistry, IERC3643TrustedIssuersRegis
     ///   `NonCanonicalInteroperableAddress`.
     /// @param wallet the ERC-7930 envelope of the wallet to resolve
     /// @return the bound identity, or the zero address when the wallet is unbound
-    function resolveIdentity(bytes calldata wallet) external view returns (IIdentity);
+    function resolveIdentity(bytes calldata wallet) external view returns (IERC3643Identity);
 
     /// @dev Returns whether an ERC-7930 wallet is eligible for new activity, the way `isVerified`
     /// answers for a wallet on this chain.

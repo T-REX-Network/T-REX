@@ -37,16 +37,16 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { Vm } from "@forge-std/Vm.sol";
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
+import { ERC3643Upgradeable } from "@openzeppelin/contracts-upgradeable/token/ERC3643/ERC3643Upgradeable.sol";
 import { PausableUpgradeable } from "@openzeppelin/contracts-upgradeable/utils/PausableUpgradeable.sol";
-import { IERC20Errors } from "@openzeppelin/contracts/interfaces/draft-IERC6093.sol";
+import { IERC20Errors } from "@openzeppelin/contracts/interfaces/IERC6093.sol";
 import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
-import { IERC3643Compliance } from "contracts/ERC-3643/IERC3643Compliance.sol";
-import { IERC3643IdentityRegistry } from "contracts/ERC-3643/IERC3643IdentityRegistry.sol";
+import { IERC3643Compliance, IERC3643IdentityRegistry } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 import { EventsLib } from "contracts/libraries/EventsLib.sol";
 
@@ -159,7 +159,7 @@ contract TokenIdentityTransferUnitTest is TokenBaseUnitTest {
     function testTokenIdentityTransferRevertsWhenDestinationIsNotVerified() public {
         _mockVerified(to, false);
 
-        vm.expectRevert(ErrorsLib.UnverifiedIdentity.selector);
+        vm.expectRevert(abi.encodeWithSelector(ERC3643Upgradeable.ERC3643UnverifiedRecipient.selector, to));
         vm.prank(identity);
         token.identityTransfer(from, to, transferAmount);
     }
@@ -210,7 +210,7 @@ contract TokenIdentityTransferUnitTest is TokenBaseUnitTest {
         vm.prank(agent);
         token.setAddressFrozen(from, true);
 
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.FrozenWallet.selector, from));
+        vm.expectRevert(abi.encodeWithSelector(ERC3643Upgradeable.ERC3643FrozenWallet.selector, from));
         vm.prank(identity);
         token.identityTransfer(from, to, transferAmount);
     }
@@ -219,7 +219,7 @@ contract TokenIdentityTransferUnitTest is TokenBaseUnitTest {
         vm.prank(agent);
         token.setAddressFrozen(to, true);
 
-        vm.expectRevert(abi.encodeWithSelector(ErrorsLib.FrozenWallet.selector, to));
+        vm.expectRevert(abi.encodeWithSelector(ERC3643Upgradeable.ERC3643FrozenWallet.selector, to));
         vm.prank(identity);
         token.identityTransfer(from, to, transferAmount);
     }
@@ -232,7 +232,9 @@ contract TokenIdentityTransferUnitTest is TokenBaseUnitTest {
 
         uint256 freeBalance = mintAmount - frozenAmount;
         vm.expectRevert(
-            abi.encodeWithSelector(IERC20Errors.ERC20InsufficientBalance.selector, from, freeBalance, transferAmount)
+            abi.encodeWithSelector(
+                ERC3643Upgradeable.ERC3643InsufficientUnfrozenBalance.selector, from, transferAmount, freeBalance
+            )
         );
         vm.prank(identity);
         token.identityTransfer(from, to, transferAmount);
@@ -254,7 +256,9 @@ contract TokenIdentityTransferUnitTest is TokenBaseUnitTest {
     function testTokenIdentityTransferRevertsWhenComplianceRefuses() public {
         vm.mockCall(compliance, abi.encodeWithSelector(IERC3643Compliance.canTransfer.selector), abi.encode(false));
 
-        vm.expectRevert(ErrorsLib.ComplianceNotFollowed.selector);
+        vm.expectRevert(
+            abi.encodeWithSelector(ERC3643Upgradeable.ERC3643ComplianceViolation.selector, from, to, transferAmount)
+        );
         vm.prank(identity);
         token.identityTransfer(from, to, transferAmount);
     }

@@ -71,8 +71,7 @@ Digital Asset Operational Services ISAC Ltd. or any other rights holder.
 This software depends on third-party components, including OpenZeppelin
 Contracts and OpenZeppelin Contracts Upgradeable (MIT License), and on the
 ONCHAINID contracts (GPL-3.0), also published by Digital Asset Operational
-Services ISAC Ltd. The six `IERC3643*.sol` interface files directly under
-`contracts/ERC-3643` are published under CC0-1.0, and
-`contracts/vendor/IERC173.sol` under the MIT License. Third-party components
+Services ISAC Ltd. The ERC-3643 interfaces come from OpenZeppelin Contracts,
+and `contracts/vendor/IERC173.sol` is published under the MIT License. Third-party components
 remain subject to their own license terms, which are unaffected by this
 NOTICE.
