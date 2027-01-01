@@ -91,6 +91,8 @@ contract CrossChainFaultsInvariants is DelegationRecallInvariants {
     bytes32 internal finalFingerprint;
     /// @dev Queue entries below this index were sent by a final state.
     uint256 internal finalQueueLength;
+    /// @dev The clock when the last state became final.
+    uint256 internal finalTimestamp;
     SatelliteAction[] internal satelliteLog;
     /// @dev On while a reorg runs the journal again, so the transitions are not journaled a second time.
     bool internal replaying;
@@ -218,7 +220,7 @@ contract CrossChainFaultsInvariants is DelegationRecallInvariants {
     /// @notice Lets time pass with messages in flight: up to ten minutes or up to seven days, half the time each.
     function delay(uint256 secondsSeed) external journaled {
         faults.delays++;
-        _countEveryMessageInFlightLate();
+        _countInFlightLate(0, gateway.queueLength());
         uint256 longestDelay = MAX_DELAY;
         if (secondsSeed % 2 == 0) longestDelay = MAX_SHORT_DELAY;
         vm.warp(block.timestamp + bound(secondsSeed, 1, longestDelay));
@@ -438,13 +440,16 @@ contract CrossChainFaultsInvariants is DelegationRecallInvariants {
         finalJournalLength = journal.length;
         finalFingerprint = _fingerprint();
         finalQueueLength = gateway.queueLength();
+        finalTimestamp = block.timestamp;
         delete satelliteLog;
     }
 
     /// @dev See the contract's notice. Everything that must survive the revert is read before it and written back
     ///  after it. The journal is run again up to the last `finalize`, which leaves the harness's own records as they
     ///  were then, and the state arrived at is compared with the one that was final: a reorg that did not go back, or
-    ///  not there, is recorded for MF-0 rather than left to pass unnoticed.
+    ///  not there, is recorded for MF-0 rather than left to pass unnoticed. The clock does not go back, but the faults
+    ///  counted since the final state do: a message undelivered after the reorg is late when time passed since it was
+    ///  sent, and is counted again.
     function _reorg() internal {
         bytes[] memory finalTransitions = new bytes[](finalJournalLength);
         for (uint256 i = 0; i < finalTransitions.length; i++) {
@@ -485,13 +490,17 @@ contract CrossChainFaultsInvariants is DelegationRecallInvariants {
         faults = counts;
 
         for (uint256 i = 0; i < actions.length; i++) {
+            uint256 sentBefore = gateway.queueLength();
             _replay(actions[i]);
+            if (timestamp > actions[i].at) _countInFlightLate(sentBefore, gateway.queueLength());
         }
+        if (timestamp > finalTimestamp) _countInFlightLate(0, finalLength);
     }
 
-    /// @dev Time passed with these messages undelivered: each one is late, a fault on its ticket.
-    function _countEveryMessageInFlightLate() internal {
-        for (uint256 i = 0; i < gateway.queueLength(); i++) {
+    /// @dev Time passed with the messages of the queue from `first` up to `end`, excluded, undelivered: each one is
+    ///  late, a fault on its ticket.
+    function _countInFlightLate(uint256 first, uint256 end) internal {
+        for (uint256 i = first; i < end; i++) {
             ERC7786GatewayMock.QueuedMessage memory message = gateway.queuedMessage(i);
             if (message.deliveries != 0 || message.dropped) continue;
             faultsOf[_ticketIdOfQueued(i)]++;
