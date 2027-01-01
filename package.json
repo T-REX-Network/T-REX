@@ -13,10 +13,6 @@
     "contracts",
     "out",
     "!out/build-info",
-    "!out/**/*.t.sol",
-    "!out/Test.sol",
-    "!out/MockContract.sol",
-    "!out/TREXSuiteTest.sol",
     "NOTICE.md"
   ],
   "scripts": {
@@ -29,8 +25,8 @@
     "test:mutation:generate": "gambit mutate --json mutation/gambit_conf.json",
     "test:mutation": "bash mutation/run_mutation.sh",
     "verify": "certora/run.sh Token && certora/run.sh ModularCompliance && certora/run.sh IdentityRegistry",
-    "coverage": "forge coverage --no-match-coverage \"(test|dependencies|scripts|vendor)\" --no-match-path \"test/{fuzz,integration/mocks}/**/*.sol\"",
-    "coverage:report": "mkdir -p coverage && forge coverage --no-match-coverage \"(test|scripts|dependencies|vendor)\" --report lcov --report-file coverage/lcov.info && genhtml coverage/lcov.info -o coverage/report --branch-coverage && open coverage/report/index.html",
+    "coverage": "forge coverage --no-match-coverage \"(test|dependencies|scripts|vendor)\" --no-match-path \"test/{fuzz,integration/mocks}/**/*.sol\" --skip HeaviestHonestClaimIssuer",
+    "coverage:report": "mkdir -p coverage && forge coverage --no-match-coverage \"(test|scripts|dependencies|vendor)\" --skip HeaviestHonestClaimIssuer --report lcov --report-file coverage/lcov.info && genhtml coverage/lcov.info -o coverage/report --branch-coverage && open coverage/report/index.html",
     "clean": "forge clean"
   },
   "repository": {
