@@ -37,13 +37,13 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { Vm, VmSafe } from "@forge-std/Vm.sol";
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
 import { AccessManager } from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 
-import { IERC3643IdentityRegistry } from "contracts/ERC-3643/IERC3643IdentityRegistry.sol";
+import { IERC3643Identity, IERC3643IdentityRegistry } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { ITREXFactory } from "contracts/factory/TREXFactory.sol";
 import { RolesLib } from "contracts/libraries/RolesLib.sol";
 import { IdentityRegistryStorage } from "contracts/registry/implementation/IdentityRegistryStorage.sol";
@@ -120,7 +120,8 @@ contract TREXFactoryTenantIsolationTest is TREXSuiteTest {
         address newcomer = makeAddr("newcomer");
         IIdentity newcomerIdentity = _deployIdentity(newcomer, "newcomer-oid");
         vm.prank(agent);
-        IERC3643IdentityRegistry(siblingRegistry).registerIdentity(newcomer, newcomerIdentity, 0);
+        IERC3643IdentityRegistry(siblingRegistry)
+            .registerIdentity(newcomer, IERC3643Identity(address(newcomerIdentity)), 0);
         assertTrue(IERC3643IdentityRegistry(siblingRegistry).contains(newcomer));
         assertEq(address(irs.storedIdentity(newcomer)), address(newcomerIdentity));
     }

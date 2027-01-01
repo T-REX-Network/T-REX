@@ -37,12 +37,13 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
 import { Structs } from "@onchain-id/solidity/contracts/storage/Structs.sol";
+import { IERC3643ClaimIssuer, IERC3643Identity } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 
-import { ERC3643ErrorsLib } from "contracts/ERC-3643/ERC3643ErrorsLib.sol";
+import { ERC3643ErrorsLib } from "contracts/libraries/ERC3643ErrorsLib.sol";
 import { TREXRegistry } from "contracts/registry/implementation/TREXRegistry.sol";
 import { Token } from "contracts/token/Token.sol";
 import { UtilityChecker } from "contracts/utils/UtilityChecker.sol";
@@ -155,7 +156,7 @@ contract SilentClaimIssuerTest is TREXSuiteTest {
 
         vm.prank(deployer);
         vm.expectRevert(abi.encodeWithSelector(ERC3643ErrorsLib.TrustedIssuerHasNoCode.selector, walletIssuer));
-        registry.addTrustedIssuer(walletIssuer, topics);
+        registry.addTrustedIssuer(IERC3643ClaimIssuer(address(walletIssuer)), topics);
     }
 
     /// @notice An empty answer is not `true`: the claim does not count, and the check does not revert.
@@ -184,7 +185,7 @@ contract SilentClaimIssuerTest is TREXSuiteTest {
         IdentityWithClaims holder = new IdentityWithClaims(silentIssuer, CLAIM_TOPIC_1);
         holder.addIssuer(validIssuer);
         vm.prank(agent);
-        registry.registerIdentity(david, IIdentity(address(holder)), 0);
+        registry.registerIdentity(david, IERC3643Identity(address(IIdentity(address(holder)))), 0);
 
         assertTrue(registry.isVerified(david), "the valid issuer's claim counts");
         (UtilityChecker.EligibilityCheckDetails[] memory details,) =
@@ -202,7 +203,7 @@ contract SilentClaimIssuerTest is TREXSuiteTest {
         GasBurningClaimIssuer gasBurningIssuer = new GasBurningClaimIssuer();
         // The registry asks issuers in the order they were trusted, so the burner goes ahead of the valid issuer.
         vm.prank(deployer);
-        registry.removeTrustedIssuer(address(claimIssuer));
+        registry.removeTrustedIssuer(IERC3643ClaimIssuer(address(claimIssuer)));
         _trust(registry, address(gasBurningIssuer));
         _trust(registry, address(claimIssuer));
         _registerIdentities(token);
@@ -232,7 +233,7 @@ contract SilentClaimIssuerTest is TREXSuiteTest {
         _trust(registry, address(new SilentClaimIssuer()));
         IdentityWithClaims holder = new IdentityWithClaims(address(new AlwaysValidClaimIssuer()), CLAIM_TOPIC_1);
         vm.prank(agent);
-        registry.registerIdentity(david, IIdentity(address(holder)), 0);
+        registry.registerIdentity(david, IERC3643Identity(address(IIdentity(address(holder)))), 0);
 
         (UtilityChecker.EligibilityCheckDetails[] memory details,) =
             utilityChecker.getVerifiedDetails(address(token), david);
@@ -252,14 +253,14 @@ contract SilentClaimIssuerTest is TREXSuiteTest {
         _trust(registry, issuer);
         IdentityWithClaims holder = new IdentityWithClaims(issuer, CLAIM_TOPIC_1);
         vm.prank(agent);
-        registry.registerIdentity(david, IIdentity(address(holder)), 0);
+        registry.registerIdentity(david, IERC3643Identity(address(IIdentity(address(holder)))), 0);
     }
 
     function _trust(TREXRegistry registry, address issuer) internal {
         uint256[] memory topics = new uint256[](1);
         topics[0] = CLAIM_TOPIC_1;
         vm.prank(deployer);
-        registry.addTrustedIssuer(issuer, topics);
+        registry.addTrustedIssuer(IERC3643ClaimIssuer(address(issuer)), topics);
     }
 
 }

@@ -37,12 +37,12 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { Test } from "@forge-std/Test.sol";
 
-import { ERC3643ErrorsLib } from "contracts/ERC-3643/ERC3643ErrorsLib.sol";
-import { IERC3643ClaimTopicsRegistry } from "contracts/ERC-3643/IERC3643ClaimTopicsRegistry.sol";
+import { IERC3643ClaimTopicsRegistry } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
+import { ERC3643ErrorsLib } from "contracts/libraries/ERC3643ErrorsLib.sol";
 
 import { ClaimTopicsRegistryMock } from "./mocks/Mocks.sol";
 

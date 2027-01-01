@@ -57,7 +57,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 /// @dev A semver triple packed big-endian into a single word: major in bits 23-16, minor in 15-8, patch in 7-0.
 type Version is uint24;

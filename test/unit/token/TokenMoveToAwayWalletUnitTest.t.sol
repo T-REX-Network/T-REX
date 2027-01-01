@@ -37,11 +37,11 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
-import { IERC3643Compliance } from "contracts/ERC-3643/IERC3643Compliance.sol";
+import { IERC3643Compliance } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 import { EventsLib } from "contracts/libraries/EventsLib.sol";
 

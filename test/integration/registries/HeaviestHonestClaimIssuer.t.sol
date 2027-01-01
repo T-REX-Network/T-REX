@@ -37,7 +37,7 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { Identity } from "@onchain-id/solidity/contracts/Identity.sol";
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
@@ -50,7 +50,7 @@ import {
     ERC7913WebAuthnVerifier
 } from "@openzeppelin/contracts/utils/cryptography/verifiers/ERC7913WebAuthnVerifier.sol";
 
-import { IERC3643IdentityRegistry } from "contracts/ERC-3643/IERC3643IdentityRegistry.sol";
+import { IERC3643ClaimIssuer, IERC3643IdentityRegistry } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { Token } from "contracts/token/Token.sol";
 import { TREXSuiteTest } from "test/integration/helpers/TREXSuiteTest.sol";
 
@@ -77,7 +77,7 @@ contract HeaviestHonestClaimIssuerTest is TREXSuiteTest {
         uint256[] memory topics = new uint256[](1);
         topics[0] = CLAIM_TOPIC_1;
         vm.prank(deployer);
-        identityRegistry.issuersRegistry().addTrustedIssuer(address(webAuthnIssuer), topics);
+        identityRegistry.issuersRegistry().addTrustedIssuer(IERC3643ClaimIssuer(address(webAuthnIssuer)), topics);
 
         Structs.ClaimData memory data = Structs.ClaimData({
             issuedAt: block.timestamp,

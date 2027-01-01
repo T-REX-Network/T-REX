@@ -37,16 +37,20 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { KeyManager } from "@onchain-id/solidity/contracts/KeyManager.sol";
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
 import { IAccessManaged } from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import { IAccessManager } from "@openzeppelin/contracts/access/manager/IAccessManager.sol";
 
-import { IERC3643 } from "contracts/ERC-3643/IERC3643.sol";
-import { IERC3643IdentityRegistry } from "contracts/ERC-3643/IERC3643IdentityRegistry.sol";
-import { IERC3643IdentityRegistryStorage } from "contracts/ERC-3643/IERC3643IdentityRegistryStorage.sol";
+import {
+    IERC3643,
+    IERC3643Identity,
+    IERC3643IdentityRegistry,
+    IERC3643IdentityRegistryStorage
+} from "@openzeppelin/contracts/interfaces/IERC3643.sol";
+
 import { IModularCompliance } from "contracts/compliance/modular/IModularCompliance.sol";
 import { ITREXFactory } from "contracts/factory/TREXFactory.sol";
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
@@ -169,8 +173,8 @@ contract SuiteRoleDomainTest is TREXSuiteTest {
         _grantAllAgentRoles(suiteManager, agentA, domainA);
 
         vm.startPrank(agentA);
-        tokenA.identityRegistry().registerIdentity(alice, aliceIdentity, 0);
-        tokenA.identityRegistry().registerIdentity(bob, bobIdentity, 0);
+        tokenA.identityRegistry().registerIdentity(alice, IERC3643Identity(address(aliceIdentity)), 0);
+        tokenA.identityRegistry().registerIdentity(bob, IERC3643Identity(address(bobIdentity)), 0);
         tokenA.unpause();
         tokenA.mint(alice, 100);
         tokenA.burn(alice, 10);
@@ -198,7 +202,7 @@ contract SuiteRoleDomainTest is TREXSuiteTest {
         _grantAllAgentRoles(suiteManager, agentB, domainB);
 
         vm.startPrank(agentB);
-        tokenB.identityRegistry().registerIdentity(alice, aliceIdentity, 0);
+        tokenB.identityRegistry().registerIdentity(alice, IERC3643Identity(address(aliceIdentity)), 0);
         tokenB.unpause();
         tokenB.mint(alice, 5);
         vm.stopPrank();
@@ -214,8 +218,8 @@ contract SuiteRoleDomainTest is TREXSuiteTest {
 
         IERC3643IdentityRegistry registryB = tokenB.identityRegistry();
         vm.startPrank(agentA);
-        registryB.registerIdentity(alice, aliceIdentity, 0);
-        registryB.registerIdentity(bob, bobIdentity, 0);
+        registryB.registerIdentity(alice, IERC3643Identity(address(aliceIdentity)), 0);
+        registryB.registerIdentity(bob, IERC3643Identity(address(bobIdentity)), 0);
         tokenB.unpause();
         tokenB.mint(alice, 100);
         tokenB.burn(alice, 10);
@@ -329,7 +333,7 @@ contract SuiteRoleDomainTest is TREXSuiteTest {
         );
         _grantAllAgentRoles(issuerManager, agentA, fund);
         vm.startPrank(agentA);
-        fundToken.identityRegistry().registerIdentity(alice, aliceIdentity, 0);
+        fundToken.identityRegistry().registerIdentity(alice, IERC3643Identity(address(aliceIdentity)), 0);
         fundToken.unpause();
         fundToken.mint(alice, 3);
         vm.stopPrank();
@@ -380,8 +384,8 @@ contract SuiteRoleDomainTest is TREXSuiteTest {
         _grantAllAgentRoles(issuerManager, agentA, fund);
 
         vm.startPrank(agentA);
-        classA.identityRegistry().registerIdentity(alice, aliceIdentity, 0);
-        classB.identityRegistry().registerIdentity(bob, bobIdentity, 0);
+        classA.identityRegistry().registerIdentity(alice, IERC3643Identity(address(aliceIdentity)), 0);
+        classB.identityRegistry().registerIdentity(bob, IERC3643Identity(address(bobIdentity)), 0);
         classA.unpause();
         classB.unpause();
         classA.mint(alice, 1);
@@ -418,7 +422,7 @@ contract SuiteRoleDomainTest is TREXSuiteTest {
         IERC3643IdentityRegistry registryY = tokenY.identityRegistry();
         vm.prank(agentB);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, agentB));
-        registryY.registerIdentity(bob, bobIdentity, 0);
+        registryY.registerIdentity(bob, IERC3643Identity(address(bobIdentity)), 0);
         _assertCannotTouchStorage(agentB, irs);
     }
 
@@ -447,7 +451,7 @@ contract SuiteRoleDomainTest is TREXSuiteTest {
 
         _grantAllAgentRoles(issuerManager, agentA, s.fundX);
         vm.startPrank(agentA);
-        s.tokenX.identityRegistry().registerIdentity(alice, aliceIdentity, 0);
+        s.tokenX.identityRegistry().registerIdentity(alice, IERC3643Identity(address(aliceIdentity)), 0);
         s.tokenX.unpause();
         s.tokenX.mint(alice, 100);
         vm.stopPrank();
@@ -494,12 +498,12 @@ contract SuiteRoleDomainTest is TREXSuiteTest {
         // 2. Register a recipient the agent controls under alice's identity, so it passes X's checks.
         vm.prank(agentB);
         vm.expectRevert(registryYRefused);
-        registryY.registerIdentity(charlie, aliceIdentity, 0);
+        registryY.registerIdentity(charlie, IERC3643Identity(address(aliceIdentity)), 0);
 
         // 3. Rebind alice's wallet to an identity the agent controls.
         vm.prank(agentB);
         vm.expectRevert(registryYRefused);
-        registryY.updateIdentity(alice, charlieIdentity);
+        registryY.updateIdentity(alice, IERC3643Identity(address(charlieIdentity)));
 
         // 4. Move alice's balance from that identity. Alice's wallet still answers to her own identity.
         vm.prank(address(charlieIdentity));
@@ -523,9 +527,9 @@ contract SuiteRoleDomainTest is TREXSuiteTest {
 
         vm.startPrank(agentB);
         vm.expectRevert(registryYRefused);
-        registryY.registerIdentity(charlie, charlieIdentity, 0);
+        registryY.registerIdentity(charlie, IERC3643Identity(address(charlieIdentity)), 0);
         vm.expectRevert(registryYRefused);
-        registryY.updateIdentity(alice, charlieIdentity);
+        registryY.updateIdentity(alice, IERC3643Identity(address(charlieIdentity)));
         vm.expectRevert(registryYRefused);
         registryY.deleteIdentity(alice);
         vm.stopPrank();
@@ -565,10 +569,10 @@ contract SuiteRoleDomainTest is TREXSuiteTest {
         _grantAllAgentRoles(issuerManager, agentA, fundX);
         _grantAllAgentRoles(issuerManager, agentB, fundY);
         vm.prank(agentA);
-        registryX.registerIdentity(alice, aliceIdentity, 0);
+        registryX.registerIdentity(alice, IERC3643Identity(address(aliceIdentity)), 0);
         vm.prank(agentB);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, agentB));
-        registryX.registerIdentity(bob, bobIdentity, 0);
+        registryX.registerIdentity(bob, IERC3643Identity(address(bobIdentity)), 0);
         assertEq(address(registryX.identity(alice)), address(aliceIdentity));
     }
 
@@ -634,7 +638,7 @@ contract SuiteRoleDomainTest is TREXSuiteTest {
         );
         _grantAllAgentRoles(issuerManager, agentA, fund);
         vm.startPrank(agentA);
-        registryX.registerIdentity(alice, aliceIdentity, 0);
+        registryX.registerIdentity(alice, IERC3643Identity(address(aliceIdentity)), 0);
         tokenX.unpause();
         tokenY.unpause();
         tokenX.mint(alice, 1);
@@ -662,8 +666,8 @@ contract SuiteRoleDomainTest is TREXSuiteTest {
 
         _grantAllAgentRoles(issuerManager, agentA, fund);
         vm.startPrank(agentA);
-        tokenX.identityRegistry().registerIdentity(alice, aliceIdentity, 0);
-        tokenY.identityRegistry().registerIdentity(bob, bobIdentity, 0);
+        tokenX.identityRegistry().registerIdentity(alice, IERC3643Identity(address(aliceIdentity)), 0);
+        tokenY.identityRegistry().registerIdentity(bob, IERC3643Identity(address(bobIdentity)), 0);
         vm.stopPrank();
         assertEq(address(irs.storedIdentity(alice)), address(aliceIdentity));
         assertEq(address(irs.storedIdentity(bob)), address(bobIdentity));
@@ -717,7 +721,7 @@ contract SuiteRoleDomainTest is TREXSuiteTest {
 
         vm.startPrank(agentAccount);
         vm.expectRevert(unauthorized);
-        otherRegistry.registerIdentity(alice, aliceIdentity, 0);
+        otherRegistry.registerIdentity(alice, IERC3643Identity(address(aliceIdentity)), 0);
         vm.expectRevert(unauthorized);
         other.unpause();
         vm.expectRevert(unauthorized);
@@ -742,9 +746,9 @@ contract SuiteRoleDomainTest is TREXSuiteTest {
             abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, agentAccount);
         vm.startPrank(agentAccount);
         vm.expectRevert(unauthorized);
-        irs.addIdentityToStorage(another, aliceIdentity, 0);
+        irs.addIdentityToStorage(another, IERC3643Identity(address(aliceIdentity)), 0);
         vm.expectRevert(unauthorized);
-        irs.modifyStoredIdentity(alice, bobIdentity);
+        irs.modifyStoredIdentity(alice, IERC3643Identity(address(bobIdentity)));
         vm.expectRevert(unauthorized);
         irs.removeIdentityFromStorage(bob);
         vm.stopPrank();

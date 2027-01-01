@@ -37,12 +37,14 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { Test } from "@forge-std/Test.sol";
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
+import { ERC3643Upgradeable } from "@openzeppelin/contracts-upgradeable/token/ERC3643/ERC3643Upgradeable.sol";
+import { IERC3643Identity } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 
-import { ERC3643ErrorsLib } from "contracts/ERC-3643/ERC3643ErrorsLib.sol";
+import { ERC3643ErrorsLib } from "contracts/libraries/ERC3643ErrorsLib.sol";
 
 import { StubIdentityRegistry } from "./Token.t.sol";
 import {
@@ -113,64 +115,69 @@ contract BatchArrayLengthTest is Test {
         vm.expectRevert(ERC3643ErrorsLib.ArrayLengthMismatch.selector);
     }
 
+    /// @dev The token batches come from OpenZeppelin's base, which names its own length error.
+    function _expectTokenMismatch() internal {
+        vm.expectRevert(ERC3643Upgradeable.ERC3643InvalidArrayLength.selector);
+    }
+
     function test_batchMint_RevertWhen_FirstArrayShorter() public {
-        _expectMismatch();
+        _expectTokenMismatch();
         token.batchMint(_addrs(1), _uints(2));
     }
 
     function test_batchMint_RevertWhen_FirstArrayLonger() public {
-        _expectMismatch();
+        _expectTokenMismatch();
         token.batchMint(_addrs(2), _uints(1));
     }
 
     function test_batchBurn_RevertWhen_FirstArrayShorter() public {
-        _expectMismatch();
+        _expectTokenMismatch();
         token.batchBurn(_addrs(1), _uints(2));
     }
 
     function test_batchBurn_RevertWhen_FirstArrayLonger() public {
-        _expectMismatch();
+        _expectTokenMismatch();
         token.batchBurn(_addrs(2), _uints(1));
     }
 
     function test_batchTransfer_RevertWhen_FirstArrayShorter() public {
         vm.prank(alice);
-        _expectMismatch();
+        _expectTokenMismatch();
         token.batchTransfer(_addrs(1), _uints(2));
     }
 
     function test_batchTransfer_RevertWhen_FirstArrayLonger() public {
         vm.prank(alice);
-        _expectMismatch();
+        _expectTokenMismatch();
         token.batchTransfer(_addrs(2), _uints(1));
     }
 
     function test_batchForcedTransfer_RevertWhen_LengthsDiffer() public {
-        _expectMismatch();
+        _expectTokenMismatch();
         token.batchForcedTransfer(_addrs(1), _addrs(2), _uints(2));
 
-        _expectMismatch();
+        _expectTokenMismatch();
         token.batchForcedTransfer(_addrs(2), _addrs(2), _uints(1));
     }
 
     function test_batchFreezePartialTokens_RevertWhen_FirstArrayShorter() public {
-        _expectMismatch();
+        _expectTokenMismatch();
         token.batchFreezePartialTokens(_addrs(1), _uints(2));
     }
 
     function test_batchUnfreezePartialTokens_RevertWhen_FirstArrayShorter() public {
-        _expectMismatch();
+        _expectTokenMismatch();
         token.batchUnfreezePartialTokens(_addrs(1), _uints(2));
     }
 
     function test_batchSetAddressFrozen_RevertWhen_FirstArrayShorter() public {
         bool[] memory freezes = new bool[](2);
-        _expectMismatch();
+        _expectTokenMismatch();
         token.batchSetAddressFrozen(_addrs(1), freezes);
     }
 
     function test_batchRegisterIdentity_RevertWhen_FirstArrayShorter() public {
-        IIdentity[] memory identities = new IIdentity[](2);
+        IERC3643Identity[] memory identities = new IERC3643Identity[](2);
         uint16[] memory countries = new uint16[](2);
 
         _expectMismatch();
@@ -178,7 +185,7 @@ contract BatchArrayLengthTest is Test {
     }
 
     function test_batchRegisterIdentity_RevertWhen_CountriesShorter() public {
-        IIdentity[] memory identities = new IIdentity[](2);
+        IERC3643Identity[] memory identities = new IERC3643Identity[](2);
         uint16[] memory countries = new uint16[](1);
 
         _expectMismatch();

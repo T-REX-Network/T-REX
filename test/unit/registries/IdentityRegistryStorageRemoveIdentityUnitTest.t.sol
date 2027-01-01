@@ -37,10 +37,11 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+pragma solidity 0.8.31;
 
 import { IIdentityFactory } from "@onchain-id/solidity/contracts/factory/IIdentityFactory.sol";
 import { IIdentity } from "@onchain-id/solidity/contracts/interface/IIdentity.sol";
+import { IERC3643Identity } from "@openzeppelin/contracts/interfaces/IERC3643.sol";
 import { ErrorsLib } from "contracts/libraries/ErrorsLib.sol";
 import { EventsLib } from "contracts/libraries/EventsLib.sol";
 
@@ -51,7 +52,7 @@ import {
 contract IdentityRegistryStorageRemoveIdentityUnitTest is IdentityRegistryStorageBaseUnitTest {
 
     function test_removeIdentityFromStorage_RevokesAndKeepsTheOwner() public {
-        irs.addIdentityToStorage(otherWallet, IIdentity(localIdentity), 0);
+        irs.addIdentityToStorage(otherWallet, IERC3643Identity(address(IIdentity(localIdentity))), 0);
 
         vm.recordLogs();
         irs.removeIdentityFromStorage(otherWallet);
@@ -62,10 +63,10 @@ contract IdentityRegistryStorageRemoveIdentityUnitTest is IdentityRegistryStorag
     }
 
     function test_removeIdentityFromStorage_KeepsTheLocalOwner_WhenGlobalIdentityMatches() public {
-        irs.addIdentityToStorage(wallet, IIdentity(globalIdentity), 0);
+        irs.addIdentityToStorage(wallet, IERC3643Identity(address(IIdentity(globalIdentity))), 0);
 
         vm.expectEmit(address(irs));
-        emit EventsLib.IdentityRevoked(wallet, IIdentity(globalIdentity));
+        emit EventsLib.IdentityRevoked(wallet, IERC3643Identity(address(IIdentity(globalIdentity))));
         irs.removeIdentityFromStorage(wallet);
 
         assertEq(address(irs.storedIdentity(wallet)), globalIdentity);
@@ -73,7 +74,7 @@ contract IdentityRegistryStorageRemoveIdentityUnitTest is IdentityRegistryStorag
     }
 
     function test_removeIdentityFromStorage_RevertsWhen_AlreadyRevoked() public {
-        irs.addIdentityToStorage(otherWallet, IIdentity(localIdentity), 0);
+        irs.addIdentityToStorage(otherWallet, IERC3643Identity(address(IIdentity(localIdentity))), 0);
         irs.removeIdentityFromStorage(otherWallet);
 
         vm.expectRevert(abi.encodeWithSelector(ErrorsLib.WalletNotActive.selector, otherWallet));

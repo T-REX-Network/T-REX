@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: CC0-1.0
+// SPDX-License-Identifier: GPL-3.0
 //
 //                                             :+#####%%%%%%%%%%%%%%+
 //                                         .-*@@@%+.:+%@@@@@%%#***%@@%=
@@ -37,39 +37,70 @@
 //                                        :#%%=
 //
 
-pragma solidity 0.8.30;
+// T-REX Smart Contracts
+// The ERC-3643 token suite of the T-REX ecosystem.
+//
+// Copyright (C) 2026 Digital Asset Operational Services ISAC Ltd. ("T-REX Network")
+//
+// This file is part of the T-REX smart contract suite.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-interface IERC3643ClaimTopicsRegistry {
+pragma solidity 0.8.31;
 
-    /// @dev Emitted when a claim topic has been added to the requirement list.
-    /// @param _claimTopic The claim topic that has been added.
-    event ClaimTopicAdded(uint256 indexed _claimTopic);
+/// @title ERC3643ErrorsLib
+/// @notice The errors raised by the ERC-3643 standard bases OpenZeppelin does not ship, in `contracts/registry/base/`
+///  and `contracts/compliance/base/`, and by the token's freeze overrides.
+/// @dev `ErrorsLib` re-declares some of the same names. Same signature means same selector, so a caller
+///  catching either gets the same result.
+library ERC3643ErrorsLib {
 
-    /// @dev Emitted when a claim topic has been removed from the requirement list.
-    /// @param _claimTopic The claim topic that has been removed.
-    event ClaimTopicRemoved(uint256 indexed _claimTopic);
+    // Common
+    error ZeroAddress();
 
-    /**
-     * @dev Add a trusted claim topic (For example: KYC=1, AML=2).
-     * Restricted to the configured AccessManager role (OWNER).
-     * emits `ClaimTopicAdded` event
-     * cannot add more than 15 topics for 1 token as adding more could create gas issues
-     * @param _claimTopic The claim topic index
-     */
-    function addClaimTopic(uint256 _claimTopic) external;
+    // Batch
+    /// @dev A batch call whose arrays differ in length. Unchecked, a short first array would silently
+    ///  skip the trailing entries and still succeed.
+    error ArrayLengthMismatch();
 
-    /**
-     *  @dev Remove a trusted claim topic (For example: KYC=1, AML=2).
-     *  Restricted to the configured AccessManager role (OWNER).
-     *  emits `ClaimTopicRemoved` event
-     *  @param _claimTopic The claim topic index
-     */
-    function removeClaimTopic(uint256 _claimTopic) external;
+    // Token
+    error AmountAboveFrozenTokens(uint256 amount, uint256 maxAmount);
 
-    /**
-     *  @dev Get the trusted claim topics for the security token
-     *  @return Array of trusted claim topics
-     */
-    function getClaimTopics() external view returns (uint256[] memory);
+    // Compliance
+    error AddressNotATokenBoundToComplianceContract();
+    error TokenNotBound();
+
+    // ClaimTopicsRegistry
+    error ClaimTopicAlreadyExists();
+    error MaxClaimTopicsReached(uint256 max);
+
+    // TrustedIssuersRegistry
+    error MaxTrustedIssuersReached(uint256 max);
+    error NotATrustedIssuer();
+    /// @dev Raised by `addTrustedIssuer` when the issuer is registered with no claim topics.
+    error TrustedClaimTopicsCannotBeEmpty();
+
+    /// @dev Raised by `updateIssuerClaimTopics` when the new topic set is empty. Distinct from
+    ///  `TrustedClaimTopicsCannotBeEmpty` so callers can tell the two entry points apart.
+    error ClaimTopicsCannotBeEmpty();
+    error TrustedIssuerAlreadyExists();
+    error TrustedIssuerHasNoCode(address issuer);
+
+    // IdentityRegistryStorage
+    error AddressAlreadyStored();
+    error AddressNotYetStored();
+    error IdentityRegistryNotStored();
+    error MaxIRByIRSReached(uint256 max);
 
 }
